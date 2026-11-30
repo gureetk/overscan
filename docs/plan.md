@@ -176,7 +176,7 @@ Each adapter also declares its **identity key** (section 4), what it **mirrors**
 ### 6.1 M3U + XMLTV
 
 - Parse `#EXTM3U` headers (`url-tvg`/`x-tvg-url`) and `#EXTINF` attributes: `tvg-id`, `tvg-name`, `tvg-logo`, `tvg-chno`, `group-title`, `catchup*`.
-- Sources can be a URL or a local file; refresh on a schedule.
+- Sources can be a URL, a local file, or a file uploaded in the admin (D156); refresh on a schedule.
 - XMLTV import is streamed, not loaded whole. Match by `tvg-id` first, then by normalized name.
 - Identity: `tvg-id` when present and unique, else normalized name plus group.
 - Numbers (D40): playlist order by default; `numbers: provider` uses `tvg-chno`. A listed channel takes its number back from one the source no longer lists, so a replaced playlist starts again from 1.
@@ -674,7 +674,7 @@ Players that ask for HLS get it from the hub, for live channels as their sources
 - memory stays within section 15's budgets, with the disk that segments take measured and written down;
 - and an upgrade changes nothing.
 
-*Status:* planned in detail (D153). Its first phase, live channels as HLS as their sources send them, is in place (v1.4.0-alpha.1), and so is its second, HLS of live transcodes (v1.4.0-alpha.2), and its hardening, in the candidate v1.4.0-rc.1.
+*Status:* planned in detail (D153). Its first phase, live channels as HLS as their sources send them, is in place (v1.4.0-alpha.1), and so is its second, HLS of live transcodes (v1.4.0-alpha.2), and its hardening, in the candidate v1.4.0-rc.1. The candidate v1.4.0-rc.2 adds a fix: the *Sources* page takes a playlist file to upload, which its words had seemed to offer (D156).
 
 ---
 
