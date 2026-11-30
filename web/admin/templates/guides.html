@@ -32,7 +32,7 @@
 {{- range .Data.Guides}}
 {{template "guide-card" (dict "G" . "CSRF" $.Session.CSRFToken)}}
 {{- else}}
-<section class="card"><p class="empty">No guides of your own yet. Add one below: the address of an XMLTV guide, gzip or not, or the path of a guide's file on this server.{{if .Data.WithoutGuide}} {{count .Data.WithoutGuide}} {{plural .Data.WithoutGuide "channel"}} of your sources {{if eq .Data.WithoutGuide 1}}has{{else}}have{{end}} no guide now.{{end}}</p></section>
+<section class="card"><p class="empty">No guides of your own yet. Add one below: the address of an XMLTV guide, gzip or not, or a guide's file to upload.{{if .Data.WithoutGuide}} {{count .Data.WithoutGuide}} {{plural .Data.WithoutGuide "channel"}} of your sources {{if eq .Data.WithoutGuide 1}}has{{else}}have{{end}} no guide now.{{end}}</p></section>
 {{- end}}
 {{- if not .Data.Full}}
 <section class="card form-card" id="add-guide" aria-labelledby="add-guide-title">
@@ -187,7 +187,7 @@
 
 {{define "guide-form"}}
 {{- $f := .Data.Form}}
-<form method="post" action="{{if $f.ID}}/admin/guides/{{$f.ID}}{{else}}/admin/guides{{end}}" hx-post="{{if $f.ID}}/admin/guides/{{$f.ID}}{{else}}/admin/guides{{end}}" hx-target="#guides-main" hx-select="#guides-main" hx-swap="outerHTML" class="source-form">
+<form method="post" action="{{if $f.ID}}/admin/guides/{{$f.ID}}{{else}}/admin/guides{{end}}" enctype="multipart/form-data" hx-post="{{if $f.ID}}/admin/guides/{{$f.ID}}{{else}}/admin/guides{{end}}" hx-encoding="multipart/form-data" hx-target="#guides-main" hx-select="#guides-main" hx-swap="outerHTML" class="source-form">
   <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
   <div class="form-grid">
     <div class="field">
@@ -197,12 +197,22 @@
     </div>
     <div class="field">
       <label for="guide-address">Address</label>
-      <input id="guide-address" name="address" value="{{if not $f.ID}}{{$f.Settings.Address}}{{end}}" maxlength="4096" spellcheck="false" autocapitalize="none" autocomplete="off"
-        {{- if $f.ID}} placeholder="Leave empty to keep the saved address"{{else}} required placeholder="http://guide.example/guide.xml.gz"{{end}}>
+      <input id="guide-address" name="address" value="{{if and (not $f.ID) (not $f.UsesUpload)}}{{$f.Settings.Address}}{{end}}" maxlength="4096" spellcheck="false" autocapitalize="none" autocomplete="off"
+        {{- if $f.ID}} placeholder="Leave empty to keep the saved address"{{else}} placeholder="http://guide.example/guide.xml.gz"{{end}}>
       <p class="hint">
         {{- if not $f.ID}}An http or https address of an XMLTV guide, gzip or not, or the absolute path of a guide's file on this server.
-        {{- else if $f.AddressLocked}}The saved address was encrypted with another key file, so it cannot be read. Enter it again.
-        {{- else}}Saved: {{$f.Host}}. Enter a new address only to change it.{{end}}</p>
+        {{- else if $f.AddressLocked}}The saved address was encrypted with another key file, so it cannot be read. Enter it again, or upload its file.
+        {{- else}}Saved: {{$f.Host}}. Enter a new address, or upload a file, only to change it.{{end}}</p>
+    </div>
+    <div class="field">
+      <label for="guide-file">Or upload a guide's file</label>
+      <input id="guide-file" name="guide_file" type="file" accept=".xml,.gz,.xmltv,application/xml,text/xml,application/gzip">
+      {{- if $f.Upload}}
+      <input type="hidden" name="guide_upload" value="{{$f.Upload.Token}}">
+      {{- end}}
+      <p class="hint">
+        {{- if $f.Upload}}Uploaded: {{$f.Upload.Name}}, {{$f.Upload.SizeText}}. {{if $f.ID}}Saving{{else}}Adding{{end}} the guide uses it, unless you enter an address; choose another file to replace it.
+        {{- else}}An XMLTV file, .xml or gzipped .xml.gz, up to 256 MB. Overscan keeps a copy in its data folder; to change the guide, upload the new file here.{{end}}</p>
     </div>
     <div class="field">
       <label for="guide-agent">User agent <span class="muted">(optional)</span></label>

@@ -4,6 +4,7 @@ package admin
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"mime/multipart"
@@ -22,6 +23,12 @@ import (
 // is "".
 func (ta *testAdmin) sendSourceForm(target string, form url.Values, name string, data []byte, cookie *http.Cookie, csrfHeader ...string) *httptest.ResponseRecorder {
 	ta.t.Helper()
+	return ta.sendFileForm(target, playlistFiles.file, form, name, data, cookie, csrfHeader...)
+}
+
+// sendFileForm sends a form that may send a file, as the admin's pages do.
+func (ta *testAdmin) sendFileForm(target, field string, form url.Values, name string, data []byte, cookie *http.Cookie, csrfHeader ...string) *httptest.ResponseRecorder {
+	ta.t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	for k, vs := range form {
@@ -31,7 +38,7 @@ func (ta *testAdmin) sendSourceForm(target string, form url.Values, name string,
 			}
 		}
 	}
-	fw, err := mw.CreateFormFile(playlistField, name)
+	fw, err := mw.CreateFormFile(field, name)
 	if err != nil {
 		ta.t.Fatal(err)
 	}
@@ -62,8 +69,9 @@ func TestUploadPlaylist(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, f := ta.withSources()
 	ctx := context.Background()
-	dir := filepath.Join(t.TempDir(), PlaylistsFolder)
-	ta.UsePlaylists(dir)
+	root := t.TempDir()
+	ta.UseUploads(root)
+	dir := filepath.Join(root, PlaylistsFolder)
 	playlist := []byte("#EXTM3U\n#EXTINF:-1 group-title=\"News\",One\nhttp://192.0.2.1/live/one.ts\n")
 
 	// A test of a file keeps it, and the form sends it again.
@@ -203,10 +211,11 @@ func TestUploadPlaylist(t *testing.T) {
 func TestUploadPlaylistLimits(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, _ := ta.withSources()
-	ta.playlistLimit = 1 << 10
+	ta.uploadLimit = 1 << 10
 	ta.handler = ta.Handler()
-	dir := filepath.Join(t.TempDir(), PlaylistsFolder)
-	ta.UsePlaylists(dir)
+	root := t.TempDir()
+	ta.UseUploads(root)
+	dir := filepath.Join(root, PlaylistsFolder)
 	line := "#EXTINF:-1,One\nhttp://192.0.2.1/live/one.ts\n"
 
 	for _, tc := range []struct {
@@ -228,9 +237,90 @@ func TestUploadPlaylistLimits(t *testing.T) {
 		t.Errorf("refused files were kept: %v", entries)
 	}
 
-	ta.UsePlaylists("")
+	ta.UseUploads("")
 	rec := ta.sendSourceForm("/admin/sources", sourceFormValues(csrf, "name", "small"), "small.m3u", []byte("#EXTM3U\n"+line), c)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "This server takes no playlist files.") {
 		t.Errorf("without a folder: status %d", rec.Code)
+	}
+}
+
+var guideToken = regexp.MustCompile(`name="guide_upload" value="([0-9a-f]{16})"`)
+
+// A guide's file can be uploaded on the Guides page, gzipped or not, as a
+// playlist file can on the Sources page (D159).
+func TestUploadGuide(t *testing.T) {
+	ta := newTestAdmin(t)
+	c, csrf, f := ta.withGuides()
+	ctx := context.Background()
+	root := t.TempDir()
+	ta.UseUploads(root)
+	dir := filepath.Join(root, GuidesFolder)
+	xml := []byte(`<?xml version="1.0"?><tv><channel id="one.example"><display-name>One</display-name></channel></tv>`)
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write(xml)
+	_ = zw.Close()
+	send := func(target, name string, data []byte, kv ...string) *httptest.ResponseRecorder {
+		form := url.Values{"csrf": {csrf}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			form.Set(kv[i], kv[i+1])
+		}
+		return ta.sendFileForm(target, guideFiles.file, form, name, data, c)
+	}
+
+	// A gzipped file, with a mistake first, which keeps it.
+	rec := send("/admin/guides", "guide.xml.gz", gz.Bytes(), "name", "Bad Name")
+	m := guideToken.FindStringSubmatch(rec.Body.String())
+	if rec.Code != http.StatusBadRequest || m == nil || !strings.Contains(rec.Body.String(), "Uploaded: guide.xml.gz, 1 KB.") {
+		t.Fatalf("a mistake with a file: status %d\n%s", rec.Code, rec.Body)
+	}
+	rec = send("/admin/guides", "", nil, "name", "extra", "guide_upload", m[1])
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Added extra.") || f.changed() != 1 {
+		t.Fatalf("add: status %d, changes %d\n%s", rec.Code, f.changed(), rec.Body)
+	}
+	settings, err := ta.st.GuideSettings(ctx, 1)
+	if err != nil || filepath.Dir(filepath.Dir(settings.Address)) != dir || filepath.Base(settings.Address) != "guide.xml.gz" {
+		t.Fatalf("saved %q, %v", settings.Address, err)
+	}
+	if data, err := os.ReadFile(settings.Address); err != nil || !bytes.Equal(data, gz.Bytes()) {
+		t.Errorf("the kept file: %v", err)
+	}
+	mustContain(t, "the list", rec.Body.String(), "guide.xml.gz, a file on this server")
+	mustContain(t, "its page", ta.do("GET", "/admin/guides/1", nil, c).Body.String(), "Saved: file guide.xml.gz.", "Or upload a guide's file",
+		`enctype="multipart/form-data"`)
+
+	// Mistakes.
+	for _, tc := range []struct {
+		name string
+		file string
+		data []byte
+		kv   []string
+		text string
+	}{
+		{"not a guide", "guide.xml", []byte("PK\x03\x04\x00\x00"), []string{"name", "other"}, "This file is not a guide"},
+		{"an address and a file", "guide.xml", xml, []string{"name", "other", "address", secretGuide}, "not both"},
+		{"neither", "", nil, []string{"name", "other"}, "or upload its file"},
+	} {
+		rec := send("/admin/guides", tc.file, tc.data, tc.kv...)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.text) {
+			t.Errorf("%s: status %d, want 400 with %q", tc.name, rec.Code, tc.text)
+		}
+	}
+
+	// A new file, plain XML, replaces it; deleting the guide takes it away.
+	rec = send("/admin/guides/1", "second.xml", xml, "name", "extra")
+	second, _ := ta.st.GuideSettings(ctx, 1)
+	if rec.Code != http.StatusOK || filepath.Base(second.Address) != "second.xml" {
+		t.Fatalf("a new file: status %d, %q", rec.Code, second.Address)
+	}
+	if _, err := os.Stat(filepath.Dir(settings.Address)); !os.IsNotExist(err) {
+		t.Errorf("the replaced file's folder is still there: %v", err)
+	}
+	ta.do("POST", "/admin/guides/1/delete", url.Values{"csrf": {csrf}}, c)
+	if _, err := ta.st.GuideSettings(ctx, 1); err == nil {
+		t.Fatal("the guide was not removed")
+	}
+	if _, err := os.Stat(filepath.Dir(second.Address)); !os.IsNotExist(err) {
+		t.Errorf("the removed guide's file is still there: %v", err)
 	}
 }

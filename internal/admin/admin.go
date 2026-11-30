@@ -49,11 +49,11 @@ type Admin struct {
 	recorder Recorder // records programmes; nil if this server cannot (D89)
 	folders  Folders  // reads the folder sources again, and looks pictures up on TMDB; nil for none (D88, D143)
 	lists    Lists    // reads a source's films or series again; nil for none (D135)
-	// playlists is the folder that uploaded playlist files are kept in
-	// (D156); "" if the Sources page takes none. playlistLimit is the
+	// uploads is the data directory, in whose folders uploaded files are
+	// kept (D156, D159); "" if the forms take none. uploadLimit is the
 	// largest such file, which a test lowers.
-	playlists     string
-	playlistLimit int64
+	uploads     string
+	uploadLimit int64
 }
 
 // New returns the admin, which keeps its administrator and sessions in st.
@@ -74,7 +74,7 @@ func New(st *store.Store, log *slog.Logger, version string) *Admin {
 		hashes:   map[string]string{},
 		tmdbBase: tmdb.DefaultBase,
 
-		playlistLimit: maxPlaylistUpload,
+		uploadLimit: maxUpload,
 	}
 	err = fs.WalkDir(static, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -141,13 +141,13 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/transcoding/profiles/{name}", a.page(a.saveTranscodeProfileForm))
 	mux.Handle("POST /admin/transcoding/profiles/{name}/{action}", a.page(a.transcodeProfileAction))
 	mux.Handle("GET /admin/guides", a.page(a.guidesPage))
-	mux.Handle("POST /admin/guides", a.page(a.addGuideForm))
+	mux.Handle("POST /admin/guides", a.pageWithin(a.uploadForm(), a.addGuideForm))
 	mux.Handle("POST /admin/guides/placeholders", a.page(a.placeholdersForm))
 	mux.Handle("GET /admin/guides/channels", a.page(a.guideChannelsPage))
 	mux.Handle("GET /admin/guides/channels/{id}", a.page(a.guideChoicePage))
 	mux.Handle("POST /admin/guides/channels/{id}", a.page(a.chooseGuideForm))
 	mux.Handle("GET /admin/guides/{id}", a.page(a.guidePage))
-	mux.Handle("POST /admin/guides/{id}", a.page(a.saveGuideForm))
+	mux.Handle("POST /admin/guides/{id}", a.pageWithin(a.uploadForm(), a.saveGuideForm))
 	mux.Handle("POST /admin/guides/{id}/{action}", a.page(a.guideAction))
 	mux.Handle("POST /admin/guides/sources/{id}/{action}", a.page(a.sourceGuideAction))
 	mux.Handle("GET /admin/lineup", a.page(a.lineupRoute(a.lineupPage)))

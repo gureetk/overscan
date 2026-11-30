@@ -182,8 +182,8 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 		a.UseLists(svc.Library)
 	}
 	if cfg.DataDir != "" {
-		// Playlist files uploaded on the Sources page (D156).
-		a.UsePlaylists(filepath.Join(cfg.DataDir, admin.PlaylistsFolder))
+		// Files uploaded on the Sources and Guides pages (D156, D159).
+		a.UseUploads(cfg.DataDir)
 	}
 	a.UseSupport(svc.Support)
 	adm := a.Handler()
