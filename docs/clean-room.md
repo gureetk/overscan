@@ -75,6 +75,13 @@ HLS output (D153) is written from public specifications and documentation only:
 
 No other project's HLS or segmenter code is read: no media server's, stream proxy's, tuner manager's or playlist manager's. How Overscan cuts a stream into segments and serves them is its own.
 
+Channels of the household's own (D157) are written from public documentation only:
+- ffmpeg's manual, for reading a file from a time, for its filters, and for its MPEG-TS muxer;
+- the standard for MPEG-TS (ITU-T H.222.0), for a stream's clock and counters where one file's stream joins the next;
+- the user guide of ErsatzTV, an open-source project that makes such channels (zlib licence), for what such channels offer their users: lists, orders, programmes at set times, and filler. None of its code is read.
+
+Other sources are added here before they are used. No other project's code for laying out schedules, or for playing files out as a channel, is read: no media server's and no channel maker's. How Overscan lays out a schedule, joins files into one stream and fills its gaps is its own.
+
 The matrix in [compatibility.md](compatibility.md) says how to connect each app from its public documentation, and what each did from tests with the app, which are **Observed**. No app's code is read.
 
 ## Contributor rules
