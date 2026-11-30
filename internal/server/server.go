@@ -182,7 +182,7 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 		a.UseLists(svc.Library)
 	}
 	if cfg.DataDir != "" {
-		// Files uploaded on the Sources and Guides pages (D156, D157).
+		// Files uploaded on the Sources and Guides pages (D156, D159).
 		a.UseUploads(cfg.DataDir)
 	}
 	a.UseSupport(svc.Support)

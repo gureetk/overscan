@@ -93,7 +93,7 @@ func (a *Admin) addGuide(ctx context.Context, g store.GuideSettings) (int64, err
 }
 
 // updateGuide saves a guide's settings; an empty address keeps the saved
-// one. A file uploaded for it before goes once no guide reads it (D157).
+// one. A file uploaded for it before goes once no guide reads it (D159).
 func (a *Admin) updateGuide(ctx context.Context, id int64, g store.GuideSettings) error {
 	before, _ := a.store.GuideSettings(ctx, id)
 	if err := a.store.UpdateGuide(ctx, id, g); err != nil {
@@ -463,7 +463,7 @@ type guideForm struct {
 	Host     string
 	Address  store.AddressState
 	// Upload is the guide's file that the form uploaded, which it sends
-	// again (D157); nil for none.
+	// again (D159); nil for none.
 	Upload *upload
 }
 

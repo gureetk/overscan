@@ -247,7 +247,7 @@ func TestUploadPlaylistLimits(t *testing.T) {
 var guideToken = regexp.MustCompile(`name="guide_upload" value="([0-9a-f]{16})"`)
 
 // A guide's file can be uploaded on the Guides page, gzipped or not, as a
-// playlist file can on the Sources page (D157).
+// playlist file can on the Sources page (D159).
 func TestUploadGuide(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, f := ta.withGuides()

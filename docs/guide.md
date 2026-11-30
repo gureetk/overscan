@@ -34,7 +34,7 @@ Add the new source and let it be read. Then *Sources* → the old source's ⋯ �
 
 ## Add a guide of your own
 
-*Guides* → *Add a guide*: the address of an XMLTV guide, gzip or not, a guide's file to upload, up to 256 MB, or the path of one on the server (D157). Overscan reads it at once and then every 12 hours. It fills only the channels whose own sources give them no programme: by the guide ID that a channel's source gives it, then by its name. Where the guide has the name in two countries, a country tag in the channel's name or its group, such as *UK:* or *[UK]*, chooses; where nothing does, the channel stays without a guide rather than take the wrong one. The guide's card says how many channels it fills, and the top of the page how many still have no guide (D139).
+*Guides* → *Add a guide*: the address of an XMLTV guide, gzip or not, a guide's file to upload, up to 256 MB, or the path of one on the server (D159). Overscan reads it at once and then every 12 hours. It fills only the channels whose own sources give them no programme: by the guide ID that a channel's source gives it, then by its name. Where the guide has the name in two countries, a country tag in the channel's name or its group, such as *UK:* or *[UK]*, chooses; where nothing does, the channel stays without a guide rather than take the wrong one. The guide's card says how many channels it fills, and the top of the page how many still have no guide (D139).
 
 - **Several guides:** where two could fill a channel, the first does; *Move up* and *Move down* under a guide's ⋯ put them in order.
 - **Public addresses only,** as for a source, for a guide on the internet.
