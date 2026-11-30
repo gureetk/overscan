@@ -43,7 +43,7 @@ Overscan is the server. It ingests content from the sources people already have,
 5. **Prefer not transcoding.** Redirect, proxy or remux first; transcode only when a device cannot play the source, or where the household says to transcode always (D146).
 6. **Light enough for an LXC.** Budgets for RAM and CPU are part of the design (section 15).
 7. **Clean room.** See section 17.
-8. **Interoperate, and grow where households need it.** Overscan reads the M3U, XMLTV and Xtream output of other tools, so a household can keep one it likes, or manage its sources in Overscan alone (D133). Jobs outside a household's needs, such as pseudo-channels from libraries, stay with tools made for them.
+8. **Interoperate, and grow where households need it.** Overscan reads the M3U, XMLTV and Xtream output of other tools, so a household can keep one it likes, or manage its sources in Overscan alone (D133) and make channels from its own libraries there (D157). Jobs outside a household's needs stay with tools made for them.
 
 ---
 
@@ -58,6 +58,7 @@ Overscan is the server. It ingests content from the sources people already have,
 | S5 | Feed the reference client (or another app) from the same server. | Stalker API conformance. |
 | S6 | Give every player in the house (TiviMate, Kodi, VLC, Plex or Jellyfin Live TV) the same curated lineup, each person with their own login. | Accounts, M3U/XMLTV and Xtream output, lineup rules (the hub stage, M6). |
 | S7 | Manage several providers in Overscan alone, without a playlist manager in front of it. | Choosing what each source brings, lineups of the household's own groups, guides of their own, pictures where sources leave gaps (M8, M9). |
+| S8 | Make channels of the household's own films and series, which play around the clock with a guide on every screen. | Lists and orders, a schedule on a clock, one transcode for each channel that is watched, guide programmes made from the schedule (M12). |
 
 **Order.** Live TV (S2, S3) comes before libraries (S1) because it needs no transcoding and exercises the whole path from source to box. If S1 matters more, M2 and M3 can swap; nothing in the architecture depends on the order.
 
@@ -676,6 +677,49 @@ Players that ask for HLS get it from the hub, for live channels as their sources
 
 *Status:* planned in detail (D153). Its first phase, live channels as HLS as their sources send them, is in place (v1.4.0-alpha.1), and so is its second, HLS of live transcodes (v1.4.0-alpha.2), and its hardening, in the candidate v1.4.0-rc.1. The candidate v1.4.0-rc.2 adds a fix: the *Sources* page takes a playlist file to upload, which its words had seemed to offer (D156); rc.3 does the same for the *Guides* page (D159).
 
+### M12: Channels of the household's own (L)
+A household makes channels of its own from its libraries: each plays the films and series picked for it around the clock, with a guide, on every screen, as a channel from a source does (D157). Each phase ends with a pre-release of v1.5.0 (`v1.5.0-alpha.N`, then `-rc.N`). A household that makes no channel sees no change (D115). In this order:
+- M12's order and *Done when* (D157, D158).
+- A channel that plays what is picked, in order.
+  - **The channel.** The administrator makes it with a name, a logo, the number that it would like and a transcoding profile (D147). The household's channels belong to a source of Overscan's own, so lineups, rules, accounts, locks and every output treat them as they treat any source's channels.
+  - **What it plays.** Shelves, series, seasons, and single films and episodes of the Jellyfin and Plex servers and the folders that are sources (D66, D67, D72), in the order listed, and then from the top again. The films and series of Xtream servers and Stalker portals cannot be picked: each would hold one of its provider's connections for as long as the channel is watched (D36).
+  - **A clock.** From the time a channel starts, each programme follows the one before it, whether anyone watches or not. So its list and the lengths of its files settle what is on at any moment, and a screen that tunes in gets that programme at the place it has reached. Media servers give each file's length. A folder's files are measured with ffprobe in the background, and one whose length is not known yet waits its turn.
+  - **Only while someone watches.** The first screen starts a channel's stream, and it ends after the last one leaves, as a channel's connection does. While it plays, one ffmpeg at a time makes it from the file of the programme that is on, with the channel's profile, in software or on the graphics (D148). It counts once against their numbers at a time, however many screens watch, and a channel that finds them full does not start, and says so. Its screens all read one buffer, as a shared tuner's do (D93), whatever the shared tuner's switch says, and its HLS is cut from that buffer (D154). Each file is read as a film's is (D68), so a media server's file counts as one stream of its source.
+  - **One stream.** A channel's picture keeps one size and one frame rate, and its sound one layout, through every programme: a smaller picture is set in black bars. Where one file ends and the next begins, the hub joins what ffmpeg makes of each into one MPEG-TS stream whose clock and counters run on, so that a box or a player plays through the join.
+  - **The card.** When a file cannot be read, or a channel has nothing to play, the channel shows its card for that time: its logo on a plain ground, without sound, made by ffmpeg.
+- The guide, and a schedule that keeps its place.
+  - Each channel's programmes are laid out for the days ahead and kept: a film's name, or a series' name with the episode's season, number and name; its plot; and its picture, where a guide carries one. Boxes, Stalker clients, the Xtream output and the XMLTV guides read them as they read any channel's.
+  - A restart or an upgrade moves nothing. A change to what a channel plays, or to its libraries, lays the schedule out again from the end of the programme that is on. What the guide showed of the past stays as it was.
+- Orders, and blocks by time of day.
+  - **Orders.** A list plays in the order listed; shuffled, with every item once before any comes again; or with its shows mixed, each show's episodes in their own order. A shuffle is kept, so a restart does not make another.
+  - **Blocks.** A channel's week can hold blocks, each with its days, the time it starts, and a list and an order of its own: cartoons in the morning, films at night. Outside its blocks a channel plays its main list. A block starts when the programme that plays at its time has ended. Where the administrator says so, it starts on time instead: the last programme before it is then one that ends by its time, and what is left until then is filled, as below. Each list goes on from where it stopped the last time.
+- Filler, and the channel's mark.
+  - **Filler.** Short clips, such as idents and trailers, picked as programmes are. A channel can play a number of them between programmes; fill the time before a block that starts on time; and start each programme on the next quarter, half or full hour. Whole clips play while they fit, then the card. Filler is never in the guide: a programme's entry lasts until the next programme starts.
+  - **The mark.** A channel can show its logo, or another picture, in a corner of its picture, at a size and an opacity that the administrator chooses, on its programmes and, if wanted, on its filler. It is drawn on the graphics where the test at start finds that they can (D148), else in software.
+- Starting over, and past programmes. A programme that is on can be started over, and one that has ended played, from its file, for as many days back as the channel says, wherever a channel's archive shows today (D81): the box's page, Stalker clients and the outputs. Each plays as a transcode of its own, from a time, within the numbers at a time.
+- The milestone's hardening:
+  - the security checklist on what is new: what reaches ffmpeg's command line, the files and addresses that it reads, the mark's picture, and what a player can make the server run;
+  - docs, upgrade tests with M12's settings, and a test that walks the *Done when*;
+  - a soak that plays a channel through many joins, with boxes and HLS players, in which the stream's clock, the server's memory, and ffmpeg's memory and processor are measured and written in [`testing.md`](testing.md).
+
+  Then v1.5.0-rc.N, and v1.5.0 on the maintainer's word.
+
+*Done when*, with fictional libraries and clips that ffmpeg makes:
+- a household that makes no channel gets everything as before, and an upgrade changes nothing;
+- a channel of a series and three films, from a media server and a folder, plays as one MPEG-TS stream through its joins, with a clock that never goes back and a picture and a sound that keep their form, on a box, in a Stalker client, through the playlist and the Xtream login, and as HLS;
+- a screen that tunes in gets the programme that the guide names for that moment, at the place it has reached;
+- the guide has every programme's name, episode and plot, without gaps, in each output;
+- nothing runs while nobody watches; the screens of a channel share one transcode and one read of its file; and no channel takes a transcode past the numbers at a time, or a stream of a media server past its limit;
+- a shuffled list plays every item once before any comes again, a mixed one keeps each show's episodes in order, and a restart keeps both;
+- a block takes over when the programme before it ends, or on time, as set;
+- filler plays between programmes, and before a programme that starts on the hour, as set, and never shows in the guide;
+- the mark shows on the picture where it is set;
+- a programme starts over, and a past one plays, from its file;
+- a file that cannot be read gives the card for its time, and the channel goes on;
+- and memory stays within section 15's budgets, with a channel's ffmpeg measured and written down.
+
+*Status:* planned (D157); not started.
+
 ---
 
 ## 15. Testing and quality
@@ -764,6 +808,7 @@ Players that ask for HLS get it from the hub, for live channels as their sources
 | Legal or trademark objections. | Clean-room policy, nominative use of names, review before public release. |
 | Scope creep. | Milestone gates, a release at the end of M2, the hub stage after households, the backlog below. |
 | The hub stage overlaps mature tools (Dispatcharr, m3u-editor). | Keep the MAG and Stalker side as the core; grow the hub only where households need it, within the budgets (D133); keep reading other tools' output (principle 8). |
+| Boxes or players stumble where a channel of the household's own goes from one file to the next. | One form of picture and sound for each channel, and a clock and counters that run on through the join (D158); tests that play through joins as a player would; a soak over many joins; tests on a real box. |
 | The hub stage drifts toward a reseller panel. | Household scope and the non-goals hold; no credits or reseller features. |
 | Firmware updates for the box stop (2.20.16 was built in August 2026). | Generic protocol, other Stalker clients on other devices. |
 | Long-running memory growth. | Soak tests, memory limit, streaming parsers. |
@@ -870,6 +915,8 @@ The reasons behind each decision are in [`decisions.md`](decisions.md).
 - M11 gives players that ask HLS of live channels, as sent and as transcodes, cut by Overscan at keyframes from a channel's one stream into its buffer on disk; a channel's HLS players share one connection; an account's *HLS for players* starts off; films stay on D151's MPEG-TS (D153).
 - An account's *HLS for players* gives its players a playlist of one rendition for a channel's `.m3u8`, and `.m3u8` addresses in playlists asked for with `output=m3u8`; a player's HLS is a screen on the channel's shared tuner, active while it asks (D154).
 - A channel that the hub transcodes for its HLS players is cut from one transcode for each channel and profile, which they share and which ends with the last of them (D155).
+- M12 makes channels of the household's own from its libraries, which play films and series around the clock, with a guide, through every output; Overscan still reads what other makers of such channels publish (D157).
+- A channel of the household's own plays on a clock, only while someone watches, as one transcode in one form that all its screens share; providers' films cannot be picked for it (D158).
 - The reference client reads Overscan through the Xtream output, without a source type of Overscan's own (open question 2).
 - HDHomeRun emulation waits in the backlog (open question 6).
 
@@ -934,15 +981,15 @@ Once boxes and Stalker clients are served well, Overscan can become the one IPTV
 
 ### 21.6 Where it sits among other tools
 
-Dispatcharr and m3u-editor already import M3U and Xtream and publish M3U, XMLTV, an Xtream-compatible API and HDHomeRun emulation, with per-user access (section 23). Overscan's own ground is the MAG UI, the Stalker API and the library sources; the hub stage makes that ground reachable from every other player in the house. After 1.0 the hub also covers what a household would otherwise run such a manager for (D133): choosing what each source brings, lineups of the household's own groups, guides of their own, and logos and pictures where sources leave gaps (M8, M9). It grows only where a household needs it, within the budgets of section 15, and leaves the rest to tools made for it. A household that prefers Dispatcharr or m3u-editor for stream management can keep it and feed Overscan through its Xtream output (principle 8).
+Dispatcharr and m3u-editor already import M3U and Xtream and publish M3U, XMLTV, an Xtream-compatible API and HDHomeRun emulation, with per-user access (section 23). Overscan's own ground is the MAG UI, the Stalker API and the library sources; the hub stage makes that ground reachable from every other player in the house. After 1.0 the hub also covers what a household would otherwise run such a manager for (D133): choosing what each source brings, lineups of the household's own groups, guides of their own, and logos and pictures where sources leave gaps (M8, M9). It grows only where a household needs it, within the budgets of section 15, and leaves the rest to tools made for it. A household that prefers Dispatcharr or m3u-editor for stream management can keep it and feed Overscan through its Xtream output (principle 8). From M12 Overscan also makes channels from the household's libraries, as ErsatzTV and Tunarr do (D157); a household that prefers one of them can keep it, and add its playlist and its guide as a source.
 
 ---
 
 ## 22. Backlog (after 1.0)
 
-**First: M8 to M11** (section 14, D132): playlists, then guides and pictures, then finer control over transcoding with hardware encoders and decoders, then HLS output.
+**First: M12** (section 14, D157): channels of the household's own, made from its libraries. M8 to M11, which came first after 1.0 (D132), are built.
 
-Then, in no set order: radio and audio clubs · weather and widgets · app launcher · DVB tuner sources · HDHomeRun emulation · pseudo-channels from libraries (or via ErsatzTV or Tunarr) · multi-room resume · recordings sharing · `/metrics` and Prometheus dashboards · a script for the Proxmox host that makes the container · plugin system · translations · a native integration with the reference client · Ministra-style management REST (moved from M5) · a web player in the admin for previewing streams · Schedules Direct as a guide source, with the user's own subscription · NVIDIA graphics for transcoding · moving a stream that plays to a backup without the player asking again · HLS for films and episodes, which players seek in by time at a variable rate, beside D151's MPEG-TS at a constant rate · pausing and going back in a live channel over HLS, with a playlist over the pause buffer (D92) · an adaptive ladder of HLS renditions of one channel · HLS of channels whose sources send HLS through the shared tuner, so that their players share one connection too (D153).
+Then, in no set order: radio and audio clubs · weather and widgets · app launcher · DVB tuner sources · HDHomeRun emulation · multi-room resume · recordings sharing · `/metrics` and Prometheus dashboards · a script for the Proxmox host that makes the container · plugin system · translations · a native integration with the reference client · Ministra-style management REST (moved from M5) · a web player in the admin for previewing streams · Schedules Direct as a guide source, with the user's own subscription · NVIDIA graphics for transcoding · moving a stream that plays to a backup without the player asking again · HLS for films and episodes, which players seek in by time at a variable rate, beside D151's MPEG-TS at a constant rate · pausing and going back in a live channel over HLS, with a playlist over the pause buffer (D92) · an adaptive ladder of HLS renditions of one channel · HLS of channels whose sources send HLS through the shared tuner, so that their players share one connection too (D153) · for channels of the household's own (D157): breaks within a programme, at its chapter marks; picks by genre or year, and media servers' collections; music and music videos; subtitles drawn into the picture; and files sent as they are where a channel's files are alike.
 
 ---
 
@@ -950,7 +997,7 @@ Then, in no set order: radio and audio clubs · weather and widgets · app launc
 
 From their descriptions: **Stalkerhek** proxies a Stalker portal so many boxes can use one account. **Tvheadend** is a TV server for tuners and IPTV. **ErsatzTV** and **Tunarr** build live TV channels from media libraries. **Dispatcharr** (AGPL-3.0) merges M3U and Xtream sources into one lineup with guide matching, and publishes M3U, XMLTV, an Xtream-compatible API and an emulated HDHomeRun tuner, with per-user access and transcoding profiles. **m3u-editor** edits playlists and guides and offers Xtream API output and HDHomeRun emulation; **Threadfin** proxies M3U and XMLTV for Plex, Jellyfin and Emby. **ProxyStream** is a small project that merges Xtream, M3U and Stalker providers and emulates the Stalker API alongside Xtream and M3U output. **iptvnator** is an IPTV player.
 
-None of them serves MAG boxes a native portal UI with a guide, libraries and household features, which is the gap Overscan fills. The hub stage (section 21) overlaps Dispatcharr and m3u-editor, so Overscan meets them through interoperability rather than feature races: ErsatzTV and Tunarr can feed Overscan through M3U and XMLTV, and Dispatcharr through its Xtream output.
+None of them serves MAG boxes a native portal UI with a guide, libraries and household features, which is the gap Overscan fills. The hub stage (section 21) overlaps Dispatcharr and m3u-editor (D133), and M12's channels overlap ErsatzTV and Tunarr (D157). Overscan still reads what they publish: ErsatzTV and Tunarr can feed it through M3U and XMLTV, and Dispatcharr and m3u-editor through their Xtream output.
 
 ---
 
