@@ -92,10 +92,14 @@ func (a *Admin) addGuide(ctx context.Context, g store.GuideSettings) (int64, err
 	return id, nil
 }
 
+// updateGuide saves a guide's settings; an empty address keeps the saved
+// one. A file uploaded for it before goes once no guide reads it (D157).
 func (a *Admin) updateGuide(ctx context.Context, id int64, g store.GuideSettings) error {
+	before, _ := a.store.GuideSettings(ctx, id)
 	if err := a.store.UpdateGuide(ctx, id, g); err != nil {
 		return guideError(err)
 	}
+	a.dropUpload(ctx, guideFiles, before.Address)
 	a.log.Info("guide changed in the admin", "guide", g.Name, "new_address", g.Address != "")
 	a.guidesChanged()
 	return nil
@@ -120,6 +124,7 @@ func (a *Admin) moveGuide(ctx context.Context, id int64, position int) error {
 }
 
 func (a *Admin) deleteGuide(ctx context.Context, id int64) (string, error) {
+	before, _ := a.store.GuideSettings(ctx, id)
 	g, err := a.store.Guide(ctx, id)
 	if err == nil {
 		err = a.store.DeleteGuide(ctx, id)
@@ -127,6 +132,7 @@ func (a *Admin) deleteGuide(ctx context.Context, id int64) (string, error) {
 	if err != nil {
 		return "", guideError(err)
 	}
+	a.dropUpload(ctx, guideFiles, before.Address)
 	a.log.Info("guide removed in the admin", "guide", g.Name)
 	a.guidesChanged()
 	return g.Name, nil
@@ -456,6 +462,15 @@ type guideForm struct {
 	Settings store.GuideSettings
 	Host     string
 	Address  store.AddressState
+	// Upload is the guide's file that the form uploaded, which it sends
+	// again (D157); nil for none.
+	Upload *upload
+}
+
+// UsesUpload reports whether the form's address is its uploaded file,
+// which the address's field leaves out.
+func (f guideForm) UsesUpload() bool {
+	return f.Upload != nil && f.Settings.Address == f.Upload.Path
 }
 
 // AddressLocked reports whether the saved address was saved with another
@@ -871,11 +886,15 @@ func (a *Admin) guideDone(w http.ResponseWriter, r *http.Request, s store.AdminS
 
 // addGuideForm adds a guide.
 func (a *Admin) addGuideForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
+	if err := a.parseUploadForm(r, guideFiles); err != nil {
+		a.guideDone(w, r, s, err, "", guideForm{}, false)
+		return
+	}
 	settings := formGuide(r)
-	form := guideForm{Settings: settings}
-	var err error
-	if settings.Address == "" {
-		err = badEdit(http.StatusBadRequest, "bad_address", "Enter the guide's address: an http or https address, or a file's path.")
+	up, err := a.formFile(r, guideFiles, &settings.Address, nil)
+	form := guideForm{Settings: settings, Upload: up}
+	if err == nil && settings.Address == "" {
+		err = badEdit(http.StatusBadRequest, "bad_address", "Enter the guide's address, an http or https address or a file's path, or upload its file.")
 	}
 	if err == nil {
 		_, err = a.addGuide(r.Context(), settings)
@@ -895,9 +914,16 @@ func (a *Admin) saveGuideForm(w http.ResponseWriter, r *http.Request, s store.Ad
 		a.notFound(w, r)
 		return
 	}
+	if err := a.parseUploadForm(r, guideFiles); err != nil {
+		a.guideDone(w, r, s, err, "", guideForm{ID: id, Settings: store.GuideSettings{Name: g.Name}, Host: g.Host, Address: g.Address}, true)
+		return
+	}
 	settings := formGuide(r)
-	form := guideForm{ID: id, Settings: settings, Host: g.Host, Address: g.Address}
-	err = a.updateGuide(r.Context(), id, settings)
+	up, err := a.formFile(r, guideFiles, &settings.Address, nil)
+	form := guideForm{ID: id, Settings: settings, Host: g.Host, Address: g.Address, Upload: up}
+	if err == nil {
+		err = a.updateGuide(r.Context(), id, settings)
+	}
 	a.guideDone(w, r, s, err, "Saved "+settings.Name+".", form, true)
 }
 

@@ -124,7 +124,7 @@ func (a *Admin) updateSource(ctx context.Context, id int64, settings source.Sett
 	if err := a.store.UpdateSource(ctx, id, settings); err != nil {
 		return sourceError(err)
 	}
-	a.dropPlaylist(ctx, before.URL)
+	a.dropUpload(ctx, playlistFiles, before.URL)
 	a.log.Info("source changed in the admin", "source", settings.Name,
 		"new_address", settings.URL != "" || settings.Username != "" || settings.Password != "")
 	a.reloadSources()
@@ -149,7 +149,7 @@ func (a *Admin) deleteSource(ctx context.Context, id int64) (string, error) {
 	if err != nil {
 		return "", sourceError(err)
 	}
-	a.dropPlaylist(ctx, before.URL)
+	a.dropUpload(ctx, playlistFiles, before.URL)
 	a.log.Info("source deleted in the admin", "source", src.Name)
 	a.reloadSources()
 	return src.Name, nil
@@ -805,7 +805,16 @@ type sourceForm struct {
 	Bring bool
 	// Upload is the playlist file that the form uploaded, which it sends
 	// again (D156); nil for none.
-	Upload *playlistUpload
+	Upload *upload
+}
+
+// sourceUpload takes the playlist file that a form of an M3U source sends
+// into its address (D156).
+func (a *Admin) sourceUpload(r *http.Request, settings *source.Settings, err error) (*upload, error) {
+	if settings.Type != source.TypeM3U {
+		return nil, err
+	}
+	return a.formFile(r, playlistFiles, &settings.URL, err)
 }
 
 // UsesUpload reports whether the form's address is its uploaded playlist
@@ -1289,12 +1298,12 @@ func (a *Admin) sourceDone(w http.ResponseWriter, r *http.Request, s store.Admin
 
 // addSourceForm adds a source, or tests the form's settings.
 func (a *Admin) addSourceForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	if err := a.parseUploadForm(r); err != nil {
+	if err := a.parseUploadForm(r, playlistFiles); err != nil {
 		a.sourceDone(w, r, s, err, "", newSourceForm(), false)
 		return
 	}
 	settings, err := formSettings(r)
-	up, err := a.sourcePlaylist(r, &settings, err)
+	up, err := a.sourceUpload(r, &settings, err)
 	form := sourceForm{Settings: settings, Bring: formBring(r), Upload: up}
 	if err == nil && r.PostFormValue("test") != "" {
 		a.testForm(w, r, s, form, false)
@@ -1328,12 +1337,12 @@ func (a *Admin) saveSourceForm(w http.ResponseWriter, r *http.Request, s store.A
 		a.notFound(w, r)
 		return
 	}
-	if err := a.parseUploadForm(r); err != nil {
+	if err := a.parseUploadForm(r, playlistFiles); err != nil {
 		a.sourceDone(w, r, s, err, "", sourceForm{ID: id, Settings: src.Settings(), SavedType: src.Type, Host: src.Host, Address: src.Address}, true)
 		return
 	}
 	settings, err := formSettings(r)
-	up, err := a.sourcePlaylist(r, &settings, err)
+	up, err := a.sourceUpload(r, &settings, err)
 	form := sourceForm{ID: id, Settings: settings, SavedType: src.Type, Host: src.Host, Address: src.Address, Upload: up}
 	if err == nil && r.PostFormValue("test") != "" {
 		a.testForm(w, r, s, form, true)
