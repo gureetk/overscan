@@ -15,7 +15,7 @@ The admin is at `http://<server>:8080/admin/`. Its pages are *Overview*, *Source
 
 *Sources* → *Add a source*. *Test* reads it without saving anything; once saved, Overscan reads it at once and then on its schedule, and the card says when, with how many channels and the guide's programmes.
 
-- **A playlist:** its address, or the path of a playlist file on the server ([trying-it.md](trying-it.md), section 2).
+- **A playlist:** its address, a playlist file to upload, or the path of one on the server ([trying-it.md](trying-it.md), section 2).
 - **An Xtream server:** its address, the username and the password.
 - **A provider's Stalker portal:** the portal's address and the MAC address of the box that the provider registered, with its other details if the provider checks them.
 - **Jellyfin or Plex:** the server's address with an API key or a token; their films and series appear on the boxes.

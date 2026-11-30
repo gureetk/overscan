@@ -49,6 +49,11 @@ type Admin struct {
 	recorder Recorder // records programmes; nil if this server cannot (D89)
 	folders  Folders  // reads the folder sources again, and looks pictures up on TMDB; nil for none (D88, D143)
 	lists    Lists    // reads a source's films or series again; nil for none (D135)
+	// playlists is the folder that uploaded playlist files are kept in
+	// (D156); "" if the Sources page takes none. playlistLimit is the
+	// largest such file, which a test lowers.
+	playlists     string
+	playlistLimit int64
 }
 
 // New returns the admin, which keeps its administrator and sessions in st.
@@ -68,6 +73,8 @@ func New(st *store.Store, log *slog.Logger, version string) *Admin {
 		static:   static,
 		hashes:   map[string]string{},
 		tmdbBase: tmdb.DefaultBase,
+
+		playlistLimit: maxPlaylistUpload,
 	}
 	err = fs.WalkDir(static, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -114,9 +121,9 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/messages", a.page(a.messageAction))
 	mux.Handle("POST /admin/messages/{id}/{action}", a.page(a.messageAction))
 	mux.Handle("GET /admin/sources", a.page(a.sourcesPage))
-	mux.Handle("POST /admin/sources", a.page(a.addSourceForm))
+	mux.Handle("POST /admin/sources", a.pageWithin(a.uploadForm(), a.addSourceForm))
 	mux.Handle("GET /admin/sources/{id}", a.page(a.sourcePage))
-	mux.Handle("POST /admin/sources/{id}", a.page(a.saveSourceForm))
+	mux.Handle("POST /admin/sources/{id}", a.pageWithin(a.uploadForm(), a.saveSourceForm))
 	mux.Handle("GET /admin/sources/{id}/categories", a.page(a.categoriesPage))
 	// A source's categories can run to a thousand, each sent with the form.
 	mux.Handle("POST /admin/sources/{id}/categories", a.pageWithin(maxCategoriesFormBytes, a.categoriesForm))
