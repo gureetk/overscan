@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -86,7 +87,7 @@ func TestManagerLaysOutAgainOnceMeasured(t *testing.T) {
 	m.UseMeasurer(measurer)
 	names := func() []string {
 		t.Helper()
-		list, err := st.OwnProgrammes(ctx, id, now, now.Add(Horizon))
+		list, err := st.OwnProgrammes(ctx, id, now, now.Add(6*time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,10 +98,35 @@ func TestManagerLaysOutAgainOnceMeasured(t *testing.T) {
 		return out
 	}
 
-	// Long Field cannot be measured yet: the schedule passes it over.
+	ch, err := st.OwnChannel(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// guide is what the channel's guide shows over the next three hours.
+	guide := func() string {
+		t.Helper()
+		list, err := st.Programmes(ctx, ch.ChannelID, now, now.Add(3*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range list {
+			out = append(out, p.Start.Format("15:04")+" "+p.Title)
+		}
+		return strings.Join(out, ", ")
+	}
+
+	// Long Field cannot be measured yet: the schedule passes it over, and
+	// the guide shows what it lays out.
 	m.Round(ctx)
 	if got := names(); len(got) != 6 || got[0] != "Quiet Harbour" || got[5] != "Quiet Harbour" {
 		t.Fatalf("with Quiet Harbour alone: %v", got)
+	}
+	if got, want := guide(), "20:00 Quiet Harbour, 21:00 Quiet Harbour, 22:00 Quiet Harbour"; got != want {
+		t.Errorf("the guide: %s, want %s", got, want)
+	}
+	if n, err := st.CountOwnProgrammes(ctx, id, now); err != nil || n != int((Ahead+layBeyond)/time.Hour) {
+		t.Errorf("%d programmes ahead, %v; want a week and a day of them", n, err)
 	}
 	// A restart lays nothing out again.
 	m = New(st, log, nil, t.TempDir())
@@ -129,5 +155,8 @@ func TestManagerLaysOutAgainOnceMeasured(t *testing.T) {
 	want := []string{"21:00 Quiet Harbour", "22:00 Long Field", "22:30 Quiet Harbour", "23:30 Long Field"}
 	if len(got) < len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] || got[3] != want[3] {
 		t.Errorf("once Long Field is measured: %v, want %v first", got, want)
+	}
+	if got, want := guide(), "21:00 Quiet Harbour, 22:00 Long Field, 22:30 Quiet Harbour, 23:30 Long Field, 00:00 Quiet Harbour"; got != want {
+		t.Errorf("the guide once Long Field is measured: %s, want %s", got, want)
 	}
 }

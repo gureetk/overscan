@@ -109,8 +109,8 @@ provider's sources, keeping their numbers, groups and favourites.
 
 The pre-releases of 1.5.0 add channels of the household's own: each plays the
 films and series picked for it from Jellyfin and Plex servers and folders, in
-order and around the clock, as one stream that one transcode makes for every
-screen on it, only while someone watches
+order and around the clock, with a guide a week ahead, as one stream that one
+transcode makes for every screen on it, only while someone watches
 ([docs/channels.md](docs/channels.md)).
 
 Much of what the third to ninth milestones added has been tested against test

@@ -5,7 +5,9 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -355,5 +357,128 @@ func TestOwnChannelID(t *testing.T) {
 		if got, ok := OwnChannelID(ref); got != want && ok || ok != (want > 0) {
 			t.Errorf("OwnChannelID(%q) = %d, %v", ref, got, ok)
 		}
+	}
+}
+
+// The own channels' schedules become the built-in source's guide, which
+// devices read as any source's: a film's name and plot, a series' name with
+// the episode's season, number and name, and its plot or else the series';
+// a new write replaces the old, and films whose details are not read are
+// listed to read (D162).
+func TestOwnGuide(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	titles, _, _, _ := ownLibrary(t, s)
+	if n, err := s.WriteOwnGuide(ctx, at, at.Add(time.Hour), at); n != 0 || err != nil {
+		t.Errorf("with no built-in source: %d, %v", n, err)
+	}
+	id, err := s.AddOwnChannel(ctx, OwnChannel{Name: "Films", Profile: "h264-720p", Rate: OwnRate25}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOwnPicks(ctx, id, []OwnPick{{Kind: PickFilm, TitleID: titles["Quiet Harbour"]},
+		{Kind: PickSeason, TitleID: titles["Coastline"], Season: 1}, {Kind: PickFilm, TitleID: titles["Long Field"]}}, at); err != nil {
+		t.Fatal(err)
+	}
+	// Quiet Harbour's details were read; Long Field's were not.
+	if got, err := s.OwnFilmsToRead(ctx, id, 10); err != nil || len(got) != 1 || got[0] != titles["Long Field"] {
+		t.Errorf("films to read: %v, %v", got, err)
+	}
+	if err := s.SetMovieDetails(ctx, titles["Quiet Harbour"], TitleDetails{TitleSummary: TitleSummary{Plot: "A harbour, quiet.",
+		Genre: "Drama"}}, "mkv", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSeriesDetails(ctx, titles["Coastline"], TitleDetails{TitleSummary: TitleSummary{Plot: "Waves."}}, []LibraryEpisode{
+		{Key: "e1", Season: 1, Number: 1, Name: "Pilot", Duration: 1320, Plot: "The first."},
+		{Key: "e2", Season: 1, Number: 2, Name: "Fog", Duration: 1380},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMovieDetails(ctx, titles["Long Field"], TitleDetails{}, "mp4", at); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.OwnFilmsToRead(ctx, id, 10); len(got) != 0 {
+		t.Errorf("films to read once both are read: %v", got)
+	}
+	eps, err := s.Episodes(ctx, titles["Coastline"])
+	if err != nil || len(eps) < 2 {
+		t.Fatalf("episodes %+v, %v", eps, err)
+	}
+	min := func(m int) time.Time { return at.Add(time.Duration(m) * time.Minute) }
+	if err := s.AddOwnProgrammes(ctx, id, []OwnProgramme{
+		{Start: min(0), Stop: min(90), TitleID: titles["Quiet Harbour"], Name: "Quiet Harbour"},
+		{Start: min(90), Stop: min(112), TitleID: titles["Coastline"], EpisodeID: eps[0].ID, Item: 1, Name: "Coastline S1 E1"},
+		{Start: min(112), Stop: min(135), TitleID: titles["Coastline"], EpisodeID: eps[1].ID, Item: 2, Name: "Coastline S1 E2"},
+		{Start: min(135), Stop: min(230), TitleID: titles["Long Field"], Item: 3, Name: "Long Field"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.WriteOwnGuide(ctx, min(-60), min(200), at)
+	if err != nil || n != 4 {
+		t.Fatalf("written %d, %v", n, err)
+	}
+	ch, err := s.OwnChannel(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Programmes(ctx, ch.ChannelID, min(-60), min(300))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range list {
+		got = append(got, fmt.Sprintf("%s-%s %s|%s|%s|%s", p.Start.Format("15:04"), p.Stop.Format("15:04"), p.Title, p.SubTitle,
+			p.Description, p.Category))
+	}
+	want := []string{
+		"12:00-13:30 Quiet Harbour||A harbour, quiet.|Drama",
+		"13:30-13:52 Coastline|S1 E1 · Pilot|The first.|",
+		"13:52-14:15 Coastline|S1 E2 · Fog|Waves.|",
+		"14:15-15:50 Long Field|||",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the guide:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// A second write replaces the first; a channel with nothing laid out
+	// has nothing in the guide.
+	if err := s.DropOwnProgrammes(ctx, id, min(90)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.WriteOwnGuide(ctx, min(-60), min(200), at); err != nil || n != 1 {
+		t.Fatalf("written again %d, %v", n, err)
+	}
+	if list, _ := s.Programmes(ctx, ch.ChannelID, min(-60), min(300)); len(list) != 1 || list[0].Title != "Quiet Harbour" {
+		t.Errorf("the guide after the second write: %+v", list)
+	}
+	// With nothing in its guide, a guide of the household's own still
+	// never fills it.
+	if err := s.DropOwnProgrammes(ctx, id, min(-60)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.WriteOwnGuide(ctx, min(-60), min(200), at); err != nil || n != 0 {
+		t.Fatalf("written with nothing laid out: %d, %v", n, err)
+	}
+	cands, err := s.MatchCandidates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cands {
+		if c.ID == ch.ChannelID {
+			t.Error("a guide of the household's own may fill a channel of the household's own")
+		}
+	}
+	// What a channel could play is kept with it.
+	if v, err := s.OwnLaidWith(ctx, id); v != "" || err != nil {
+		t.Errorf("laid with %q, %v before any layout", v, err)
+	}
+	if err := s.SetOwnLaidWith(ctx, id, "abc"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.OwnLaidWith(ctx, id); v != "abc" {
+		t.Errorf("laid with %q, want abc", v)
+	}
+	if _, err := s.OwnLaidWith(ctx, id+100); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a channel that is not there: %v", err)
 	}
 }

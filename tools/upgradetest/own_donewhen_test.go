@@ -5,15 +5,19 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -268,6 +272,11 @@ func TestOwnChannelsDoneWhen(t *testing.T) {
 	}) {
 		t.Errorf("the Xtream login does not list the channel")
 	}
+
+	// The guide: every output shows the schedule's programmes, a film by
+	// its name and an episode by its series' name, with its season and
+	// number under it, without gaps (D162).
+	checkGuide(t, w, b, client, made.ID, own.ID, token.Token, login)
 
 	// Nothing runs while nobody watches.
 	streams := func() (n int, programmes []string) {
@@ -525,4 +534,134 @@ func TestOwnChannelsDoneWhen(t *testing.T) {
 		t.Errorf("with no transcode free: %s", resp.Status)
 	}
 	waitLog(t, w.log, "a channel of the household's own cannot start", `channel="Evening Films"`)
+}
+
+// checkGuide checks that the guide of a channel of the household's own, as
+// the XMLTV guide, the Xtream login, the Stalker client and the box give
+// it, holds the programmes of its schedule, without gaps.
+func checkGuide(t *testing.T, w *walk, b *box, client *stalkerClient, ownID, entryID int64, token, login string) {
+	t.Helper()
+	// The schedule, by the second each programme starts: what the guide's
+	// title and line under it should be.
+	type want struct{ title, sub string }
+	var c struct {
+		Programmes []struct {
+			Start time.Time `json:"start"`
+			Name  string    `json:"name"`
+		} `json:"programmes"`
+	}
+	w.call(t, "GET", fmt.Sprintf("own-channels/%d", ownID), nil, &c)
+	episode := regexp.MustCompile(`^(.*) (S\d+ E\d+)$`)
+	schedule := map[int64]want{}
+	for _, p := range c.Programmes {
+		if m := episode.FindStringSubmatch(p.Name); m != nil {
+			schedule[p.Start.Unix()] = want{m[1], m[2]}
+		} else {
+			schedule[p.Start.Unix()] = want{p.Name, ""}
+		}
+	}
+	matches := func(output string, start int64, title, sub string, withSub bool) bool {
+		t.Helper()
+		w, ok := schedule[start]
+		if !ok {
+			return false
+		}
+		if title != w.title || withSub && sub != w.sub {
+			t.Errorf("%s: the programme at %d is %q, %q; the schedule has %q, %q", output, start, title, sub, w.title, w.sub)
+		}
+		return true
+	}
+
+	// XMLTV, once the guide is written.
+	id := strconv.FormatInt(entryID, 10)
+	programme := regexp.MustCompile(`<programme start="([0-9]{14}) \+0000" stop="([0-9]{14}) \+0000" channel="` + id +
+		`"><title[^>]*>([^<]*)</title>(?:<sub-title[^>]*>([^<]*)</sub-title>)?`)
+	var found [][]string
+	for deadline := time.Now().Add(30 * time.Second); len(found) < 5; time.Sleep(500 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the XMLTV guide has %d programmes of the channel after half a minute", len(found))
+		}
+		var guide []byte
+		if err := get(w.base, "/epg/"+token+".xml", &guide); err != nil {
+			t.Fatal(err)
+		}
+		found = programme.FindAllStringSubmatch(string(guide), -1)
+	}
+	at := func(s string) int64 {
+		v, err := time.Parse("20060102150405", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Unix()
+	}
+	matched := 0
+	for i, m := range found {
+		if matches("XMLTV", at(m[1]), html.UnescapeString(m[3]), html.UnescapeString(m[4]), true) {
+			matched++
+		}
+		if i > 0 && at(m[1]) != at(found[i-1][2]) {
+			t.Errorf("XMLTV: a gap or an overlap between %s and %s", found[i-1][2], m[1])
+		}
+	}
+	if matched < 5 {
+		t.Errorf("XMLTV: %d of the channel's programmes are the schedule's, want 5 or more", matched)
+	}
+
+	// The Xtream login.
+	var short struct {
+		Listings []struct {
+			Title string `json:"title"`
+			Start string `json:"start_timestamp"`
+		} `json:"epg_listings"`
+	}
+	if err := get(w.base, "/player_api.php?"+login+"&action=get_short_epg&stream_id="+id+"&limit=4", &short); err != nil {
+		t.Fatal(err)
+	}
+	matched = 0
+	for _, l := range short.Listings {
+		title, _ := base64.StdEncoding.DecodeString(l.Title)
+		start, _ := strconv.ParseInt(l.Start, 10, 64)
+		if matches("Xtream", start, string(title), "", false) {
+			matched++
+		}
+	}
+	if matched < 3 {
+		t.Errorf("Xtream: %d of %d listings are the schedule's", matched, len(short.Listings))
+	}
+
+	// The Stalker client.
+	var epg []struct {
+		Name  string `json:"name"`
+		Start string `json:"start_timestamp"`
+	}
+	if err := client.call("itv", "get_short_epg", url.Values{"ch_id": {id}, "size": {"4"}}, &epg); err != nil {
+		t.Fatal(err)
+	}
+	matched = 0
+	for _, p := range epg {
+		start, _ := strconv.ParseInt(p.Start, 10, 64)
+		if matches("Stalker", start, p.Name, "", false) {
+			matched++
+		}
+	}
+	if matched < 3 {
+		t.Errorf("Stalker: %d of %d programmes are the schedule's", matched, len(epg))
+	}
+
+	// The box.
+	var g struct {
+		Channels map[string][]boxProgramme `json:"channels"`
+	}
+	if err := b.call("GET", "guide?ids="+id, nil, &g); err != nil {
+		t.Fatal(err)
+	}
+	matched = 0
+	for _, p := range g.Channels[id] {
+		if matches("box", p.Start, p.Title, "", false) {
+			matched++
+		}
+	}
+	if matched < 5 {
+		t.Errorf("the box: %d of %d programmes are the schedule's", matched, len(g.Channels[id]))
+	}
 }

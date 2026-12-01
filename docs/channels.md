@@ -1,8 +1,8 @@
 # Channels of your own
 
-Overscan can make channels of your own from your films and series: each plays what you pick for it, in order and then from the top again, around the clock, on every box and player, as a channel from a source does. This page says how to make one, how it plays, and what it takes of the server. The decisions behind it are D157, D158 and D161 in [decisions.md](decisions.md).
+Overscan can make channels of your own from your films and series: each plays what you pick for it, in order and then from the top again, around the clock, on every box and player, as a channel from a source does. This page says how to make one, how it plays, and what it takes of the server. The decisions behind it are D157, D158, D161 and D162 in [decisions.md](decisions.md).
 
-This is the first part of M12 (v1.5.0-alpha.1). A guide for these channels, orders and blocks by time of day, filler between programmes, a mark on the picture, and starting a programme over come in the pre-releases that follow ([plan.md](plan.md), section 14).
+This is M12 as far as v1.5.0-alpha.2: channels and their guide. Orders and blocks by time of day, filler between programmes, a mark on the picture, and starting a programme over come in the pre-releases that follow ([plan.md](plan.md), section 14).
 
 ## What it needs
 
@@ -25,11 +25,21 @@ The channel joins every lineup in a group of its own, as a channel of a new sour
 
 ## How it plays
 
-- **On a clock.** A channel's schedule runs from the moment it was made, whether anyone watches or not: each programme follows the one before. Overscan lays it out six hours ahead and keeps it, so a restart moves nothing, and the channel's page shows what is on now and next. A screen that tunes in gets the programme that is on, at the place it has reached.
-- **Lengths.** Jellyfin and Plex say how long each file lasts. Overscan measures a folder's files with ffprobe in the background, a few at a time, starting with those that play soonest; the channel's page says how many are still to measure. A film or an episode whose length is not known yet is passed over, and once it is measured the schedule is laid out again from the end of what plays now.
+- **On a clock.** A channel's schedule runs from the moment it was made, whether anyone watches or not: each programme follows the one before. Overscan lays it out a week ahead and keeps it, so a restart or an upgrade moves nothing, and the channel's page shows what is on now and next. A screen that tunes in gets the programme that is on, at the place it has reached. A channel of short clips holds at most 2,000 programmes ahead, so its schedule reaches less far.
+- **Lengths.** Jellyfin and Plex say how long each file lasts. Overscan measures a folder's files with ffprobe in the background, a few at a time, starting with those that play soonest; the channel's page says how many are still to measure. A film or an episode whose length is not known yet is passed over.
+- **Changes.** Once what a channel can play changes, the schedule is laid out again from the end of what plays now, and what was on before stays as it was. That happens when you change what it plays, when a file is measured, when a series gets a new episode, or when a film leaves its library. It happens too when the change came while the server was off.
 - **Only while someone watches.** Nothing runs for a channel that nobody watches. The first screen starts it, and it ends after the last one leaves, half a minute after its player stops, as any channel's stream does.
 - **One stream, in one form.** ffmpeg makes the programme that is on from its file, and Overscan joins one programme to the next into one stream whose clock runs on, so that a box or a player plays straight through. Every programme has the channel's size, pictures a second and sound: a picture of another shape is set in black bars, an interlaced one is deinterlaced, HDR is made SDR, and a file without sound plays silence. Subtitles are not shown.
 - **The card.** Where a file cannot be read, its source has no stream free, or nothing is laid out, the channel shows its card for that time: its logo on a plain dark ground, without sound. It shows it too for the rest of a programme that ends before its time.
+
+## Its guide
+
+A channel's schedule is its guide, in every output that shows one: the box's guide, Stalker clients, an account's XMLTV guide and its Xtream login. It shows a week ahead and a day back.
+
+- **A film** shows by its name.
+- **An episode** shows by its series' name, with its season, number and name under it, such as *S1 E2 · Fog*.
+- **Each programme** has the plot of the episode, or else of the film or series, and its genre, where its source gives them. Overscan reads the details of the films that a channel plays for this, a few at a time, as a box does when it opens one.
+- **A guide of your own** ([guide.md](guide.md), *Add a guide of your own*) never fills a channel of your own, even one with the same name. A guide that you choose for it by hand ([guide.md](guide.md), *Choose a channel's guide by hand*) still wins.
 
 ## Who sees it
 
@@ -53,6 +63,7 @@ The log says what happened, in lines such as:
 - `a channel of the household's own cannot start: the server transcodes as many streams as it may`: every transcode at a time is in use. Raise *Transcode video on this server*, or let the graphics take it;
 - `a channel of the household's own cannot start: this server cannot transcode with its profile now`: there is no transcode at all, or no ffmpeg that makes the profile's codec;
 - `cannot measure a file that a channel plays; it is tried again later`: ffprobe could not read the file, which is passed over and tried again an hour later;
+- `cannot write the guide of the household's own channels`: the guide stays as it was, and is written again at the next round, five minutes later;
 - `... ; its card plays for its time`: a programme could not play, and why.
 
 [troubleshooting.md](troubleshooting.md) has more on ffmpeg and the graphics.

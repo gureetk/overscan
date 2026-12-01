@@ -734,6 +734,17 @@ func (s *Store) DropOwnProgrammes(ctx context.Context, id int64, from time.Time)
 	return nil
 }
 
+// CountOwnProgrammes returns how many programmes of an own channel end
+// after the given time.
+func (s *Store) CountOwnProgrammes(ctx context.Context, id int64, after time.Time) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM own_programmes WHERE channel_id = ? AND stop > ?",
+		id, after.UnixMilli()).Scan(&n); err != nil {
+		return 0, fmt.Errorf("store: programmes of own channel %d: %w", id, err)
+	}
+	return n, nil
+}
+
 // DropOwnProgrammesAfterOn removes the programmes of an own channel that
 // start after the one on at the given time, or from that time if none is
 // on, so that its schedule is laid out again from there.
@@ -878,4 +889,128 @@ func (s *Store) OwnSeriesChoice(ctx context.Context, id int64) (OwnChoice, error
 		return OwnChoice{}, fmt.Errorf("store: series %d to pick: %w", id, err)
 	}
 	return c, nil
+}
+
+// OwnLaidWith returns what an own channel could play when its schedule was
+// last laid out, as SetOwnLaidWith kept it: "" until the first layout
+// that keeps it (D162).
+func (s *Store) OwnLaidWith(ctx context.Context, id int64) (string, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, "SELECT laid_with FROM own_channels WHERE id = ?", id).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("store: own channel %d: %w", id, err)
+	}
+	return v, nil
+}
+
+// SetOwnLaidWith keeps what an own channel could play when its schedule
+// was laid out.
+func (s *Store) SetOwnLaidWith(ctx context.Context, id int64, v string) error {
+	if _, err := s.db.ExecContext(ctx, "UPDATE own_channels SET laid_with = ? WHERE id = ?", v, id); err != nil {
+		return fmt.Errorf("store: own channel %d: %w", id, err)
+	}
+	return nil
+}
+
+// OwnFilmsToRead returns up to limit films that an own channel plays whose
+// details have not been read, in the order of its picks: its guide takes
+// their plots from them (D162).
+func (s *Store) OwnFilmsToRead(ctx context.Context, id int64, limit int) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT t.id
+		FROM own_channel_picks p JOIN titles t ON t.kind = ? AND t.missing_since IS NULL AND t.details_at IS NULL
+			AND (t.id = p.title_id OR p.kind = 'shelf' AND t.category_id = p.category_id)
+		JOIN sources s ON s.id = t.source_id
+		WHERE p.channel_id = ? AND `+ownLibrarySQL+`
+		GROUP BY t.id ORDER BY min(p.position), t.id LIMIT ?`, KindMovie, id, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: films of own channel %d: %w", id, err)
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var tid int64
+		if err := rows.Scan(&tid); err != nil {
+			return nil, fmt.Errorf("store: films of own channel %d: %w", id, err)
+		}
+		out = append(out, tid)
+	}
+	return out, rows.Err()
+}
+
+// ownSubTitle is an episode's line under its series' name in a guide: its
+// season and number, and its name where it has one, such as "S1 E2 ·
+// Fog".
+func ownSubTitle(season, number int, name string) string {
+	label := "S" + strconv.Itoa(season) + " E" + strconv.Itoa(number)
+	if name = strings.TrimSpace(name); name != "" {
+		label += " · " + name
+	}
+	return label
+}
+
+// WriteOwnGuide makes the guide of the built-in source the programmes of
+// the own channels that end after from and start before until, as a new
+// generation that devices see from then on (D162): a film's name, or a
+// series' name with the episode's season, number and name, and the plot
+// and the genre that its source gave, where it gave them. It returns how
+// many programmes it wrote; with no built-in source, it writes nothing.
+func (s *Store) WriteOwnGuide(ctx context.Context, from, until, at time.Time) (int, error) {
+	src, ok, err := s.OwnSource(ctx)
+	if err != nil || !ok {
+		return 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.id, p.start, p.stop, t.name, e.id IS NOT NULL, COALESCE(e.season, 0), COALESCE(e.number, 0),
+			COALESCE(e.name, ''),
+			COALESCE(NULLIF(e.plot, ''), NULLIF(json_extract(t.details, '$.plot'), ''), json_extract(t.summary, '$.plot'), ''),
+			COALESCE(NULLIF(json_extract(t.details, '$.genre'), ''), json_extract(t.summary, '$.genre'), '')
+		FROM own_programmes p
+		JOIN channels c ON c.source_id = ? AND c.identity_key = ? || p.channel_id AND c.missing_since IS NULL
+		JOIN titles t ON t.id = p.title_id
+		LEFT JOIN episodes e ON p.episode_id <> 0 AND e.id = p.episode_id
+		WHERE p.stop > ? AND p.start < ?
+		ORDER BY c.id, p.start`, src, OwnKeyPrefix, from.UnixMilli(), until.UnixMilli())
+	if err != nil {
+		return 0, fmt.Errorf("store: the guide of the own channels: %w", err)
+	}
+	var list []GuideProgramme
+	for rows.Next() {
+		var p GuideProgramme
+		var start, stop int64
+		var episode bool
+		var season, number int
+		var name string
+		if err := rows.Scan(&p.ChannelID, &start, &stop, &p.Title, &episode, &season, &number, &name, &p.Description,
+			&p.Category); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("store: the guide of the own channels: %w", err)
+		}
+		p.Start, p.Stop = time.UnixMilli(start).UTC(), time.UnixMilli(stop).UTC()
+		if episode {
+			p.SubTitle = ownSubTitle(season, number, name)
+		}
+		list = append(list, p)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return 0, fmt.Errorf("store: the guide of the own channels: %w", err)
+	}
+	w, err := s.BeginGuide(ctx, src)
+	if err != nil {
+		return 0, err
+	}
+	for _, p := range list {
+		if err := w.Add(ctx, p); err != nil {
+			return 0, err
+		}
+	}
+	if err := w.Commit(ctx, at, ""); err != nil {
+		return 0, err
+	}
+	return len(list), nil
 }
