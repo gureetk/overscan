@@ -111,6 +111,7 @@ The films and series of Xtream servers, Stalker portals, Jellyfin, Plex and fold
 *Own channels* makes channels of your own films and series, from Jellyfin and Plex servers and folders, which play what you pick around the clock on every screen ([channels.md](channels.md)).
 
 - **Make one:** *Own channels* → *Make a channel*, with a name, a number, a transcoding profile and its pictures a second; then, on its page, add films, series, seasons, episodes or shelves, in the order they should play.
+- **Its guide** is its schedule, a week ahead, in every output: the box's guide, Stalker clients, the XMLTV guides and the Xtream login.
 - **Accounts with only some sources** see such channels when *overscan* is ticked on their page, and play one when the sources of what it plays are ticked too.
 - **Each channel watched takes one transcode,** however many screens watch it: *Settings* → *Transcode video on this server*, or the graphics.
 

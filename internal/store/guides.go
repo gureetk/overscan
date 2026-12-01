@@ -467,7 +467,8 @@ type MatchCandidate struct {
 // MatchCandidates returns the channels that a guide of the household's own
 // can fill: those that their sources still list, without a programme in
 // the guide that devices see of their own source, and whose guide nobody
-// chose by hand (D140).
+// chose by hand (D140). A channel of the household's own is never one: its
+// schedule is its guide, even before it is laid out (D162).
 func (s *Store) MatchCandidates(ctx context.Context) ([]MatchCandidate, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.xmltv_id, c.name, COALESCE(k.name, ''), c.archive_days
@@ -476,6 +477,7 @@ func (s *Store) MatchCandidates(ctx context.Context) ([]MatchCandidate, error) {
 			SELECT 1 FROM programmes p JOIN source_guides sg ON sg.source_id = p.source_id AND sg.generation = p.generation
 			WHERE p.channel_id = c.id)
 			AND NOT EXISTS (SELECT 1 FROM channel_guide_choices hc WHERE hc.channel_id = c.id)
+			AND c.source_id NOT IN (SELECT id FROM sources WHERE type = '`+source.TypeOwn+`')
 		ORDER BY c.source_id, c.position`)
 	if err != nil {
 		return nil, fmt.Errorf("store: channels without a guide: %w", err)

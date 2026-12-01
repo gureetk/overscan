@@ -5,6 +5,8 @@ package playout
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -25,8 +27,21 @@ import (
 )
 
 const (
-	// Horizon is how far ahead each channel's schedule is laid out.
-	Horizon = 6 * time.Hour
+	// Ahead is how far ahead each channel's schedule always reaches, and
+	// its guide with it: a week, as far as the outputs' guides go (D162).
+	// A layout goes a day further, so that it comes once a day.
+	Ahead     = 7 * 24 * time.Hour
+	layBeyond = 24 * time.Hour
+	// lookAhead is how far At looks for the programme on at a time, or
+	// the next one.
+	lookAhead = 24 * time.Hour
+	// readRound is how many films' details a round reads for a channel,
+	// for their plots in its guide.
+	readRound = 20
+	// mostAhead is how many programmes a channel's schedule holds ahead at
+	// most: a channel of short clips reaches less far than Ahead, rather
+	// than fill its guide with thousands of them.
+	mostAhead = 2000
 	// every is how often the schedules are looked at, unless poked.
 	every = 5 * time.Minute
 	// episodesEvery is how often the episodes of a series that a channel
@@ -58,7 +73,7 @@ type Measurer interface {
 }
 
 // Manager keeps the schedules of the channels of the household's own laid
-// out, as far as Horizon, measures the lengths of their files a few at a
+// out, as far as Ahead, writes their guide, measures the lengths of their files a few at a
 // time, and draws their cards. Nothing of it plays: the hub plays a
 // channel while someone watches it, from what Manager says is on.
 type Manager struct {
@@ -79,17 +94,17 @@ type Manager struct {
 	failMu sync.Mutex
 	failed map[[2]int64]time.Time // files whose measure failed, until when
 	read   map[int64]time.Time    // series whose episodes were read, when
-	// playable is, by channel, what it could play when its schedule was
-	// last laid out: the films and episodes whose lengths were known.
-	playable map[int64]string
+	// guideWritten says that a round wrote the guide since the manager
+	// started, and guideDue that the channels or a schedule changed since
+	// the last.
+	guideWritten, guideDue bool
 }
 
 // New returns a manager of the channels in st, which keeps their cards in
 // dir and fetches their logos with art.
 func New(st *store.Store, log *slog.Logger, art *artwork.Cache, dir string) *Manager {
 	return &Manager{st: st, log: log, art: art, dir: dir, now: time.Now, poke: make(chan struct{}, 1),
-		slots: make(chan struct{}, measureAtOnce), failed: map[[2]int64]time.Time{}, read: map[int64]time.Time{},
-		playable: map[int64]string{}}
+		slots: make(chan struct{}, measureAtOnce), failed: map[[2]int64]time.Time{}, read: map[int64]time.Time{}}
 }
 
 // UseOpener makes the manager read a series' episodes with open, as when a
@@ -127,6 +142,9 @@ func (m *Manager) OnSource(fn func(id int64, name string)) { m.onSource = fn }
 // or which there are. The manager tells of the built-in source, which the
 // first channel makes, and lays the schedules out again soon.
 func (m *Manager) Changed(ctx context.Context) {
+	m.mu.Lock()
+	m.guideDue = true
+	m.mu.Unlock()
 	if m.onSource != nil {
 		if id, name, ok, err := m.st.OwnSourceNamed(ctx); err == nil && ok {
 			m.onSource(id, name)
@@ -186,24 +204,92 @@ func (m *Manager) Round(ctx context.Context) {
 	if len(list) > 0 {
 		m.Lists(ctx, listsWait)
 	}
+	changed := false
 	for _, c := range list {
 		if ctx.Err() != nil {
 			return
 		}
 		m.readEpisodes(ctx, c)
-		if err := m.lay(ctx, c.ID); err != nil {
+		if m.readFilms(ctx, c) {
+			changed = true
+		}
+		laid, err := m.lay(ctx, c.ID)
+		if err != nil {
 			m.log.Warn("cannot lay out a channel's schedule", "channel", c.Name, "error", err)
 			continue
 		}
+		changed = changed || laid
 		if m.measureSome(ctx, c) > 0 {
-			if err := m.lay(ctx, c.ID); err != nil {
+			laid, err := m.lay(ctx, c.ID)
+			if err != nil {
 				m.log.Warn("cannot lay out a channel's schedule", "channel", c.Name, "error", err)
 			}
+			changed = changed || laid
 		}
 	}
 	if err := m.st.PruneOwnProgrammes(ctx, m.now().Add(-keepDone)); err != nil && ctx.Err() == nil {
 		m.log.Warn("cannot remove old programmes of the household's channels", "error", err)
 	}
+	m.writeGuide(ctx, changed)
+}
+
+// writeGuide writes the channels' programmes as the built-in source's
+// guide, which every output reads as it reads any source's (D162): after
+// a round that changed a schedule or what the guide says of a programme,
+// at the first round, and after a change to the channels, such as one
+// removed.
+func (m *Manager) writeGuide(ctx context.Context, changed bool) {
+	m.mu.Lock()
+	due := changed || !m.guideWritten || m.guideDue
+	m.guideWritten, m.guideDue = true, false
+	m.mu.Unlock()
+	if !due || ctx.Err() != nil {
+		return
+	}
+	now := m.now()
+	if _, err := m.st.WriteOwnGuide(ctx, now.Add(-keepDone), now.Add(Ahead+layBeyond), now); err != nil {
+		m.mu.Lock()
+		m.guideWritten = false // tried again at the next round
+		m.mu.Unlock()
+		if ctx.Err() == nil {
+			m.log.Warn("cannot write the guide of the household's own channels", "error", err)
+		}
+	}
+}
+
+// readFilms reads the details of the films that a channel plays whose
+// details were never read, a few a round, for the plots of its guide, and
+// reports whether it read any.
+func (m *Manager) readFilms(ctx context.Context, c store.OwnChannel) bool {
+	if m.open == nil {
+		return false
+	}
+	films, err := m.st.OwnFilmsToRead(ctx, c.ID, readRound)
+	if err != nil {
+		m.log.Warn("cannot look up the films that a channel plays", "channel", c.Name, "error", err)
+		return false
+	}
+	read := false
+	now := m.now()
+	for _, id := range films {
+		m.mu.Lock()
+		last := m.read[id]
+		m.mu.Unlock()
+		if now.Sub(last) < episodesEvery {
+			continue // its source gave nothing lately
+		}
+		m.mu.Lock()
+		m.read[id] = now
+		m.mu.Unlock()
+		if err := m.open(ctx, id); err != nil {
+			if ctx.Err() == nil {
+				m.log.Warn("cannot read the details of a film that a channel plays", "channel", c.Name, "error", err)
+			}
+			continue
+		}
+		read = true
+	}
+	return read
 }
 
 // readEpisodes reads the episodes of the series that a channel plays, from
@@ -234,50 +320,82 @@ func (m *Manager) readEpisodes(ctx context.Context, c store.OwnChannel) {
 	}
 }
 
-// lay lays a channel's schedule out to Horizon from now.
-func (m *Manager) lay(ctx context.Context, id int64) error {
+// lay lays a channel's schedule out to Ahead from now, and a day beyond,
+// and reports whether it changed it.
+func (m *Manager) lay(ctx context.Context, id int64) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
 	items, err := m.st.OwnItems(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
-	// Once a file is measured, or a series' episodes are read, the channel
-	// can play what it passed over before: its schedule is laid out again
-	// from the end of the programme that is on. A restart keeps it as it
-	// was.
+	// Once what the channel can play changes, as when a file is measured,
+	// a series' episodes are read, or a title leaves its library or comes
+	// back, even while the server was off, its schedule is laid out again
+	// from the end of the programme that is on (D162). What was laid out
+	// before that, and the past, stay as they were.
+	changed := false
 	could := playableKeys(items)
-	if before, ok := m.playable[id]; ok && before != could {
-		if err := m.st.DropOwnProgrammesAfterOn(ctx, id, now); err != nil {
-			return err
+	before, err := m.st.OwnLaidWith(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if before != could {
+		if before != "" {
+			if err := m.st.DropOwnProgrammesAfterOn(ctx, id, now); err != nil {
+				return false, err
+			}
+			changed = true
+		}
+		if err := m.st.SetOwnLaidWith(ctx, id, could); err != nil {
+			return false, err
 		}
 	}
-	m.playable[id] = could
 	last, ok, err := m.st.LastOwnProgramme(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if ok && !last.Stop.Before(now.Add(Horizon)) {
-		return nil
+	if ok && !last.Stop.Before(now.Add(Ahead)) {
+		return changed, nil
+	}
+	ahead, err := m.st.CountOwnProgrammes(ctx, id, now)
+	if err != nil {
+		return false, err
+	}
+	if ahead >= mostAhead {
+		return changed, nil
 	}
 	var from *store.OwnProgramme
 	if ok {
 		from = &last
 	}
-	return m.st.AddOwnProgrammes(ctx, id, Layout(items, from, now, now.Add(Horizon)))
+	list := Layout(items, from, now, now.Add(Ahead+layBeyond))
+	if len(list) > mostAhead-ahead {
+		list = list[:mostAhead-ahead]
+	}
+	if err := m.st.AddOwnProgrammes(ctx, id, list); err != nil {
+		return false, err
+	}
+	return changed || len(list) > 0, nil
 }
 
-// playableKeys names the items that a schedule can hold, those whose
-// lengths are known, in their order.
+// playableKeys names, as a hash, the items that a schedule can hold, those
+// whose lengths are known, in their order, with their lengths in whole
+// seconds: a new length lays the schedule out again too.
 func playableKeys(items []store.OwnItem) string {
-	var b strings.Builder
+	h := sha256.New()
+	n := 0
 	for _, it := range items {
-		if length(it) >= minLength {
-			fmt.Fprintf(&b, "%d/%d;", it.TitleID, it.EpisodeID)
+		if l := length(it); l >= minLength {
+			fmt.Fprintf(h, "%d/%d/%d;", it.TitleID, it.EpisodeID, int64(l/time.Second))
+			n++
 		}
 	}
-	return b.String()
+	if n == 0 {
+		return "none"
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // measureSome measures, a few at a time, the files of a channel whose
@@ -364,15 +482,23 @@ func (m *Manager) measureOne(ctx context.Context, it store.OwnItem) error {
 // out.
 func (m *Manager) At(ctx context.Context, id int64, t time.Time) (store.OwnProgramme, bool, time.Time, error) {
 	find := func() ([]store.OwnProgramme, error) {
-		return m.st.OwnProgrammes(ctx, id, t, t.Add(Horizon))
+		return m.st.OwnProgrammes(ctx, id, t, t.Add(lookAhead))
 	}
 	list, err := find()
 	if err != nil {
 		return store.OwnProgramme{}, false, time.Time{}, err
 	}
 	if len(list) == 0 {
-		if err := m.lay(ctx, id); err != nil {
+		laid, err := m.lay(ctx, id)
+		if err != nil {
 			return store.OwnProgramme{}, false, time.Time{}, err
+		}
+		if laid {
+			// Its guide follows at the next round.
+			m.mu.Lock()
+			m.guideDue = true
+			m.mu.Unlock()
+			m.Poke()
 		}
 		if list, err = find(); err != nil {
 			return store.OwnProgramme{}, false, time.Time{}, err
