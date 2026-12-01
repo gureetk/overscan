@@ -612,7 +612,7 @@ A household chooses what Overscan transcodes and how, for live TV and for films 
 
   **In place:** [`security.md`](security.md)'s *The review in M10*; `TestTranscodingDoneWhen`, which walks the *Done when* with ffmpeg's clips through every output, and names the tests that walk the rest; the upgrade test's household with every M10 setting; the soak's `-transcode`, with ffmpeg's own memory and processor measured, as a weekly job of the *Soak* workflow; the measures of each kind of transcode in software in [`testing.md`](testing.md), *Baseline*; and the image's size, as the image check prints it. The measures on the graphics come from the maintainer's server with Intel graphics.
 
-  Then v1.3.0-rc.N. v1.3.0 was not published: M10 goes into a full release with M11, as v1.4.0 (D152).
+  Then v1.3.0-rc.N. v1.3.0 was not published (D152), nor was v1.4.0: M10 goes into a full release with M11 and M12, as v1.5.0 (D160).
 
 *Done when*, with fictional sources and clips that ffmpeg makes:
 - a household that sets nothing new gets every stream as before;
@@ -627,7 +627,7 @@ A household chooses what Overscan transcodes and how, for live TV and for films 
 - memory stays within section 15's budgets, with each kind of transcode's ffmpeg measured and written down;
 - and an upgrade changes nothing.
 
-*Status:* planned in detail (D146). Its first phase, profiles and what is transcoded for live TV in software, is in place (v1.3.0-alpha.1), and so are its second, the graphics through VA-API (v1.3.0-alpha.2), its third, the packaging that lets the service reach them (v1.3.0-alpha.3), its fourth, films and series (v1.3.0-alpha.4), and its hardening, in the candidate v1.3.0-rc.1; rc.2 adds films set always for players and Stalker clients (D151). v1.3.0 was not published: M10 is released with M11 in v1.4.0, and every pre-release of 1.4 holds it (D152).
+*Status:* planned in detail (D146). Its first phase, profiles and what is transcoded for live TV in software, is in place (v1.3.0-alpha.1), and so are its second, the graphics through VA-API (v1.3.0-alpha.2), its third, the packaging that lets the service reach them (v1.3.0-alpha.3), its fourth, films and series (v1.3.0-alpha.4), and its hardening, in the candidate v1.3.0-rc.1; rc.2 adds films set always for players and Stalker clients (D151). v1.3.0 was not published, and every pre-release of 1.4 holds M10 (D152). It is released with M11 and M12 in v1.5.0 (D160).
 
 ### M11: HLS output (M)
 Players that ask for HLS get it from the hub, for live channels as their sources send them and as transcodes, and the HLS players of a channel share one connection to its source (D153). It replaces D110's line that HLS output waits in the backlog. Films and episodes stay on D151's MPEG-TS at a constant rate, in which players already seek by bytes; HLS for them waits in the backlog until a player needs it. Boxes and Stalker clients stay on MPEG-TS. Each phase ends with a pre-release of v1.4.0 (`v1.4.0-alpha.N`, then `-rc.N`). v1.3.0 was not published, so every build of 1.4 holds all of M10, and v1.4.0 is the first full release with M10 and M11 (D152). What is new starts off: until an account's *HLS for players* is turned on, its players get what they got before, and the Xtream output's `ts`, its `.m3u8` for channels whose sources send HLS, and the playlist's links stay as they are (D115). In this order:
@@ -664,7 +664,7 @@ Players that ask for HLS get it from the hub, for live channels as their sources
   - a soak that serves HLS, with the server's memory, the disk that segments take and the processor measured and written in [`testing.md`](testing.md).
   - **In place:** the review in [`security.md`](security.md), after which the tokens of HLS that the hub stopped, and those that an output gave the stopped players, start nothing again while they are valid; `TestCutHLSStopped`, with forged and changed tokens; the walk of the *Done when*, to the end of the sessions and their buffers; the soak's `-hls`, which the *Soak* workflow's job of transcodes runs with two players; and the measures in [`testing.md`](testing.md), *For 1.4*.
 
-  Then v1.4.0-rc.N, whose steps test M10's essentials too, and v1.4.0 on the maintainer's word.
+  Then v1.4.0-rc.N, whose steps test M10's essentials too. v1.4.0 was not published: M10 and M11 go into a full release with M12, as v1.5.0 (D160).
 
 *Done when*, with fictional sources and clips that ffmpeg makes:
 - an account whose *HLS for players* is off gets every stream as before, through every output;
@@ -675,10 +675,10 @@ Players that ask for HLS get it from the hub, for live channels as their sources
 - memory stays within section 15's budgets, with the disk that segments take measured and written down;
 - and an upgrade changes nothing.
 
-*Status:* planned in detail (D153). Its first phase, live channels as HLS as their sources send them, is in place (v1.4.0-alpha.1), and so is its second, HLS of live transcodes (v1.4.0-alpha.2), and its hardening, in the candidate v1.4.0-rc.1. The candidate v1.4.0-rc.2 adds a fix: the *Sources* page takes a playlist file to upload, which its words had seemed to offer (D156); rc.3 does the same for the *Guides* page (D159).
+*Status:* planned in detail (D153). Its first phase, live channels as HLS as their sources send them, is in place (v1.4.0-alpha.1), and so is its second, HLS of live transcodes (v1.4.0-alpha.2), and its hardening, in the candidate v1.4.0-rc.1. The candidate v1.4.0-rc.2 adds a fix: the *Sources* page takes a playlist file to upload, which its words had seemed to offer (D156); rc.3 does the same for the *Guides* page (D159). v1.4.0 was not published: M11 is released with M10 and M12 in v1.5.0, and every pre-release of 1.5 holds both (D160).
 
 ### M12: Channels of the household's own (L)
-A household makes channels of its own from its libraries: each plays the films and series picked for it around the clock, with a guide, on every screen, as a channel from a source does (D157). Each phase ends with a pre-release of v1.5.0 (`v1.5.0-alpha.N`, then `-rc.N`). A household that makes no channel sees no change (D115). In this order:
+A household makes channels of its own from its libraries: each plays the films and series picked for it around the clock, with a guide, on every screen, as a channel from a source does (D157). Each phase ends with a pre-release of v1.5.0 (`v1.5.0-alpha.N`, then `-rc.N`), which holds all of M10 and M11 too: v1.5.0 is the first full release with the three (D160). A household that makes no channel sees no change (D115). In this order:
 - M12's order and *Done when* (D157, D158).
 - A channel that plays what is picked, in order.
   - **The channel.** The administrator makes it with a name, a logo, the number that it would like and a transcoding profile (D147). The household's channels belong to a source of Overscan's own, so lineups, rules, accounts, locks and every output treat them as they treat any source's channels.
@@ -702,7 +702,7 @@ A household makes channels of its own from its libraries: each plays the films a
   - docs, upgrade tests with M12's settings, and a test that walks the *Done when*;
   - a soak that plays a channel through many joins, with boxes and HLS players, in which the stream's clock, the server's memory, and ffmpeg's memory and processor are measured and written in [`testing.md`](testing.md).
 
-  Then v1.5.0-rc.N, and v1.5.0 on the maintainer's word.
+  Then v1.5.0-rc.N, whose steps test M10's and M11's essentials too, and v1.5.0 on the maintainer's word.
 
 *Done when*, with fictional libraries and clips that ffmpeg makes:
 - a household that makes no channel gets everything as before, and an upgrade changes nothing;
@@ -911,12 +911,13 @@ The reasons behind each decision are in [`decisions.md`](decisions.md).
 - The service reaches the graphics only where the administrator chooses it, through a drop-in that opens the DRM devices and the `render` group alone; the package suggests the VA-API drivers, and the image holds the free ones (D149).
 - Films and series as a whole, a shelf and a title are transcoded for the boxes as needed, always with a profile, or never, the narrowest winning; *always* and D73's own transcodes go on the graphics where they make the codec, else in software; *never* keeps Overscan's own transcodes from the video (D150).
 - A title set always reaches players and Stalker clients transcoded at a constant rate, which they seek in by bytes (D151).
-- v1.3.0 was not published; M10 is released with M11 in v1.4.0, whose pre-releases hold both (D152).
+- v1.3.0 was not published, and the pre-releases of 1.4 hold M10 with M11 (D152).
 - M11 gives players that ask HLS of live channels, as sent and as transcodes, cut by Overscan at keyframes from a channel's one stream into its buffer on disk; a channel's HLS players share one connection; an account's *HLS for players* starts off; films stay on D151's MPEG-TS (D153).
 - An account's *HLS for players* gives its players a playlist of one rendition for a channel's `.m3u8`, and `.m3u8` addresses in playlists asked for with `output=m3u8`; a player's HLS is a screen on the channel's shared tuner, active while it asks (D154).
 - A channel that the hub transcodes for its HLS players is cut from one transcode for each channel and profile, which they share and which ends with the last of them (D155).
 - M12 makes channels of the household's own from its libraries, which play films and series around the clock, with a guide, through every output; Overscan still reads what other makers of such channels publish (D157).
 - A channel of the household's own plays on a clock, only while someone watches, as one transcode in one form that all its screens share; providers' films cannot be picked for it (D158).
+- v1.4.0 was not published either; M10 and M11 are released with M12 in v1.5.0, whose pre-releases hold all three (D160).
 - The reference client reads Overscan through the Xtream output, without a source type of Overscan's own (open question 2).
 - HDHomeRun emulation waits in the backlog (open question 6).
 
