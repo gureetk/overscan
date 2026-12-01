@@ -46,9 +46,10 @@ type Admin struct {
 	support  Support // what the support bundle needs from outside the admin
 	// tmdbBase is TMDB's address, which a test changes (D88).
 	tmdbBase string
-	recorder Recorder // records programmes; nil if this server cannot (D89)
-	folders  Folders  // reads the folder sources again, and looks pictures up on TMDB; nil for none (D88, D143)
-	lists    Lists    // reads a source's films or series again; nil for none (D135)
+	recorder Recorder    // records programmes; nil if this server cannot (D89)
+	folders  Folders     // reads the folder sources again, and looks pictures up on TMDB; nil for none (D88, D143)
+	lists    Lists       // reads a source's films or series again; nil for none (D135)
+	own      OwnChannels // keeps the household's own channels laid out; nil for none (D158)
 	// uploads is the data directory, in whose folders uploaded files are
 	// kept (D156, D159); "" if the forms take none. uploadLimit is the
 	// largest such file, which a test lowers.
@@ -177,6 +178,11 @@ func (a *Admin) Handler() http.Handler {
 		mux.Handle("POST /admin/"+k.path+"/order/reset", a.page(a.shelfOrderReset(k.kind)))
 		mux.Handle("POST /admin/"+k.path+"/titles", a.page(a.titlesAction(k.kind)))
 	}
+	// The household's own channels (D157): the list, and a page for each.
+	mux.Handle("GET /admin/channels", a.page(a.ownChannelsPage))
+	mux.Handle("POST /admin/channels", a.page(a.addOwnChannelForm))
+	mux.Handle("GET /admin/channels/{id}", a.page(a.ownChannelPage))
+	mux.Handle("POST /admin/channels/{id}/{action}", a.page(a.ownChannelAction))
 	mux.Handle("GET /admin/health", a.page(a.healthPage))
 	mux.Handle("POST /admin/health", a.page(a.healthForm))
 	mux.Handle("POST /admin/streams/{id}/stop", a.page(a.stopStream))
@@ -240,7 +246,8 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "move", "categories", "group-categories", "capture", "health", "settings", "transcoding"}
+var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "move", "categories", "group-categories", "capture", "health", "settings", "transcoding",
+	"own-channels", "own-channel"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
 var pageParts = map[string][]string{"lineup": {"lineup-nav", "replace-form"}, "rules": {"lineup-nav"}, "library": {"replace-form"},
@@ -248,7 +255,7 @@ var pageParts = map[string][]string{"lineup": {"lineup-nav", "replace-form"}, "r
 
 func (a *Admin) parsePages() map[string]*template.Template {
 	funcs := template.FuncMap{"asset": a.assetPath, "csrfHeaders": csrfHeaders, "ago": ago, "dict": dict, "count": count, "plural": plural, "initial": initial, "size": sizeText,
-		"sub": func(a, b int) int { return a - b }, "abs": func(n int) int { return max(n, -n) }}
+		"sub": func(a, b int) int { return a - b }, "abs": func(n int) int { return max(n, -n) }, "inc": func(n int) int { return n + 1 }}
 	pages := map[string]*template.Template{}
 	for _, name := range pageNames {
 		files := []string{"admin/templates/layout.html", "admin/templates/" + name + ".html"}

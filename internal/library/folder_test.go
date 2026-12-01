@@ -177,3 +177,33 @@ func TestFolderGone(t *testing.T) {
 		t.Errorf("state %+v, %v", state, err)
 	}
 }
+
+// WantLibraries reads the films and the series of the library sources,
+// which channels of the household's own pick from, and leaves those of
+// Xtream servers to the boxes (D161).
+func TestWantLibraries(t *testing.T) {
+	l, st, _ := newFolderLibrary(t)
+	ctx := context.Background()
+	if _, err := st.AddSource(ctx, source.Settings{Name: "main", Type: source.TypeXtream, URL: "http://192.0.2.1:8080",
+		Username: "family", Password: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.WantLibraries(ctx, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := shelfTitles(t, st, store.KindMovie), map[string][]string{"Home Films": {"Calm Water", "The Long Field"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("films %v", got)
+	}
+	if got := shelfTitles(t, st, store.KindSeries); len(got["Home Films"]) != 1 {
+		t.Errorf("series %v", got)
+	}
+	reads, err := st.LibraryReads(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range reads {
+		if src, err := st.Source(ctx, r.SourceID); err == nil && src.Type == source.TypeXtream {
+			t.Errorf("the Xtream server's %s were read: %+v", r.Kind, r)
+		}
+	}
+}

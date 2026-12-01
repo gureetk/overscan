@@ -410,6 +410,11 @@ func TranscodeAudio(p Profile) []string {
 // open other addresses, is refused.
 const formatWhitelist = "matroska,mov,avi,mpegts,mpeg,asf,flv,ogg"
 
+// Common are the arguments that start a run of ffmpeg that reads a file
+// from the hub over HTTP, as common's do, for the programmes of a channel
+// of the household's own (D158).
+func Common(loglevel string) []string { return common(loglevel) }
+
 // common are the arguments that start every run of ffmpeg and ffprobe: the
 // file comes from the hub over HTTP, and nothing else may be opened.
 func common(loglevel string) []string {

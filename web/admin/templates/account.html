@@ -85,7 +85,7 @@
     <input type="hidden" name="csrf" value="{{$csrf}}">
     <div>
       <span class="row-label" id="sources-label">Sources</span>
-      <p id="sources-text">Where its devices and players get channels, films and series. With only some sources, a channel shows when its own stream or a backup's comes from one of them, and plays from those alone.{{if and $a.Sources.Only (not $a.Sources.IDs)}} The sources it used were removed, so it sees nothing until you tick one.{{end}}</p>
+      <p id="sources-text">Where its devices and players get channels, films and series. With only some sources, a channel shows when its own stream or a backup's comes from one of them, and plays from those alone.{{range .Data.Sources}}{{if eq .Type "own"}} An own channel shows with {{.Name}}, and plays only if the account uses the sources of what it plays as well.{{end}}{{end}}{{if and $a.Sources.Only (not $a.Sources.IDs)}} The sources it used were removed, so it sees nothing until you tick one.{{end}}</p>
     </div>
     <label class="check"><input type="checkbox" name="every" value="1"{{if not $a.Sources.Only}} checked{{end}}> Every source, and those added later</label>
     <fieldset class="source-ticks" aria-describedby="sources-text">

@@ -30,6 +30,7 @@
     <a href="/admin/lineup"{{if eq .Section "lineup"}} aria-current="page"{{end}} title="Live TV">{{template "i-live"}}<span>Live TV</span></a>
     <a href="/admin/movies"{{if eq .Section "movies"}} aria-current="page"{{end}} title="Movies">{{template "i-film"}}<span>Movies</span></a>
     <a href="/admin/series"{{if eq .Section "series"}} aria-current="page"{{end}} title="Series">{{template "i-series"}}<span>Series</span></a>
+    <a href="/admin/channels"{{if eq .Section "own"}} aria-current="page"{{end}} title="Own channels">{{template "i-live"}}<span>Own channels</span></a>
     {{template "nav-devices" .}}
     <a href="/admin/accounts"{{if eq .Section "accounts"}} aria-current="page"{{end}} title="Accounts">{{template "i-user"}}<span>Accounts</span></a>
   </div>
@@ -66,6 +67,7 @@
       <a href="/admin/guides">{{template "i-guide"}}Guides</a>
       <a href="/admin/movies">{{template "i-film"}}Movies</a>
       <a href="/admin/series">{{template "i-series"}}Series</a>
+      <a href="/admin/channels">{{template "i-live"}}Own channels</a>
       <a href="/admin/accounts">{{template "i-user"}}Accounts</a>
       <hr>
       <a href="/admin/capture">{{template "i-capture"}}Capture log</a>

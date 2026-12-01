@@ -85,6 +85,9 @@ type Source struct {
 	// PublicOnly keeps the source's streams, and every address they lead
 	// to, off the server's own networks (D121).
 	PublicOnly bool
+	// Own says that it is the built-in source of the household's own
+	// channels (D157), whose streams the hub makes.
+	Own bool
 }
 
 // Resolver gives the addresses of the streams of sources that give a link
@@ -161,6 +164,11 @@ type Hub struct {
 
 	// notes are the writes of channel health to the store that run (D138).
 	notes sync.WaitGroup
+
+	// ownSchedule says what the household's own channels play, and
+	// ownSource is their built-in source, once made (D158).
+	ownSchedule OwnSchedule
+	ownSource   atomic.Pointer[ownSourceInfo]
 
 	// players are the players that the outputs serve, by account, address
 	// and user agent, and by device ID (D103).
@@ -242,7 +250,12 @@ func (h *Hub) UseResolver(r Resolver) { h.resolver = r }
 func (h *Hub) SetSources(sources map[int64]Source) { h.sources.Store(&sources) }
 
 // source returns what the hub knows about a source.
-func (h *Hub) source(id int64) Source { return (*h.sources.Load())[id] }
+func (h *Hub) source(id int64) Source {
+	if o := h.ownSource.Load(); o != nil && o.id == id {
+		return Source{Name: o.name, Own: true}
+	}
+	return (*h.sources.Load())[id]
+}
 
 // DefaultUserAgent is the user agent of upstream requests for a source
 // that names none.
@@ -389,9 +402,11 @@ type Stream struct {
 	// its shared tuner's stream (D153).
 	Cut bool
 	// Programme is, for a past programme, its title, and Aired when it
-	// began.
+	// began; for a channel of the household's own, what it plays now.
 	Programme string
 	Aired     time.Time
+	// Own is a channel of the household's own (D158).
+	Own bool
 	// Details says what a live channel's stream holds, such as "1080i
 	// H.264, AC-3", once the hub has read it (D138); "" until then.
 	Details string
@@ -419,8 +434,8 @@ func (h *Hub) Streams() []Stream {
 	now := h.now()
 	out := make([]Stream, 0, len(h.sessions))
 	for _, s := range h.sessions {
-		if s.ended || s.shared {
-			continue // a shared tuner shows as its screens
+		if s.ended || s.shared || s.ownRead {
+			continue // a shared tuner shows as its screens; a channel of the household's own reads its files for them
 		}
 		// A screen on a shared tuner shows what the tuner takes from the
 		// source.
@@ -448,6 +463,12 @@ func (h *Hub) Streams() []Stream {
 		enc := s
 		if s.cutTo != nil && s.cutTo.x != nil {
 			enc = s.cutTo.x
+		}
+		// A channel of the household's own shows its playout's transcode,
+		// and what it plays now (D158).
+		if s.tuner != nil && s.tuner.own != nil {
+			enc = s.tuner
+			st.Own, st.Programme = true, s.tuner.own.now()
 		}
 		switch {
 		case s.transcoding.Load() > 0:
@@ -582,6 +603,13 @@ type session struct {
 	// buffer that it plays through (D92), and for a shared tuner, the
 	// buffer that its screens play from (D93); nil otherwise.
 	shift *shift
+
+	// own is, for the tuner of a channel of the household's own, its
+	// playout (D158); ownRead marks a session that reads one of its
+	// programmes' files, or measures one, which counts against its source
+	// but is no stream of the admin's.
+	own     *ownStream
+	ownRead bool
 
 	// tuner is, for a screen that plays a channel from a shared tuner
 	// (D93), the tuner's own session, whose buffer it plays from; nil
@@ -783,8 +811,10 @@ func (h *Hub) end(s *session, reason string) {
 			"reason", reason, "duration", h.now().Sub(s.started).Round(time.Second), "bytes", s.bytes.Load())
 		return
 	}
-	h.log.Info("stream ended", s.what(), s.channel, "source", h.source(s.sourceID).Name, "device", s.deviceID,
-		"reason", reason, "duration", h.now().Sub(s.started).Round(time.Second), "bytes", s.bytes.Load())
+	if !s.ownRead {
+		h.log.Info("stream ended", s.what(), s.channel, "source", h.source(s.sourceID).Name, "device", s.deviceID,
+			"reason", reason, "duration", h.now().Sub(s.started).Round(time.Second), "bytes", s.bytes.Load())
+	}
 	if t := s.tuner; t != nil {
 		// The tuner ends with its last screen, and a feed that transcodes
 		// for players with the last of them (D155).
@@ -818,7 +848,9 @@ func (h *Hub) admit(c claims, s *session) (*session, error) {
 	s.started, s.lastActive = now, now
 	s.resources, s.indexes = map[int]string{}, map[string]int{}
 	h.sessions[c.nonce] = s
-	h.log.Info("stream started", s.what(), s.channel, "source", h.source(s.sourceID).Name, "device", s.deviceID)
+	if !s.ownRead {
+		h.log.Info("stream started", s.what(), s.channel, "source", h.source(s.sourceID).Name, "device", s.deviceID)
+	}
 	if s.repair && h.ffmpeg == "" && h.repair == RepairSet {
 		h.log.Warn("the channel is set to be repaired, but there is no ffmpeg to repair it with; it plays as it is",
 			"channel", s.channel, "source", h.source(s.sourceID).Name)
@@ -948,6 +980,16 @@ func (h *Hub) resolveFailed(w http.ResponseWriter, r *http.Request, what, name s
 	case r.Context().Err() != nil:
 	case errors.Is(err, ErrAccountLimit):
 		h.refused(w, err, what, name, sourceID, deviceID)
+	case errors.Is(err, ErrBusy):
+		// The log said why, as the playout tried to start (D158).
+		http.Error(w, "the server transcodes as many streams as it may", http.StatusServiceUnavailable)
+	case errors.Is(err, errOwnSources):
+		h.log.Warn("stream refused: the device's account does not use every source that the channel plays from",
+			what, name, "device", deviceID)
+		http.Error(w, "this channel is not available", http.StatusNotFound)
+	case errors.Is(err, errNoOwn):
+		h.log.Warn("stream refused: the server cannot play the household's own channels", what, name, "device", deviceID)
+		http.Error(w, "this channel cannot play now", http.StatusServiceUnavailable)
 	case errors.Is(err, ErrLimit):
 		args := []any{what, name, "source", src.Name, "limit", src.MaxConnections, "device", deviceID}
 		if err != ErrLimit {

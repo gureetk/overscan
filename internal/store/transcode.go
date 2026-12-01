@@ -204,7 +204,8 @@ func (s *Store) AddTranscodeProfile(ctx context.Context, p streamprofile.Profile
 
 // ChangeTranscodeProfile changes the profile named name to p, which
 // streamprofile.Check has checked. A new name carries over to everything
-// that names the profile: accounts, devices, channels, groups and live TV.
+// that names the profile: accounts, devices, channels, groups, live TV and
+// the household's own channels.
 func (s *Store) ChangeTranscodeProfile(ctx context.Context, name string, p streamprofile.Profile) error {
 	if _, fixed := streamprofile.Find(name); fixed {
 		return ErrProfileFixed
@@ -237,6 +238,7 @@ func (s *Store) ChangeTranscodeProfile(ctx context.Context, name string, p strea
 			"UPDATE lineup_groups SET transcode = ?1 WHERE transcode = ?2",
 			"UPDATE titles SET transcode = ?1 WHERE transcode = ?2",
 			"UPDATE shelf_settings SET transcode = ?1 WHERE transcode = ?2",
+			"UPDATE own_channels SET profile = ?1 WHERE profile = ?2",
 			"UPDATE settings SET value = ?1 WHERE key IN ('" + settingLiveTranscode + "', '" + settingVODTranscode + "') AND value = ?2",
 		} {
 			if _, err := tx.ExecContext(ctx, q, p.Name, name); err != nil {
@@ -256,11 +258,14 @@ type ProfileUses struct {
 	// (D150).
 	Titles, Shelves int
 	FilmsAndSeries  bool
+	// OwnChannels counts the household's own channels whose stream it
+	// makes (D158).
+	OwnChannels int
 }
 
 // Any reports whether anything names the profile.
 func (u ProfileUses) Any() bool {
-	return u.Accounts+u.Devices+u.Channels+u.Groups+u.Titles+u.Shelves > 0 || u.LiveTV || u.FilmsAndSeries
+	return u.Accounts+u.Devices+u.Channels+u.Groups+u.Titles+u.Shelves+u.OwnChannels > 0 || u.LiveTV || u.FilmsAndSeries
 }
 
 // String says what names the profile, such as "2 accounts and live TV".
@@ -286,6 +291,7 @@ func (u ProfileUses) String() string {
 	if u.FilmsAndSeries {
 		parts = append(parts, "every film and series")
 	}
+	add(u.OwnChannels, "own channel", "own channels")
 	switch len(parts) {
 	case 0:
 		return "nothing"
@@ -306,8 +312,9 @@ func (s *Store) TranscodeProfileUses(ctx context.Context, name string) (ProfileU
 			EXISTS (SELECT 1 FROM settings WHERE key = '`+settingLiveTranscode+`' AND value = ?1),
 			(SELECT count(*) FROM titles WHERE transcode = ?1),
 			(SELECT count(*) FROM shelf_settings WHERE transcode = ?1),
-			EXISTS (SELECT 1 FROM settings WHERE key = '`+settingVODTranscode+`' AND value = ?1)`, name).
-		Scan(&u.Accounts, &u.Devices, &u.Channels, &u.Groups, &u.LiveTV, &u.Titles, &u.Shelves, &u.FilmsAndSeries)
+			EXISTS (SELECT 1 FROM settings WHERE key = '`+settingVODTranscode+`' AND value = ?1),
+			(SELECT count(*) FROM own_channels WHERE profile = ?1)`, name).
+		Scan(&u.Accounts, &u.Devices, &u.Channels, &u.Groups, &u.LiveTV, &u.Titles, &u.Shelves, &u.FilmsAndSeries, &u.OwnChannels)
 	if err != nil {
 		return ProfileUses{}, fmt.Errorf("store: uses of profile %q: %w", name, err)
 	}
@@ -329,6 +336,7 @@ func (s *Store) RemoveTranscodeProfile(ctx context.Context, name string) error {
 				OR EXISTS (SELECT 1 FROM lineup_groups WHERE transcode = ?1)
 				OR EXISTS (SELECT 1 FROM titles WHERE transcode = ?1)
 				OR EXISTS (SELECT 1 FROM shelf_settings WHERE transcode = ?1)
+				OR EXISTS (SELECT 1 FROM own_channels WHERE profile = ?1)
 				OR EXISTS (SELECT 1 FROM settings WHERE key IN ('`+settingLiveTranscode+`', '`+settingVODTranscode+`') AND value = ?1)`, name).Scan(&used)
 		if err != nil {
 			return err

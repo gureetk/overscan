@@ -1438,3 +1438,11 @@ button.big { height: 3rem; padding: 0 1.5rem; font-size: 0.9375rem; }
 }
 
 .card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; }
+
+/* Own channels (D158): what a channel plays, and what can be added to it. */
+.pick-list, .plain-list { list-style: none; margin: 0; padding: 0; }
+.pick-list > li, .plain-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; padding: 0.45rem 0.25rem; border-top: 1px solid var(--line); }
+.pick-list > li:last-child, .plain-list > li:last-child { border-bottom: 1px solid var(--line); }
+.pick-list > li > span:first-child, .plain-list > li > span:first-child { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+#own-series { margin: 0.75rem 0; }
+#own-series > p { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; }

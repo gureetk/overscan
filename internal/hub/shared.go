@@ -78,6 +78,9 @@ func (h *Hub) AvailableChannel(ctx context.Context, entry store.PlayableEntry, d
 // the device's own streams there end to make room if they can. It fails
 // with ErrLimit, ErrNoLink with the Resolver's reason, or errNotShared.
 func (h *Hub) openShared(ctx context.Context, c claims, token string, entry store.PlayableEntry) (*session, error) {
+	if h.source(entry.SourceID).Own {
+		return h.openOwn(ctx, c, token, entry)
+	}
 	screen := &session{token: token, channelID: entry.ChannelID, sourceID: entry.SourceID, channel: entry.Name,
 		streamURL: entry.StreamURL, repair: entry.Repair, repairHLS: entry.RepairHLS, canShift: c.shift, cut: c.cut}
 	screen.account, screen.accountLimit = h.viewer(ctx, c.deviceID)
@@ -154,6 +157,9 @@ func (h *Hub) startTuner(c claims, screen, t *session) (*session, error) {
 		if t.release != nil {
 			t.release()
 		}
+		if t.own != nil {
+			h.giveOwnSlot(t)
+		}
 	}
 	now := h.now()
 	h.sweep(now)
@@ -185,7 +191,11 @@ func (h *Hub) startTuner(c claims, screen, t *session) (*session, error) {
 	h.sessions[t.nonce] = t
 	h.shared[t.channelID] = t
 	h.attach(c, screen, t, now)
-	h.tuners.Go(func() { h.tune(t) })
+	if t.own != nil {
+		h.tuners.Go(func() { h.playOwn(t) })
+	} else {
+		h.tuners.Go(func() { h.tune(t) })
+	}
 	return screen, nil
 }
 

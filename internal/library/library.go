@@ -209,6 +209,50 @@ func (l *Library) Want(ctx context.Context, kind string, wait time.Duration) (St
 	return l.state(ctx, kind)
 }
 
+// WantLibraries makes sure that the lists of films and of series of every
+// enabled Jellyfin server, Plex server and folder are read, starting the
+// reads that are due, and waits for those under way for up to wait, or
+// until ctx is done. Channels of the household's own pick from them and
+// play them (D161), whether or not a box has browsed lately; the lists of
+// Xtream servers and Stalker portals are left to the boxes.
+func (l *Library) WantLibraries(ctx context.Context, wait time.Duration) error {
+	var waits []*pending
+	for _, kind := range []string{store.KindMovie, store.KindSeries} {
+		seen := l.endedReads()
+		sources, reads, err := l.load(ctx, kind)
+		if err != nil {
+			return err
+		}
+		now := l.now()
+		for _, src := range sources {
+			if src.Type != source.TypeJellyfin && src.Type != source.TypePlex && src.Type != source.TypeFolder {
+				continue
+			}
+			r := reads[src.ID]
+			due := r.ReadAt.IsZero() || now.Sub(r.ReadAt) >= OwnTTL
+			failedLately := r.Error != "" && now.Sub(r.TriedAt) < retryAfter
+			if p := l.startListSince(src, kind, due && !failedLately, seen[listKey{src.ID, kind}]); p != nil {
+				waits = append(waits, p)
+			}
+		}
+	}
+	if len(waits) == 0 || wait <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for _, p := range waits {
+		select {
+		case <-p.done:
+		case <-timer.C:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
 // want starts the reads that are due, and returns the state and the reads
 // under way.
 func (l *Library) want(ctx context.Context, kind string) (State, []*pending, error) {

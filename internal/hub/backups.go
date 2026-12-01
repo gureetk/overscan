@@ -96,7 +96,14 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 		}
 		// While the shared tuner is on, a continuous stream comes from
 		// the channel's tuner, which every screen on it shares (D93).
-		if continuous && h.sharable(try) && h.sharing(r.Context()) {
+		// A channel of the household's own always does, whatever the
+		// switch says (D158).
+		own := h.source(try.SourceID).Own
+		if own && !continuous {
+			http.Error(w, "this channel plays as one stream", http.StatusNotFound)
+			return
+		}
+		if continuous && h.sharable(try) && (own || h.sharing(r.Context())) {
 			s, err := h.openShared(r.Context(), c, token, try)
 			switch {
 			case err == nil:
@@ -104,7 +111,7 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 				playing()
 				h.serveShift(w, r, s)
 				return
-			case errors.Is(err, errNotShared):
+			case errors.Is(err, errNotShared) && !own:
 				// It plays on a connection of its own, below.
 			case more && !errors.Is(err, ErrAccountLimit):
 				passOver(err.Error())

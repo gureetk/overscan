@@ -159,9 +159,11 @@ func (s *Store) scanSource(row rowScanner) (Source, []byte, error) {
 	return src, sealed, nil
 }
 
-// Sources returns every source, by name.
+// Sources returns every source, by name, but for the built-in source of
+// the household's own channels (D157), which no one adds or removes, and
+// which Overscan reads by itself.
 func (s *Store) Sources(ctx context.Context) ([]Source, error) {
-	rows, err := s.db.QueryContext(ctx, sourceSelect+" ORDER BY s.name")
+	rows, err := s.db.QueryContext(ctx, sourceSelect+" WHERE s.type <> '"+source.TypeOwn+"' ORDER BY s.name")
 	if err != nil {
 		return nil, fmt.Errorf("store: sources: %w", err)
 	}
@@ -180,9 +182,10 @@ func (s *Store) Sources(ctx context.Context) ([]Source, error) {
 	return out, nil
 }
 
-// Source returns a source, or ErrNotFound.
+// Source returns a source, or ErrNotFound; the built-in source of the
+// household's own channels is not one that the admin changes (D157).
 func (s *Store) Source(ctx context.Context, id int64) (Source, error) {
-	src, _, err := s.scanSource(s.db.QueryRowContext(ctx, sourceSelect+" WHERE s.id = ?", id))
+	src, _, err := s.scanSource(s.db.QueryRowContext(ctx, sourceSelect+" WHERE s.id = ? AND s.type <> '"+source.TypeOwn+"'", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Source{}, ErrNotFound
 	}
@@ -196,7 +199,7 @@ func (s *Store) Source(ctx context.Context, id int64) (Source, error) {
 // the source. It returns ErrNoAddress if none is saved, and ErrUnreadable if
 // the store's key cannot open it.
 func (s *Store) SourceSettings(ctx context.Context, id int64) (source.Settings, error) {
-	src, sealed, err := s.scanSource(s.db.QueryRowContext(ctx, sourceSelect+" WHERE s.id = ?", id))
+	src, sealed, err := s.scanSource(s.db.QueryRowContext(ctx, sourceSelect+" WHERE s.id = ? AND s.type <> '"+source.TypeOwn+"'", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -336,7 +339,7 @@ func (s *Store) UpdateSource(ctx context.Context, id int64, settings source.Sett
 	var sealed []byte
 	err = tx.QueryRowContext(ctx, `
 		SELECT s.numbers, s.type, ss.secret FROM sources s LEFT JOIN source_secrets ss ON ss.source_id = s.id
-		WHERE s.id = ?`, id).Scan(&numbers, &oldType, &sealed)
+		WHERE s.id = ? AND s.type <> '`+source.TypeOwn+`'`, id).Scan(&numbers, &oldType, &sealed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fail(ErrNotFound)
 	}
@@ -487,7 +490,7 @@ func setAccount(ctx context.Context, db execer, sourceID int64, a SourceAccount)
 // SetSourceEnabled turns a source on or off. Devices see no channel of a
 // source that is off, and it is not read.
 func (s *Store) SetSourceEnabled(ctx context.Context, id int64, enabled bool) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE sources SET enabled = ? WHERE id = ?", enabled, id)
+	res, err := s.db.ExecContext(ctx, "UPDATE sources SET enabled = ? WHERE id = ? AND type <> '"+source.TypeOwn+"'", enabled, id)
 	if err == nil {
 		err = mustAffect(res)
 	}
@@ -508,7 +511,7 @@ func (s *Store) DeleteSource(ctx context.Context, id int64) error {
 		return fail(err)
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "DELETE FROM sources WHERE id = ?", id)
+	res, err := tx.ExecContext(ctx, "DELETE FROM sources WHERE id = ? AND type <> '"+source.TypeOwn+"'", id)
 	if err == nil {
 		err = mustAffect(res)
 	}

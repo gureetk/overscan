@@ -517,7 +517,9 @@ type apiStream struct {
 	// (D153).
 	HLSOut bool `json:"hls_out,omitempty"`
 	// Programme and AiredAt are, for a past programme of the channel that
-	// plays from its source's archive (D81), its title and when it began.
+	// plays from its source's archive (D81), its title and when it began;
+	// Programme is, for a channel of the household's own, what it plays
+	// now.
 	Programme string     `json:"programme,omitempty"`
 	AiredAt   *time.Time `json:"aired_at,omitempty"`
 	// Details names what a channel's stream holds, as the hub read it
@@ -532,6 +534,8 @@ type apiStream struct {
 	Behind  bool    `json:"behind,omitempty"`
 	// Graphics says that the server's graphics transcode it (D148).
 	Graphics bool `json:"graphics,omitempty"`
+	// Own is a channel of the household's own (D158).
+	Own bool `json:"own,omitempty"`
 }
 
 func (a *Admin) apiStreams(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {
@@ -545,7 +549,7 @@ func (a *Admin) apiStreams(w http.ResponseWriter, r *http.Request, _ store.Admin
 			Channel: s.Channel, SourceID: s.SourceID, Source: s.Source, StartedAt: s.Started.UTC().Truncate(time.Second),
 			Bytes: s.Bytes, HLS: s.HLS, Repaired: s.Repaired, Converted: s.Converted, Transcoded: s.Transcoded,
 			TranscodedBy: s.TranscodedBy, Playing: s.Playing, Timeshift: s.Timeshift, Shared: s.Shared, HLSOut: s.Cut, Programme: s.Programme,
-			Profile: s.Profile, Speed: s.Speed, Behind: s.Behind, Graphics: s.Graphics}
+			Profile: s.Profile, Speed: s.Speed, Behind: s.Behind, Graphics: s.Graphics, Own: s.Own}
 		if !s.Aired.IsZero() {
 			aired := s.Aired.UTC()
 			out[i].AiredAt = &aired
