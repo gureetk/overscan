@@ -681,7 +681,7 @@ Players that ask for HLS get it from the hub, for live channels as their sources
 A household makes channels of its own from its libraries: each plays the films and series picked for it around the clock, with a guide, on every screen, as a channel from a source does (D157). Each phase ends with a pre-release of v1.5.0 (`v1.5.0-alpha.N`, then `-rc.N`), which holds all of M10 and M11 too: v1.5.0 is the first full release with the three (D160). A household that makes no channel sees no change (D115). In this order:
 - M12's order and *Done when* (D157, D158).
 - A channel that plays what is picked, in order.
-  - **The channel.** The administrator makes it with a name, a logo, the number that it would like and a transcoding profile (D147). The household's channels belong to a source of Overscan's own, so lineups, rules, accounts, locks and every output treat them as they treat any source's channels.
+  - **The channel.** The administrator makes it with a name, a logo, the number that it would like, a transcoding profile (D147) and a frame rate (D161). The household's channels belong to a source of Overscan's own, so lineups, rules, accounts, locks and every output treat them as they treat any source's channels.
   - **What it plays.** Shelves, series, seasons, and single films and episodes of the Jellyfin and Plex servers and the folders that are sources (D66, D67, D72), in the order listed, and then from the top again. The films and series of Xtream servers and Stalker portals cannot be picked: each would hold one of its provider's connections for as long as the channel is watched (D36).
   - **A clock.** From the time a channel starts, each programme follows the one before it, whether anyone watches or not. So its list and the lengths of its files settle what is on at any moment, and a screen that tunes in gets that programme at the place it has reached. Media servers give each file's length. A folder's files are measured with ffprobe in the background, and one whose length is not known yet waits its turn.
   - **Only while someone watches.** The first screen starts a channel's stream, and it ends after the last one leaves, as a channel's connection does. While it plays, one ffmpeg at a time makes it from the file of the programme that is on, with the channel's profile, in software or on the graphics (D148). It counts once against their numbers at a time, however many screens watch, and a channel that finds them full does not start, and says so. Its screens all read one buffer, as a shared tuner's do (D93), whatever the shared tuner's switch says, and its HLS is cut from that buffer (D154). Each file is read as a film's is (D68), so a media server's file counts as one stream of its source.
@@ -718,7 +718,7 @@ A household makes channels of its own from its libraries: each plays the films a
 - a file that cannot be read gives the card for its time, and the channel goes on;
 - and memory stays within section 15's budgets, with a channel's ffmpeg measured and written down.
 
-*Status:* planned (D157); not started.
+*Status:* planned in detail (D157, D158). Its first phase, a channel that plays what is picked, in order, is in place (v1.5.0-alpha.1, D161): its schedule is laid out and kept already, which its second phase makes into the guide.
 
 ---
 
@@ -988,7 +988,7 @@ Dispatcharr and m3u-editor already import M3U and Xtream and publish M3U, XMLTV,
 
 ## 22. Backlog (after 1.0)
 
-**First: M12** (section 14, D157): channels of the household's own, made from its libraries. M8 to M11, which came first after 1.0 (D132), are built.
+**First: M12** (section 14, D157): channels of the household's own, made from its libraries, under way since v1.5.0-alpha.1. M8 to M11, which came first after 1.0 (D132), are built.
 
 Then, in no set order: radio and audio clubs · weather and widgets · app launcher · DVB tuner sources · HDHomeRun emulation · multi-room resume · recordings sharing · `/metrics` and Prometheus dashboards · a script for the Proxmox host that makes the container · plugin system · translations · a native integration with the reference client · Ministra-style management REST (moved from M5) · a web player in the admin for previewing streams · Schedules Direct as a guide source, with the user's own subscription · NVIDIA graphics for transcoding · moving a stream that plays to a backup without the player asking again · HLS for films and episodes, which players seek in by time at a variable rate, beside D151's MPEG-TS at a constant rate · pausing and going back in a live channel over HLS, with a playlist over the pause buffer (D92) · an adaptive ladder of HLS renditions of one channel · HLS of channels whose sources send HLS through the shared tuner, so that their players share one connection too (D153) · for channels of the household's own (D157): breaks within a programme, at its chapter marks; picks by genre or year, and media servers' collections; music and music videos; subtitles drawn into the picture; and files sent as they are where a channel's files are alike.
 

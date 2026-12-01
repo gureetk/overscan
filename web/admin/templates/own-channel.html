@@ -1,0 +1,183 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{define "content"}}
+{{- $c := .Data.Channel}}
+{{- $csrf := .Session.CSRFToken}}
+<div id="own-main">
+<p class="crumbs"><a href="/admin/channels">Own channels</a></p>
+<div class="page-head">
+  <div>
+    <h1>{{$c.Name}}</h1>
+    <p class="lead">{{if $c.Number}}Would like number {{$c.Number}}. {{end}}Made with {{$c.Profile}}, {{.Data.Form}}. It plays what is picked below, in order, and then from the top again.</p>
+  </div>
+</div>
+{{template "alerts" .}}
+{{- if not .Data.CanTranscode}}
+<p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>This server transcodes nothing now, so the channel cannot start. Turn on <em>Transcode video on this server</em> on the <a href="/admin/settings">Settings</a> page, or give Overscan the server's graphics.</p>
+{{- end}}
+<section class="card" id="own-on" aria-labelledby="own-on-title">
+  <h2 id="own-on-title">On now and next</h2>
+  {{- if .Data.Programmes}}
+  <ul class="plain-list">
+    {{- range .Data.Programmes}}
+    <li><span class="muted">{{.Start.Local.Format "15:04"}}–{{.Stop.Local.Format "15:04"}}</span> {{.Name}}</li>
+    {{- end}}
+  </ul>
+  {{- else if not $c.Picks}}
+  <p class="muted">Nothing: pick what it plays below.</p>
+  {{- else}}
+  <p class="muted">Nothing is laid out yet: Overscan reads the lengths of its files first, a few at a time. Until then, the channel shows its card.</p>
+  {{- end}}
+  {{- if .Data.Unmeasured}}
+  <p class="hint">{{.Data.Unmeasured}} of its {{.Data.Items}} films and episodes have no length yet; each plays once Overscan has measured it.</p>
+  {{- end}}
+</section>
+<section class="card" id="own-picks" aria-labelledby="own-picks-title">
+  <h2 id="own-picks-title">What it plays <span class="count quiet">{{len $c.Picks}}</span></h2>
+  {{- if $c.Picks}}
+  <ol class="pick-list">
+    {{- range $i, $p := $c.Picks}}
+        <li>
+      <span>{{$p.Name}} <span class="muted">· {{$p.Kind}} from {{$p.Source}}{{if $p.Missing}}, which its source no longer lists{{end}}</span></span>
+      <form method="post" action="/admin/channels/{{$c.ID}}/up" class="inline-form"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="at" value="{{inc $i}}"><button class="small" type="submit" aria-label="Move up" title="Move up"{{if eq $i 0}} disabled{{end}}>↑</button></form>
+      <form method="post" action="/admin/channels/{{$c.ID}}/down" class="inline-form"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="at" value="{{inc $i}}"><button class="small" type="submit" aria-label="Move down" title="Move down">↓</button></form>
+      <form method="post" action="/admin/channels/{{$c.ID}}/unpick" class="inline-form"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="at" value="{{inc $i}}"><button class="small danger" type="submit" aria-label="Take it away" title="Take it away">✕</button></form>
+    </li>
+    {{- end}}
+  </ol>
+  <p class="hint">A change lays the schedule out again from the end of what plays now.</p>
+  {{- else}}
+  <p class="muted">Nothing yet.</p>
+  {{- end}}
+</section>
+<section class="card" id="own-add" aria-labelledby="own-add-title">
+  <h2 id="own-add-title">Add to it</h2>
+  <form method="get" action="/admin/channels/{{$c.ID}}#own-add" class="row-form">
+    <input name="q" value="{{.Data.Query}}" maxlength="100" placeholder="A film's or a series' name" aria-label="Search films and series">
+    <button type="submit">Search</button>
+  </form>
+  {{- if .Data.Query}}
+  {{- if .Data.Found}}
+  <ul class="plain-list">
+    {{- range .Data.Found}}
+    <li>
+      <span>{{.Name}}{{if .Year}} ({{.Year}}){{end}} <span class="muted">· {{if eq .Kind "series"}}series{{else}}film{{end}} from {{.Source}}</span></span>
+      <form method="post" action="/admin/channels/{{$c.ID}}/pick" class="inline-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="q" value="{{$.Data.Query}}">
+        <input type="hidden" name="kind" value="{{if eq .Kind "series"}}series{{else}}film{{end}}"><input type="hidden" name="title" value="{{.ID}}">
+        <button class="small" type="submit">{{template "i-plus"}}Add</button>
+      </form>
+      {{- if eq .Kind "series"}}
+      <a class="button small" href="/admin/channels/{{$c.ID}}?q={{$.Data.Query}}&amp;series={{.ID}}#own-series">Seasons and episodes</a>
+      {{- end}}
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="muted">No film or series of a Jellyfin or Plex server or a folder has that in its name. A source's films and series are listed once a box or this page has read them.</p>
+  {{- end}}
+  {{- end}}
+  {{- with .Data.Series}}
+  <div id="own-series">
+  <h3>{{.Name}} <span class="muted">· from {{.Source}}</span></h3>
+  {{- if $.Data.Seasons}}
+  <p>
+    {{- range $.Data.Seasons}}
+    <form method="post" action="/admin/channels/{{$c.ID}}/pick" class="inline-form">
+      <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="q" value="{{$.Data.Query}}"><input type="hidden" name="series" value="{{$.Data.Series.ID}}">
+      <input type="hidden" name="kind" value="season"><input type="hidden" name="title" value="{{$.Data.Series.ID}}"><input type="hidden" name="season" value="{{.}}">
+      <button class="small" type="submit">{{template "i-plus"}}Season {{.}}</button>
+    </form>
+    {{- end}}
+  </p>
+  <ul class="plain-list">
+    {{- range $.Data.Episodes}}
+    <li>
+      <span>S{{.Season}} E{{.Number}}{{if .Name}} · {{.Name}}{{end}}</span>
+      <form method="post" action="/admin/channels/{{$c.ID}}/pick" class="inline-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="q" value="{{$.Data.Query}}"><input type="hidden" name="series" value="{{$.Data.Series.ID}}">
+        <input type="hidden" name="kind" value="episode"><input type="hidden" name="episode" value="{{.ID}}">
+        <button class="small" type="submit">{{template "i-plus"}}Add</button>
+      </form>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="muted">Its source lists no episodes of it.</p>
+  {{- end}}
+  </div>
+  {{- end}}
+  <h3>Shelves</h3>
+  {{- if .Data.Shelves}}
+  <ul class="plain-list">
+    {{- range .Data.Shelves}}
+    <li>
+      <span>{{.Name}} <span class="muted">· {{.Count}} {{if eq .Kind "series"}}series{{else}}{{plural .Count "film"}}{{end}} from {{.Source}}</span></span>
+      <form method="post" action="/admin/channels/{{$c.ID}}/pick" class="inline-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="q" value="{{$.Data.Query}}">
+        <input type="hidden" name="kind" value="shelf"><input type="hidden" name="shelf" value="{{.ID}}">
+        <button class="small" type="submit">{{template "i-plus"}}Add</button>
+      </form>
+    </li>
+    {{- end}}
+  </ul>
+  <p class="hint">A shelf plays its films, and each of its series with every episode, in its source's order, and takes what its source adds to it.</p>
+  {{- else}}
+  <p class="muted">No shelf of a Jellyfin or Plex server or a folder yet. Add one on <a href="/admin/sources">Sources</a>, and open its films or series on <a href="/admin/movies">Movies</a> or <a href="/admin/series">Series</a> once, which reads them.</p>
+  {{- end}}
+</section>
+<section class="card form-card" id="own-settings" aria-labelledby="own-settings-title">
+  <h2 id="own-settings-title">Settings</h2>
+  <form method="post" action="/admin/channels/{{$c.ID}}/save" class="source-form">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    {{template "own-fields" (dict "C" $c "Profiles" .Data.Profiles "Rates" .Data.Rates)}}
+    <div class="form-actions"><button class="primary" type="submit">Save</button></div>
+  </form>
+  <p class="hint">On <a href="/admin/lineup">Live TV</a>, the channel can be renamed, numbered, grouped, hidden and locked in each lineup, as any channel can. A channel that plays a locked film, series or shelf is locked itself.</p>
+</section>
+<section class="card" id="own-remove" aria-labelledby="own-remove-title">
+  <h2 id="own-remove-title">Remove it</h2>
+  <form method="post" action="/admin/channels/{{$c.ID}}/remove" class="row-form">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <button class="danger" type="submit">Remove {{$c.Name}}</button>
+  </form>
+  <p class="hint">It leaves the lineups, and what it plays goes with it. Your films and series stay as they are.</p>
+</section>
+</div>
+{{end}}
+
+{{define "own-fields"}}
+  <div class="form-grid">
+    <div class="field">
+      <label for="own-name">Name</label>
+      <input id="own-name" name="name" value="{{.C.Name}}" maxlength="80" required>
+    </div>
+    <div class="field">
+      <label for="own-number">Number</label>
+      <input id="own-number" name="number" value="{{if .C.Number}}{{.C.Number}}{{end}}" inputmode="numeric" pattern="[0-9]*" placeholder="None">
+      <p class="hint">The number it would like in each lineup.</p>
+    </div>
+    <div class="field">
+      <label for="own-profile">Profile</label>
+      <select id="own-profile" name="profile">
+        {{- $v := .C.Profile}}
+        {{- range .Profiles}}
+        <option value="{{.Name}}"{{if eq .Name $v}} selected{{end}}>{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}</option>
+        {{- end}}
+      </select>
+      <p class="hint">A new profile holds from the next time the channel starts.</p>
+    </div>
+    <div class="field">
+      <label for="own-rate">Pictures a second</label>
+      <select id="own-rate" name="frame_rate">
+        {{- $r := .C.Rate}}
+        {{- range .Rates}}
+        <option value="{{.}}"{{if eq . $r}} selected{{end}}>{{.}}</option>
+        {{- end}}
+      </select>
+    </div>
+    <div class="field wide">
+      <label for="own-logo">Logo</label>
+      <input id="own-logo" name="logo" value="{{.C.Logo}}" maxlength="2048" type="url" spellcheck="false" autocapitalize="none" placeholder="An http or https address, or none">
+    </div>
+  </div>
+{{end}}

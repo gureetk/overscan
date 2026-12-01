@@ -635,9 +635,11 @@ const archiveDaysSQL = `(CASE WHEN s.type IN ('` + source.TypeXtream + `', '` + 
 		OR c.catchup_secret IS NOT NULL THEN c.archive_days ELSE 0 END)`
 
 // lockedEntry is true of an entry that needs the parental PIN: it or its
-// group is locked (D55), or its source marks its channel for adults, which
-// the setting says to lock (D86).
-const lockedEntry = `(e.locked = 1 OR COALESCE(g.locked, 0) = 1 OR c.adult = 1 AND ` + adultMarksSQL + ` = '` + AdultLock + `')`
+// group is locked (D55), its source marks its channel for adults, which
+// the setting says to lock (D86), or its channel is one of the household's
+// own that plays something locked (D161).
+const lockedEntry = `(e.locked = 1 OR COALESCE(g.locked, 0) = 1 OR c.adult = 1 AND ` + adultMarksSQL + ` = '` + AdultLock + `' OR ` +
+	ownLockedSQL + `)`
 
 // entryName is an entry's name: the administrator's, else a rule's (D107),
 // else its channel's; entryLogo its logo's address: the administrator's,

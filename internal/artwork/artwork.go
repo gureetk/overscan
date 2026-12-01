@@ -70,6 +70,9 @@ var (
 	ThumbKind    = Kind{Name: "thumb", Width: 96, Height: 144, JPEG: true} // a poster, small, for a list's rows
 	BackdropKind = Kind{Name: "backdrop", Width: 960, Height: 540, JPEG: true}
 	StillKind    = Kind{Name: "still", Width: 416, Height: 234, JPEG: true}
+	// CardKind is a channel's logo as the card of a channel of the
+	// household's own shows it, in the middle of its picture (D158).
+	CardKind = Kind{Name: "card", Width: 960, Height: 540}
 )
 
 // jpegQuality is the quality that photographs are kept at.

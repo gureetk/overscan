@@ -284,6 +284,16 @@ func (i Info) First(kind string) *Stream {
 	return nil
 }
 
+// FirstSound returns the sound track that plays first: the file's default,
+// or else its first; nil if it has none.
+func (i Info) FirstSound() *Stream {
+	order := soundOrder(i)
+	if len(order) == 0 {
+		return nil
+	}
+	return &order[0]
+}
+
 // Of returns the streams of a kind, pictures left out.
 func (i Info) Of(kind string) []Stream {
 	var out []Stream

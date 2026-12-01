@@ -1059,6 +1059,8 @@ func (r sourceRow) Kind() string {
 		return "Folder"
 	case source.TypeStalker:
 		return "Stalker portal"
+	case source.TypeOwn:
+		return "Own channels"
 	}
 	return "M3U playlist"
 }

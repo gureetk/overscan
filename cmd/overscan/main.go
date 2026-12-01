@@ -32,6 +32,7 @@ import (
 	"overscan.gureet.ca/internal/library"
 	"overscan.gureet.ca/internal/logging"
 	"overscan.gureet.ca/internal/playcheck"
+	"overscan.gureet.ca/internal/playout"
 	"overscan.gureet.ca/internal/recorder"
 	"overscan.gureet.ca/internal/secrets"
 	"overscan.gureet.ca/internal/server"
@@ -305,6 +306,20 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	rec := recorder.New(st, streams, log, cfg.RecordingsPath())
 	rec.OnChange(func() { lib.ReadFolderAgain(bgCtx, cfg.RecordingsPath()) })
 	background.Go(func() { rec.Run(bgCtx) })
+	// The household's own channels (D157, D158): their schedules are laid
+	// out ahead and kept, the lengths of their files measured a few at a
+	// time, and the hub plays a channel while someone watches it.
+	own := playout.New(st, log, art, filepath.Join(cfg.DataDir, "cards"))
+	own.UseMeasurer(streams)
+	own.UseOpener(func(ctx context.Context, id int64) error {
+		_, err := lib.Open(ctx, id)
+		return err
+	})
+	own.UseLists(lib.WantLibraries)
+	own.OnSource(streams.UseOwnSource)
+	own.Changed(openCtx)
+	streams.UseOwnChannels(own)
+	background.Go(func() { own.Run(bgCtx) })
 
 	// The playback check's clips are made with ffmpeg when a box first
 	// asks for them (D70).
@@ -316,7 +331,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	code := 0
 	support := admin.Support{Log: recent.Lines, Facts: serverFacts(cfg, ffmpegPath, ffmpegVersion, ffprobePath, ffprobeVersion), Listen: cfg.Listen}
 	svc := server.Services{Store: st, Hub: streams, AdminToken: adminToken, Sources: refresher, Guides: ownGuides,
-		Support: support, Library: lib, Checks: checks, Recorder: rec, Artwork: art}
+		Support: support, Library: lib, Checks: checks, Recorder: rec, Artwork: art, Own: own}
 	if err := server.New(cfg, log, version, svc).Run(ctx); err != nil {
 		log.Error("server failed", "error", err)
 		code = 1

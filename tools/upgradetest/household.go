@@ -50,6 +50,10 @@ type features struct {
 	// hls is v1.4.0's, from its first pre-release on: an account's HLS
 	// for players (D153). Every build of 1.4 holds all of 1.3's.
 	hls bool
+	// own is v1.5.0's, from its first pre-release on: a channel of the
+	// household's own, with what it plays (D157, D161). Every build of 1.5
+	// holds all of 1.3's and 1.4's.
+	own bool
 }
 
 func featuresOf(version string) features {
@@ -80,9 +84,14 @@ func featuresOf(version string) features {
 	since14 := func(n int) bool {
 		return from(1, 4) && !(major == 1 && minor == 4 && strings.HasPrefix(pre, "alpha.") && alpha < n)
 	}
+	// An alpha of 1.5.0 has what the alphas before it brought, and all of
+	// 1.4.0's.
+	since15 := func(n int) bool {
+		return from(1, 5) && !(major == 1 && minor == 5 && strings.HasPrefix(pre, "alpha.") && alpha < n)
+	}
 	return features{households: at(4), hub: at(5), playlists: from(1, 1), guides: from(1, 2), handGuides: since(2), logos: since(3),
 		placeholders: since(4), pictures: since(5), moves: since(6), transcoding: since13(1),
-		graphics: since13(2), films: since13(4), hls: since14(1)}
+		graphics: since13(2), films: since13(4), hls: since14(1), own: since15(1)}
 }
 
 // household holds what the setup made, by name, so that the probes can
@@ -100,6 +109,7 @@ type household struct {
 	kids     int64 // the lineup "Kids"
 	mine     int64 // the lineup "Mine", of the household's own groups
 	guide    int64 // the guide of the household's own, "extra"
+	own      int64 // the channel of the household's own, "Evening Films"
 	token    string
 	box      *box
 	client   *stalkerClient
@@ -279,10 +289,41 @@ func (h *household) setUp(a *admin, base string, since time.Time) error {
 				map[string]any{"outputs": map[string]bool{"m3u": true, "xtream": true, "hls": true}}, nil)
 		}})
 	}
+	if h.f.own {
+		steps = append(steps, struct {
+			name string
+			run  func() error
+		}{"a channel of the household's own", func() error { return h.setUpOwn(a) }})
+	}
 	for _, s := range steps {
 		if err := s.run(); err != nil {
 			return fmt.Errorf("setting up %s: %w", s.name, err)
 		}
+	}
+	return nil
+}
+
+// setUpOwn makes a channel of the household's own, Evening Films, that
+// plays Quiet Harbour, then Coastline's first season, then Copper Field
+// (D157, D161), at 25 pictures a second with the profile h264-720p. The
+// folder's files are no video, so it never gets a schedule; the probes see
+// that the channel, its picks and its place in the lineup stay.
+func (h *household) setUpOwn(a *admin) error {
+	var made struct {
+		ID int64 `json:"id"`
+	}
+	if err := a.call("POST", "own-channels", map[string]any{"name": "Evening Films", "number": 801, "profile": "h264-720p",
+		"frame_rate": "25"}, &made); err != nil {
+		return fmt.Errorf("POST own-channels: %w", err)
+	}
+	h.own = made.ID
+	picks := []map[string]any{
+		{"kind": "film", "title": h.films["Quiet Harbour"]},
+		{"kind": "season", "title": h.films["Coastline"], "season": 1},
+		{"kind": "film", "title": h.films["Copper Field"]},
+	}
+	if err := a.call("PUT", fmt.Sprintf("own-channels/%d/picks", made.ID), picks, nil); err != nil {
+		return fmt.Errorf("PUT own-channels/%d/picks: %w", made.ID, err)
 	}
 	return nil
 }
@@ -1063,6 +1104,16 @@ func (h *household) probes(a *admin, base string) []probe {
 	}
 	if h.f.transcoding {
 		adminGet("transcode-profiles")
+	}
+	if h.f.own {
+		// Its schedule is left out: the folder's files are no video.
+		adminGet("own-channels")
+		out = append(out, probe{fmt.Sprintf("admin GET own-channels/%d without its programmes", h.own), func() (any, error) {
+			var v map[string]any
+			err := a.call("GET", fmt.Sprintf("own-channels/%d", h.own), nil, &v)
+			delete(v, "programmes")
+			return v, err
+		}})
 	}
 	if h.f.handGuides {
 		// The lists say where each channel's programmes come from, without

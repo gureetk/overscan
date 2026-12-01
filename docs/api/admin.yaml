@@ -94,6 +94,16 @@ tags:
       server's graphics make a profile's codec, they transcode it, up to
       `gpu_transcodes` streams at a time (D148); `graphics` says what the
       test at start found.
+  - name: own-channels
+    description: >-
+      Channels of the household's own (D157, D158, D161): each plays what
+      the administrator picks of the films and series of the Jellyfin and
+      Plex servers and folders, in order and then from the top again, on a
+      clock, through every output. They belong to the built-in source, which
+      Overscan makes with the first of them, and join the lineups as any
+      source's channels do. Nothing plays while nobody watches; then one
+      transcode, with the channel's profile and in its one form, makes it
+      for every screen.
   - name: guides
     description: >-
       Guides of the household's own (D139): XMLTV guides at an address, or
@@ -3358,6 +3368,209 @@ paths:
         "409":
           $ref: "#/components/responses/EditConflict"
 
+  /own-channels:
+    get:
+      tags: [own-channels]
+      operationId: listOwnChannels
+      summary: List the household's own channels
+      description: In their order, without what they play.
+      responses:
+        "200":
+          description: The channels.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OwnChannel"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    post:
+      tags: [own-channels]
+      operationId: addOwnChannel
+      summary: Make a channel of the household's own
+      description: >-
+        `name` and `profile` are needed: a profile that transcodes, fixed or
+        made by the administrator. `frame_rate` is 23.976 unless given. With
+        `picks`, it plays them. The first channel makes the built-in source.
+        A household has at most 100 such channels (`too_many`).
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OwnChannelSettings"
+      responses:
+        "201":
+          $ref: "#/components/responses/OwnChannel"
+        "400":
+          $ref: "#/components/responses/OwnChannelMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "409":
+          $ref: "#/components/responses/OwnChannelMistake"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+
+  /own-channels/choices:
+    get:
+      tags: [own-channels]
+      operationId: listOwnChannelChoices
+      summary: What the household's own channels can play
+      description: >-
+        The shelves of the Jellyfin and Plex servers and folders; with `q`,
+        their films and series whose names hold it, at most 500; with
+        `series`, that series' episodes, read from its source first where
+        they are due. A provider's films and series are never offered (D158).
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: series
+          in: query
+          description: A series' ID, for its episodes.
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: What can be picked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shelves, titles]
+                properties:
+                  shelves:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OwnChoice"
+                  titles:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OwnChoice"
+                  episodes:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, season, number, name]
+                      properties:
+                        id:
+                          type: integer
+                        season:
+                          type: integer
+                        number:
+                          type: integer
+                        name:
+                          type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /own-channels/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      tags: [own-channels]
+      operationId: getOwnChannel
+      summary: A channel of the household's own
+      description: With what it plays, and its programmes over the next six hours as laid out.
+      responses:
+        "200":
+          $ref: "#/components/responses/OwnChannel"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [own-channels]
+      operationId: changeOwnChannel
+      summary: Change a channel of the household's own
+      description: >-
+        What the body leaves out stays as it is. A new profile or frame rate
+        holds from the next time its stream starts. With `picks`, they
+        replace what it plays, as `PUT /own-channels/{id}/picks` does.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OwnChannelSettings"
+      responses:
+        "200":
+          $ref: "#/components/responses/OwnChannel"
+        "400":
+          $ref: "#/components/responses/OwnChannelMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+    delete:
+      tags: [own-channels]
+      operationId: removeOwnChannel
+      summary: Remove a channel of the household's own
+      description: It leaves the lineups as a channel that its source stopped listing does.
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /own-channels/{id}/picks:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    put:
+      tags: [own-channels]
+      operationId: setOwnChannelPicks
+      summary: Replace what a channel of the household's own plays
+      description: >-
+        In order, at most 500. Its schedule is laid out again from the end of
+        the programme on now.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/OwnPick"
+      responses:
+        "200":
+          $ref: "#/components/responses/OwnChannel"
+        "400":
+          $ref: "#/components/responses/OwnChannelMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+
   /guides:
     get:
       tags: [guides]
@@ -5010,6 +5223,122 @@ components:
           allOf:
             - $ref: "#/components/schemas/Transcode"
           description: What is transcoded of its titles that say nothing of their own (D150).
+    OwnChannel:
+      type: object
+      required: [id, name, logo, number, profile, frame_rate, channel_id]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        logo:
+          type: string
+          description: Its logo's address, "" for none.
+        number:
+          type: integer
+          description: The number it would like in each lineup, 0 for none.
+        profile:
+          type: string
+          description: The transcoding profile that makes its stream.
+        frame_rate:
+          type: string
+          enum: ["23.976", "25", "29.97"]
+        channel_id:
+          type: integer
+          description: Its channel, as the lineups hold it.
+        picks:
+          type: array
+          description: What it plays, in order; left out of the list of channels.
+          items:
+            $ref: "#/components/schemas/OwnPick"
+        programmes:
+          type: array
+          description: What it plays over the next six hours, as laid out.
+          items:
+            type: object
+            required: [start, stop, name, title]
+            properties:
+              start:
+                type: string
+                format: date-time
+              stop:
+                type: string
+                format: date-time
+              name:
+                type: string
+              title:
+                type: integer
+              episode:
+                type: integer
+    OwnChannelSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 80
+        logo:
+          type: string
+          description: An http or https address, or "" for none.
+        number:
+          type: integer
+          minimum: 0
+          maximum: 99999
+        profile:
+          type: string
+        frame_rate:
+          type: string
+          enum: ["23.976", "25", "29.97"]
+        picks:
+          type: array
+          items:
+            $ref: "#/components/schemas/OwnPick"
+    OwnPick:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [shelf, series, season, film, episode]
+        shelf:
+          type: integer
+          description: A shelf's ID, as the choices give it, for a shelf.
+        title:
+          type: integer
+          description: A film's or a series' ID, for a film, a series or a season.
+        season:
+          type: integer
+          description: A season's number, for a season.
+        episode:
+          type: integer
+          description: An episode's ID, for an episode.
+        name:
+          type: string
+          description: What it is, in answers.
+        source:
+          type: string
+          description: Its source's name, in answers.
+        missing:
+          type: boolean
+          description: Its source no longer lists it, in answers.
+    OwnChoice:
+      type: object
+      required: [id, kind, name, source]
+      properties:
+        id:
+          type: integer
+        kind:
+          type: string
+          enum: [movie, series]
+        name:
+          type: string
+        year:
+          type: integer
+        source:
+          type: string
+        count:
+          type: integer
+          description: A shelf's titles.
     LibraryTitle:
       type: object
       required: [id, kind, name, source, hidden, locked, adult, needs_pin, transcode, transcode_own]
@@ -6093,7 +6422,9 @@ components:
             shared tuner's stream (D153). Left out otherwise.
         programme:
           type: string
-          description: For a past programme, its title, where the guide still has it.
+          description: >-
+            For a past programme, its title, where the guide still has it; for
+            a channel of the household's own, what it plays now.
         aired_at:
           type: string
           format: date-time
@@ -6122,6 +6453,11 @@ components:
           description: >-
             The server's graphics transcode it (D148); left out when the
             processor does, or nothing does.
+        own:
+          type: boolean
+          description: >-
+            A channel of the household's own, which one transcode makes for
+            every screen on it (D158); left out otherwise.
     ChannelHealth:
       type: object
       required: [failed_at, failures, played_at, hidden_until_played, stream]
@@ -6956,6 +7292,21 @@ components:
             $ref: "#/components/schemas/Error"
     NoSuchProfile:
       description: The household has no such profile (`no_such_profile`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OwnChannel:
+      description: The channel.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OwnChannel"
+    OwnChannelMistake:
+      description: >-
+        A setting or a pick breaks a rule (`bad_channel`): the text says
+        which; or the household has as many own channels as it may
+        (`too_many`, with status 409).
       content:
         application/json:
           schema:

@@ -43,6 +43,10 @@ Players through the Xtream output, and Stalker clients, get a title transcoded o
 
 A film transcoded on the graphics takes one of their number at a time; when they are full, it is transcoded in software where its number allows, and when it cannot start at all, the box says that the server is busy. Where the graphics fail to start a film, Overscan tries again decoding it in software, then transcodes it in software.
 
+## Channels of your own
+
+A channel of your own ([channels.md](channels.md)) is always transcoded, with the profile and the pictures a second that its page sets, whatever a device's or an account's profile says: one transcode for each channel that is watched, however many screens watch it, which takes one of the number at a time, on the graphics where they make the profile's codec and have room, else in software. A channel that finds none free does not start, and the log says so; it never plays its files as they are, since its form would change from one programme to the next.
+
 ## Smoothness
 
 A transcode that cannot keep up with its stream stutters on the screen for as long as it plays. The *Overview* shows how fast each one goes, as seconds of video made each second: about *1.00x* keeps up. Below that for half a minute, while the stream waits to go in, it shows *Falls behind*, and the log says `ffmpeg transcodes a live stream more slowly than it comes`. A smaller size, at most 30 pictures a second, H.264 rather than HEVC, or the graphics take less of the processor.

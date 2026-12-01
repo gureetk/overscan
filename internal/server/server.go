@@ -94,6 +94,9 @@ type Services struct {
 	// Artwork keeps the pictures that devices are given; without it, the
 	// server keeps its own in the data directory.
 	Artwork *artwork.Cache
+	// Own keeps the household's own channels laid out (D158); without it,
+	// the admin makes them, but nothing lays them out.
+	Own admin.OwnChannels
 }
 
 // stalkerPaths are where Stalker clients look for the portal API (protocol
@@ -184,6 +187,9 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 	if cfg.DataDir != "" {
 		// Files uploaded on the Sources and Guides pages (D156, D159).
 		a.UseUploads(cfg.DataDir)
+	}
+	if svc.Own != nil {
+		a.UseOwnChannels(svc.Own)
 	}
 	a.UseSupport(svc.Support)
 	adm := a.Handler()

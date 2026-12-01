@@ -107,6 +107,12 @@ servers and Stalker portals can take TMDB's pictures where theirs are missing,
 do not load or are placeholders; and a source's channels can move to another
 provider's sources, keeping their numbers, groups and favourites.
 
+The pre-releases of 1.5.0 add channels of the household's own: each plays the
+films and series picked for it from Jellyfin and Plex servers and folders, in
+order and around the clock, as one stream that one transcode makes for every
+screen on it, only while someone watches
+([docs/channels.md](docs/channels.md)).
+
 Much of what the third to ninth milestones added has been tested against test
 servers and in a desktop browser, but not yet on a MAG box or with real
 providers, media servers and players, so it may not yet work with yours:
@@ -153,6 +159,7 @@ clients are expected to work and are tracked in a compatibility matrix,
 | [docs/protocol/playlist-notes.md](docs/protocol/playlist-notes.md) | What Overscan reads from a playlist's channels, such as which are radio stations |
 | [docs/protocol/tmdb-notes.md](docs/protocol/tmdb-notes.md) | What Overscan asks of TMDB for the titles in folders, and what TMDB asks in return |
 | [docs/library-folders.md](docs/library-folders.md) | How Overscan reads a folder of films and series: names, .nfo files and pictures |
+| [docs/channels.md](docs/channels.md) | Channels of your own, made from your films and series: making one, how it plays, and what it takes |
 | [docs/api/device.md](docs/api/device.md) | The device API that Overscan's MAG page uses |
 | [docs/themes.md](docs/themes.md) | Themes for the boxes: what a theme file holds, and installing one |
 | [docs/rules.md](docs/rules.md) | A lineup's rules: what they match, what they do, and in what order |

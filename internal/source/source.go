@@ -23,6 +23,9 @@ const (
 	TypeFolder   = "folder"   // a folder of films and series on this server (D67)
 	TypePlex     = "plex"     // a Plex Media Server, for its films and series (D72)
 	TypeStalker  = "stalker"  // an upstream Stalker portal, read as the box that the provider registered (D76)
+	// TypeOwn is the built-in source of the household's own channels
+	// (D157), which Overscan makes; no one adds one.
+	TypeOwn = "own"
 )
 
 // StalkerKeyPrefix starts the identity key of a Stalker portal's channel,

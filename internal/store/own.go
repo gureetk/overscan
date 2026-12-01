@@ -1,0 +1,881 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"overscan.gureet.ca/internal/source"
+)
+
+// Channels of the household's own (D157, D158, D161). Each belongs to the
+// built-in source, of type own, which Overscan makes with the first of
+// them: its channels join the lineups as any source's do, and play what the
+// administrator picked from the films and series of the library sources,
+// in order, on a clock.
+
+// OwnSourceName is the name that the built-in source takes, with a number
+// after it where a source of the household's has that name.
+const OwnSourceName = "overscan"
+
+// OwnCategory is the category of the built-in source's channels, which
+// the lineups' groups take as any source's.
+const OwnCategory = "Own channels"
+
+// OwnKeyPrefix starts the identity key of an own channel's channel in the
+// catalog, and its stream's reference, before its ID.
+const OwnKeyPrefix = "own:"
+
+// Limits on own channels.
+const (
+	MaxOwnChannels = 100
+	MaxOwnPicks    = 500
+	MaxOwnName     = 80
+	MaxOwnLogo     = 2048
+	MaxOwnNumber   = 99999
+)
+
+// The kinds of pick.
+const (
+	PickShelf   = "shelf"   // a library category: every film or series on it
+	PickSeries  = "series"  // a series: every episode
+	PickSeason  = "season"  // a season of a series
+	PickFilm    = "film"    // a film
+	PickEpisode = "episode" // an episode
+)
+
+// The frame rates of own channels (D161), as the store keeps them.
+const (
+	OwnRate24 = "23.976"
+	OwnRate25 = "25"
+	OwnRate30 = "29.97"
+)
+
+// OwnChannel is a channel of the household's own.
+type OwnChannel struct {
+	ID       int64
+	Name     string
+	Logo     string // its logo's address, "" for none
+	Number   int    // the number it would like, 0 for none
+	Profile  string // the transcoding profile that makes its stream
+	Rate     string // its frame rate: OwnRate24, OwnRate25 or OwnRate30
+	Position int
+	// CreatedAt is when it was made, and ChangedAt when what it plays last
+	// changed.
+	CreatedAt, ChangedAt time.Time
+	// ChannelID is its channel in the catalog, which lineups hold; 0 if
+	// none.
+	ChannelID int64
+	// Picks are what it plays, in order: in OwnChannel, not in OwnChannels,
+	// which gives their number in PickCount.
+	Picks     []OwnPick
+	PickCount int
+}
+
+// OwnPick is something that an own channel plays: a shelf, a series, a
+// season, a film or an episode of a library source.
+type OwnPick struct {
+	Kind       string
+	CategoryID int64 // a shelf's
+	TitleID    int64 // a series', a season's or a film's
+	Season     int   // a season's number
+	EpisodeID  int64 // an episode's
+	// Name and Source say what it is, as the admin shows it: the shelf's,
+	// the film's or the series' name, or the episode's label, and its
+	// source's name. Missing says that its source no longer lists it.
+	Name    string
+	Source  string
+	Missing bool
+}
+
+// PickError is a pick that cannot be played. Its text says why.
+type PickError struct{ Text string }
+
+func (e *PickError) Error() string { return e.Text }
+
+// ErrOwnLimit is the error for one own channel too many.
+var ErrOwnLimit = errors.New("store: as many own channels as there may be")
+
+// ownKey returns the identity key of an own channel's channel.
+func ownKey(id int64) string { return OwnKeyPrefix + strconv.FormatInt(id, 10) }
+
+// OwnChannelID returns the own channel whose stream's reference is ref, as
+// the catalog keeps it.
+func OwnChannelID(ref string) (int64, bool) {
+	n, err := strconv.ParseInt(strings.TrimPrefix(ref, OwnKeyPrefix), 10, 64)
+	return n, err == nil && strings.HasPrefix(ref, OwnKeyPrefix) && n > 0
+}
+
+// OwnSource returns the built-in source's ID, and false if there is none.
+func (s *Store) OwnSource(ctx context.Context) (int64, bool, error) {
+	id, _, ok, err := s.OwnSourceNamed(ctx)
+	return id, ok, err
+}
+
+// OwnSourceNamed returns the built-in source's ID and name, and false if
+// there is none.
+func (s *Store) OwnSourceNamed(ctx context.Context) (int64, string, bool, error) {
+	var id int64
+	var name string
+	err := s.db.QueryRowContext(ctx, "SELECT id, name FROM sources WHERE type = ?", source.TypeOwn).Scan(&id, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", false, nil
+	}
+	if err != nil {
+		return 0, "", false, fmt.Errorf("store: the built-in source: %w", err)
+	}
+	return id, name, true, nil
+}
+
+// ensureOwnSource returns the built-in source's ID, making it if there is
+// none: named OwnSourceName, or with a number after it where a source has
+// that name; numbered as its channels ask, with no limit of streams, since
+// each of its channels' files counts against its own source.
+func ensureOwnSource(ctx context.Context, tx *sql.Tx) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, "SELECT id FROM sources WHERE type = ?", source.TypeOwn).Scan(&id)
+	if err == nil || !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	for n := 1; n < 100; n++ {
+		name := OwnSourceName
+		if n > 1 {
+			name += "-" + strconv.Itoa(n)
+		}
+		err = tx.QueryRowContext(ctx, `
+			INSERT INTO sources (name, type, host, enabled, max_connections, refresh_seconds, numbers)
+			VALUES (?, ?, '', 1, 0, 86400, 'provider')
+			ON CONFLICT (name) DO NOTHING
+			RETURNING id`, name, source.TypeOwn).Scan(&id)
+		if err == nil {
+			return id, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+	}
+	return 0, errors.New("no name is free for the built-in source")
+}
+
+const ownChannelColumns = `o.id, o.name, o.logo, o.number, o.profile, o.frame_rate, o.position, o.created_at, o.changed_at,
+	COALESCE((SELECT c.id FROM channels c JOIN sources cs ON cs.id = c.source_id
+		WHERE cs.type = '` + source.TypeOwn + `' AND c.identity_key = '` + OwnKeyPrefix + `' || o.id), 0),
+	(SELECT count(*) FROM own_channel_picks p WHERE p.channel_id = o.id)`
+
+func scanOwnChannel(row rowScanner) (OwnChannel, error) {
+	var c OwnChannel
+	var created, changed string
+	err := row.Scan(&c.ID, &c.Name, &c.Logo, &c.Number, &c.Profile, &c.Rate, &c.Position, &created, &changed,
+		&c.ChannelID, &c.PickCount)
+	if err == nil {
+		c.CreatedAt, err = parseTime(created)
+	}
+	if err == nil {
+		c.ChangedAt, err = parseTime(changed)
+	}
+	return c, err
+}
+
+// OwnChannels returns the household's channels, in their order.
+func (s *Store) OwnChannels(ctx context.Context) ([]OwnChannel, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+ownChannelColumns+" FROM own_channels o ORDER BY o.position, o.id")
+	if err != nil {
+		return nil, fmt.Errorf("store: own channels: %w", err)
+	}
+	defer rows.Close()
+	out := []OwnChannel{}
+	for rows.Next() {
+		c, err := scanOwnChannel(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: own channels: %w", err)
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: own channels: %w", err)
+	}
+	return out, nil
+}
+
+// OwnChannel returns an own channel with its picks, or ErrNotFound.
+func (s *Store) OwnChannel(ctx context.Context, id int64) (OwnChannel, error) {
+	c, err := scanOwnChannel(s.db.QueryRowContext(ctx, "SELECT "+ownChannelColumns+" FROM own_channels o WHERE o.id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return OwnChannel{}, ErrNotFound
+	}
+	if err == nil {
+		c.Picks, err = s.ownPicks(ctx, id)
+	}
+	if err != nil {
+		return OwnChannel{}, fmt.Errorf("store: own channel %d: %w", id, err)
+	}
+	return c, nil
+}
+
+// ownPicks returns an own channel's picks, in order, with what they are.
+func (s *Store) ownPicks(ctx context.Context, id int64) ([]OwnPick, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT p.kind, COALESCE(p.category_id, 0), COALESCE(p.title_id, 0), COALESCE(p.season, 0), COALESCE(p.episode_id, 0),
+			CASE p.kind
+				WHEN 'shelf' THEN lc.name
+				WHEN 'episode' THEN et.name || ' S' || e.season || ' E' || e.number
+				ELSE t.name END,
+			COALESCE(lcs.name, ts.name, ets.name, ''),
+			CASE p.kind
+				WHEN 'shelf' THEN 0
+				WHEN 'episode' THEN e.missing_since IS NOT NULL OR et.missing_since IS NOT NULL
+				ELSE t.missing_since IS NOT NULL END
+		FROM own_channel_picks p
+			LEFT JOIN library_categories lc ON lc.id = p.category_id LEFT JOIN sources lcs ON lcs.id = lc.source_id
+			LEFT JOIN titles t ON t.id = p.title_id LEFT JOIN sources ts ON ts.id = t.source_id
+			LEFT JOIN episodes e ON e.id = p.episode_id LEFT JOIN titles et ON et.id = e.title_id
+			LEFT JOIN sources ets ON ets.id = et.source_id
+		WHERE p.channel_id = ?
+		ORDER BY p.position`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []OwnPick{}
+	for rows.Next() {
+		var p OwnPick
+		var name sql.NullString
+		if err := rows.Scan(&p.Kind, &p.CategoryID, &p.TitleID, &p.Season, &p.EpisodeID, &name, &p.Source, &p.Missing); err != nil {
+			return nil, err
+		}
+		p.Name = name.String
+		if p.Kind == PickSeason {
+			p.Name += ", season " + strconv.Itoa(p.Season)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// checkOwn checks what the administrator gives an own channel: a name of
+// up to MaxOwnName characters, a logo's address that is http or https, a
+// number, a frame rate, and a profile that this server knows and that
+// transcodes, since a channel's stream is always made anew (D158).
+func checkOwn(ctx context.Context, q querier, c OwnChannel) error {
+	bad := func(text string) error { return &PickError{Text: text} }
+	switch {
+	case strings.TrimSpace(c.Name) == "" || len([]rune(c.Name)) > MaxOwnName:
+		return bad(fmt.Sprintf("A channel's name is 1 to %d characters.", MaxOwnName))
+	case c.Logo != "" && (len(c.Logo) > MaxOwnLogo || !(strings.HasPrefix(c.Logo, "http://") || strings.HasPrefix(c.Logo, "https://"))):
+		return bad("A channel's logo is an http or https address, or none.")
+	case c.Number < 0 || c.Number > MaxOwnNumber:
+		return bad(fmt.Sprintf("A channel's number is 0 to %d, 0 for none.", MaxOwnNumber))
+	case c.Rate != OwnRate24 && c.Rate != OwnRate25 && c.Rate != OwnRate30:
+		return bad("A channel's frame rate is 23.976, 25 or 29.97.")
+	}
+	p, err := profileNamed(ctx, q, c.Profile)
+	if errors.Is(err, ErrNoSuchProfile) || err == nil && !p.Transcodes() {
+		return bad("Choose a profile that transcodes: a channel's stream is always made anew.")
+	}
+	return err
+}
+
+// AddOwnChannel makes an own channel, and the built-in source if it is the
+// first, and joins its channel to the lineups. It returns its ID, a
+// *PickError for a setting that breaks a rule, or ErrOwnLimit.
+func (s *Store) AddOwnChannel(ctx context.Context, c OwnChannel, at time.Time) (int64, error) {
+	var id int64
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := checkOwn(ctx, tx, c); err != nil {
+			return err
+		}
+		var n, last int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*), COALESCE(max(position), 0) FROM own_channels").Scan(&n, &last); err != nil {
+			return err
+		}
+		if n >= MaxOwnChannels {
+			return ErrOwnLimit
+		}
+		if _, err := ensureOwnSource(ctx, tx); err != nil {
+			return err
+		}
+		when := formatTime(at)
+		return tx.QueryRowContext(ctx, `
+			INSERT INTO own_channels (name, logo, number, profile, frame_rate, position, created_at, changed_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			strings.TrimSpace(c.Name), c.Logo, c.Number, c.Profile, c.Rate, last+1, when, when).Scan(&id)
+	})
+	if err == nil {
+		err = s.ApplyOwnCatalog(ctx, at)
+	}
+	if err != nil {
+		var pe *PickError
+		if errors.As(err, &pe) || errors.Is(err, ErrOwnLimit) {
+			return 0, err
+		}
+		return 0, fmt.Errorf("store: add own channel: %w", err)
+	}
+	return id, nil
+}
+
+// ChangeOwnChannel changes an own channel's name, logo, number, profile and
+// frame rate, and its channel in the catalog. A new profile or frame rate
+// holds from the next time its stream starts.
+func (s *Store) ChangeOwnChannel(ctx context.Context, c OwnChannel, at time.Time) error {
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := checkOwn(ctx, tx, c); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `
+			UPDATE own_channels SET name = ?, logo = ?, number = ?, profile = ?, frame_rate = ? WHERE id = ?`,
+			strings.TrimSpace(c.Name), c.Logo, c.Number, c.Profile, c.Rate, c.ID)
+		if err == nil {
+			err = mustAffect(res)
+		}
+		return err
+	})
+	if err == nil {
+		err = s.ApplyOwnCatalog(ctx, at)
+	}
+	var pe *PickError
+	if err != nil && !errors.As(err, &pe) && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("store: change own channel %d: %w", c.ID, err)
+	}
+	return err
+}
+
+// RemoveOwnChannel removes an own channel with its picks and its schedule;
+// its channel leaves the lineups as a channel that its source stopped
+// listing does.
+func (s *Store) RemoveOwnChannel(ctx context.Context, id int64, at time.Time) error {
+	res, err := s.db.ExecContext(ctx, "DELETE FROM own_channels WHERE id = ?", id)
+	if err == nil {
+		err = mustAffect(res)
+	}
+	if err == nil {
+		err = s.ApplyOwnCatalog(ctx, at)
+	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("store: remove own channel %d: %w", id, err)
+	}
+	return err
+}
+
+// ApplyOwnCatalog makes the built-in source's catalog match the own
+// channels, as a refresh of a source does (ApplyCatalog): new ones join
+// every lineup, under the number they would like where it is free, and
+// removed ones go as missing channels do. Without a built-in source, it
+// does nothing.
+func (s *Store) ApplyOwnCatalog(ctx context.Context, at time.Time) error {
+	id, ok, err := s.OwnSource(ctx)
+	if err != nil || !ok {
+		return err
+	}
+	list, err := s.OwnChannels(ctx)
+	if err != nil {
+		return err
+	}
+	channels := make([]CatalogChannel, len(list))
+	for i, c := range list {
+		channels[i] = CatalogChannel{IdentityKey: ownKey(c.ID), Name: c.Name, Number: c.Number, Logo: c.Logo,
+			Category: OwnCategory, StreamURL: ownKey(c.ID)}
+	}
+	if _, err := s.ApplyCatalog(ctx, id, channels, at); err != nil {
+		return err
+	}
+	return s.SetRefreshResult(ctx, id, at, "")
+}
+
+// SetOwnPicks replaces what an own channel plays, and lays its schedule out
+// again from the end of the programme on at the given time: the programmes
+// after it go. Each pick must name a shelf, a series, a film or an episode
+// of a Jellyfin or Plex server or of a folder (D158); a *PickError says
+// which does not.
+func (s *Store) SetOwnPicks(ctx context.Context, id int64, picks []OwnPick, at time.Time) error {
+	if len(picks) > MaxOwnPicks {
+		return &PickError{Text: fmt.Sprintf("A channel plays at most %d picks.", MaxOwnPicks)}
+	}
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE own_channels SET changed_at = ? WHERE id = ?", formatTime(at), id)
+		if err == nil {
+			err = mustAffect(res)
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM own_channel_picks WHERE channel_id = ?", id); err != nil {
+			return err
+		}
+		for i, p := range picks {
+			if err := checkPick(ctx, tx, p); err != nil {
+				return err
+			}
+			var category, title, season, episode any
+			switch p.Kind {
+			case PickShelf:
+				category = p.CategoryID
+			case PickSeason:
+				title, season = p.TitleID, p.Season
+			case PickSeries, PickFilm:
+				title = p.TitleID
+			case PickEpisode:
+				episode = p.EpisodeID
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO own_channel_picks (channel_id, position, kind, category_id, title_id, season, episode_id)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`, id, i+1, p.Kind, category, title, season, episode); err != nil {
+				return err
+			}
+		}
+		return dropAfterOn(ctx, tx, id, at)
+	})
+	var pe *PickError
+	if err != nil && !errors.As(err, &pe) && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("store: picks of own channel %d: %w", id, err)
+	}
+	return err
+}
+
+// dropAfterOn removes an own channel's programmes that start after the one
+// on at at, or all from at if none is on, so that its schedule is laid out
+// again from there.
+func dropAfterOn(ctx context.Context, tx *sql.Tx, id int64, at time.Time) error {
+	ms := at.UnixMilli()
+	var stop int64
+	err := tx.QueryRowContext(ctx, `
+		SELECT stop FROM own_programmes WHERE channel_id = ? AND start <= ? AND stop > ?`, id, ms, ms).Scan(&stop)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		stop = ms
+	case err != nil:
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM own_programmes WHERE channel_id = ? AND start >= ?", id, stop)
+	return err
+}
+
+// ownLibrarySQL is the condition, on a source s, that its films and series
+// can be picked: a Jellyfin or Plex server's, or a folder's (D158).
+const ownLibrarySQL = `s.type IN ('` + source.TypeJellyfin + `', '` + source.TypePlex + `', '` + source.TypeFolder + `')`
+
+// checkPick checks that a pick names something of a library source that an
+// own channel may play.
+func checkPick(ctx context.Context, tx *sql.Tx, p OwnPick) error {
+	var q string
+	var args []any
+	var what string
+	switch p.Kind {
+	case PickShelf:
+		q, args, what = `SELECT `+ownLibrarySQL+` FROM library_categories c JOIN sources s ON s.id = c.source_id WHERE c.id = ?`,
+			[]any{p.CategoryID}, "shelf"
+	case PickSeries, PickSeason:
+		q, args, what = `SELECT `+ownLibrarySQL+` FROM titles t JOIN sources s ON s.id = t.source_id
+			WHERE t.id = ? AND t.kind = 'series' AND t.missing_since IS NULL`, []any{p.TitleID}, "series"
+		if p.Kind == PickSeason && p.Season < 0 {
+			return &PickError{Text: "A season's number is 0 or more."}
+		}
+	case PickFilm:
+		q, args, what = `SELECT `+ownLibrarySQL+` FROM titles t JOIN sources s ON s.id = t.source_id
+			WHERE t.id = ? AND t.kind = 'movie' AND t.missing_since IS NULL`, []any{p.TitleID}, "film"
+	case PickEpisode:
+		q, args, what = `SELECT `+ownLibrarySQL+` FROM episodes e JOIN titles t ON t.id = e.title_id JOIN sources s ON s.id = t.source_id
+			WHERE e.id = ? AND e.missing_since IS NULL`, []any{p.EpisodeID}, "episode"
+	default:
+		return &PickError{Text: "A pick is a shelf, a series, a season, a film or an episode."}
+	}
+	var ok bool
+	err := tx.QueryRowContext(ctx, q, args...).Scan(&ok)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return &PickError{Text: "No such " + what + "."}
+	case err != nil:
+		return err
+	case !ok:
+		return &PickError{Text: "A channel plays the films and series of Jellyfin and Plex servers and folders, not a provider's."}
+	}
+	return nil
+}
+
+// OwnItem is a film or an episode that an own channel plays, in its list's
+// order.
+type OwnItem struct {
+	TitleID   int64 // the film, or the episode's series
+	EpisodeID int64 // the episode, 0 for a film
+	SourceID  int64
+	Name      string // the film's name, or the episode's label
+	// Length is how long it lasts, in seconds, 0 if not known: as ffprobe
+	// measured its file, which Measured says, or else as a media server
+	// says. A folder's files have a length once measured.
+	Length   float64
+	Measured bool
+}
+
+// ownItemColumns are an OwnItem's columns, of a title t, an episode e (NULL
+// for a film), its media m, and its source s.
+const ownItemColumns = `t.id, COALESCE(e.id, 0), t.source_id,
+	CASE WHEN e.id IS NULL THEN t.name ELSE t.name || ' S' || e.season || ' E' || e.number END,
+	json_extract(m.info, '$.duration'),
+	CASE WHEN s.type = '` + source.TypeFolder + `' THEN 0
+		WHEN e.id IS NULL THEN COALESCE(json_extract(t.details, '$.duration'), 0)
+		ELSE e.duration END`
+
+func scanOwnItem(row rowScanner) (OwnItem, error) {
+	var it OwnItem
+	var measured sql.NullFloat64
+	var told float64
+	err := row.Scan(&it.TitleID, &it.EpisodeID, &it.SourceID, &it.Name, &measured, &told)
+	if measured.Valid && measured.Float64 > 0 {
+		it.Length, it.Measured = measured.Float64, true
+	} else {
+		it.Length = told
+	}
+	return it, err
+}
+
+// OwnItems returns the films and episodes that an own channel plays, in
+// order: each pick's in turn, a series' episodes by season and number, a
+// shelf's titles in their source's order, each series on it with its
+// episodes. What its source no longer lists is left out, and so is a
+// series whose episodes have not been read yet.
+func (s *Store) OwnItems(ctx context.Context, id int64) ([]OwnItem, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+ownItemColumns+`
+		FROM own_channel_picks p
+			JOIN titles t ON t.missing_since IS NULL AND (t.id = p.title_id
+				OR p.kind = 'shelf' AND t.category_id = p.category_id
+				OR p.kind = 'episode' AND t.id = (SELECT title_id FROM episodes WHERE id = p.episode_id))
+			JOIN sources s ON s.id = t.source_id
+			LEFT JOIN episodes e ON t.kind = 'series' AND e.title_id = t.id AND e.missing_since IS NULL
+				AND (p.kind IN ('series', 'shelf') OR p.kind = 'season' AND e.season = p.season OR p.kind = 'episode' AND e.id = p.episode_id)
+			LEFT JOIN media m ON m.title_id = t.id AND m.episode_id = COALESCE(e.id, 0)
+		WHERE p.channel_id = ? AND `+ownLibrarySQL+` AND (t.kind = 'movie' OR e.id IS NOT NULL)
+		ORDER BY p.position, t.position, e.season, e.number, e.position`, id)
+	if err != nil {
+		return nil, fmt.Errorf("store: items of own channel %d: %w", id, err)
+	}
+	defer rows.Close()
+	out := []OwnItem{}
+	for rows.Next() {
+		it, err := scanOwnItem(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: items of own channel %d: %w", id, err)
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// OwnSeries returns the series that an own channel plays, on their own or
+// on its shelves, with when their episodes were last read: the zero time
+// if never.
+func (s *Store) OwnSeries(ctx context.Context, id int64) (map[int64]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT t.id, t.details_at
+		FROM own_channel_picks p JOIN titles t ON t.kind = 'series' AND t.missing_since IS NULL
+			AND (t.id = p.title_id OR p.kind = 'shelf' AND t.category_id = p.category_id)
+		JOIN sources s ON s.id = t.source_id
+		WHERE p.channel_id = ? AND `+ownLibrarySQL, id)
+	if err != nil {
+		return nil, fmt.Errorf("store: series of own channel %d: %w", id, err)
+	}
+	defer rows.Close()
+	out := map[int64]time.Time{}
+	for rows.Next() {
+		var tid int64
+		var at sql.NullString
+		if err := rows.Scan(&tid, &at); err != nil {
+			return nil, err
+		}
+		var when time.Time
+		if at.Valid {
+			if when, err = parseTime(at.String); err != nil {
+				return nil, err
+			}
+		}
+		out[tid] = when
+	}
+	return out, rows.Err()
+}
+
+// OwnSources returns the sources of what an own channel plays, which an
+// account must use to play it (D114, D161).
+func (s *Store) OwnSources(ctx context.Context, id int64) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT COALESCE(c.source_id, t.source_id, et.source_id)
+		FROM own_channel_picks p
+			LEFT JOIN library_categories c ON c.id = p.category_id
+			LEFT JOIN titles t ON t.id = p.title_id
+			LEFT JOIN episodes e ON e.id = p.episode_id LEFT JOIN titles et ON et.id = e.title_id
+		WHERE p.channel_id = ? AND COALESCE(c.source_id, t.source_id, et.source_id) IS NOT NULL
+		ORDER BY 1`, id)
+	if err != nil {
+		return nil, fmt.Errorf("store: sources of own channel %d: %w", id, err)
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var sid int64
+		if err := rows.Scan(&sid); err != nil {
+			return nil, err
+		}
+		out = append(out, sid)
+	}
+	return out, rows.Err()
+}
+
+// ownLockedKeys are the identity keys of the own channels that play a
+// locked film or series, or one on a locked shelf (D85): such a channel is
+// locked as a locked channel is.
+const ownLockedKeys = `SELECT '` + OwnKeyPrefix + `' || p.channel_id FROM own_channel_picks p
+	JOIN titles t ON t.id = p.title_id
+		OR p.kind = 'shelf' AND t.category_id = p.category_id
+		OR p.kind = 'episode' AND t.id = (SELECT title_id FROM episodes WHERE id = p.episode_id)
+	WHERE ` + titleLocked
+
+// ownLockedSQL is true of a lineup entry's channel c that is an own channel
+// that plays something locked.
+const ownLockedSQL = `(c.identity_key IN (` + ownLockedKeys + `) AND c.source_id IN (SELECT id FROM sources WHERE type = '` +
+	source.TypeOwn + `'))`
+
+// OwnProgramme is a programme of an own channel's schedule: a film or an
+// episode, from its start, between two times.
+type OwnProgramme struct {
+	Start, Stop        time.Time
+	TitleID, EpisodeID int64
+	// Item is its place in the channel's list when it was laid out, from 0.
+	Item int
+	Name string
+}
+
+// Length returns how long the programme lasts.
+func (p OwnProgramme) Length() time.Duration { return p.Stop.Sub(p.Start) }
+
+func scanOwnProgramme(row rowScanner) (OwnProgramme, error) {
+	var p OwnProgramme
+	var start, stop int64
+	err := row.Scan(&start, &stop, &p.TitleID, &p.EpisodeID, &p.Item, &p.Name)
+	p.Start, p.Stop = time.UnixMilli(start).UTC(), time.UnixMilli(stop).UTC()
+	return p, err
+}
+
+// OwnProgrammes returns an own channel's programmes that are on at some
+// time between from and to, in order.
+func (s *Store) OwnProgrammes(ctx context.Context, id int64, from, to time.Time) ([]OwnProgramme, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT start, stop, title_id, episode_id, item, name FROM own_programmes
+		WHERE channel_id = ? AND stop > ? AND start < ? ORDER BY start`, id, from.UnixMilli(), to.UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("store: programmes of own channel %d: %w", id, err)
+	}
+	defer rows.Close()
+	out := []OwnProgramme{}
+	for rows.Next() {
+		p, err := scanOwnProgramme(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: programmes of own channel %d: %w", id, err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// LastOwnProgramme returns an own channel's last programme laid out, and
+// false if none is.
+func (s *Store) LastOwnProgramme(ctx context.Context, id int64) (OwnProgramme, bool, error) {
+	p, err := scanOwnProgramme(s.db.QueryRowContext(ctx, `
+		SELECT start, stop, title_id, episode_id, item, name FROM own_programmes
+		WHERE channel_id = ? ORDER BY start DESC LIMIT 1`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return OwnProgramme{}, false, nil
+	}
+	if err != nil {
+		return OwnProgramme{}, false, fmt.Errorf("store: last programme of own channel %d: %w", id, err)
+	}
+	return p, true, nil
+}
+
+// AddOwnProgrammes adds programmes to an own channel's schedule, after
+// those laid out: one that starts before the last one's end is refused.
+func (s *Store) AddOwnProgrammes(ctx context.Context, id int64, list []OwnProgramme) error {
+	if len(list) == 0 {
+		return nil
+	}
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var end int64
+		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(max(stop), 0) FROM own_programmes WHERE channel_id = ?", id).Scan(&end); err != nil {
+			return err
+		}
+		for _, p := range list {
+			if p.Start.UnixMilli() < end || !p.Stop.After(p.Start) {
+				return fmt.Errorf("a programme from %s to %s does not follow the schedule", p.Start, p.Stop)
+			}
+			end = p.Stop.UnixMilli()
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO own_programmes (channel_id, start, stop, title_id, episode_id, item, name)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`, id, p.Start.UnixMilli(), end, p.TitleID, p.EpisodeID, p.Item, p.Name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("store: programmes of own channel %d: %w", id, err)
+	}
+	return nil
+}
+
+// DropOwnProgrammes removes an own channel's programmes that start at from
+// or later, so that its schedule is laid out again from there.
+func (s *Store) DropOwnProgrammes(ctx context.Context, id int64, from time.Time) error {
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM own_programmes WHERE channel_id = ? AND start >= ?", id, from.UnixMilli()); err != nil {
+		return fmt.Errorf("store: programmes of own channel %d: %w", id, err)
+	}
+	return nil
+}
+
+// DropOwnProgrammesAfterOn removes the programmes of an own channel that
+// start after the one on at the given time, or from that time if none is
+// on, so that its schedule is laid out again from there.
+func (s *Store) DropOwnProgrammesAfterOn(ctx context.Context, id int64, at time.Time) error {
+	if err := s.inTx(ctx, func(tx *sql.Tx) error { return dropAfterOn(ctx, tx, id, at) }); err != nil {
+		return fmt.Errorf("store: programmes of own channel %d: %w", id, err)
+	}
+	return nil
+}
+
+// PruneOwnProgrammes removes the programmes of every own channel that
+// ended before the given time, but for each channel's last.
+func (s *Store) PruneOwnProgrammes(ctx context.Context, before time.Time) error {
+	if _, err := s.db.ExecContext(ctx, `
+		DELETE FROM own_programmes WHERE stop < ?
+			AND start < (SELECT max(start) FROM own_programmes o WHERE o.channel_id = own_programmes.channel_id)`,
+		before.UnixMilli()); err != nil {
+		return fmt.Errorf("store: old programmes of own channels: %w", err)
+	}
+	return nil
+}
+
+// OwnPlayable returns what plays a film, or an episode where episodeID is
+// not 0, for an own channel: as PlayableMovie and PlayableEpisode do, but
+// whether or not devices see the title, since the administrator picked it
+// for the channel. Its source must be an enabled library source that a
+// channel may play (D158), and still list it; otherwise ErrNotFound.
+func (s *Store) OwnPlayable(ctx context.Context, titleID, episodeID int64) (PlayableItem, error) {
+	var p PlayableItem
+	var key, file, sourceName, sourceType string
+	var sealed []byte
+	var err error
+	if episodeID == 0 {
+		p = PlayableItem{Kind: KindMovie, ID: titleID, TitleID: titleID}
+		err = s.db.QueryRowContext(ctx, `
+			SELECT t.source_id, t.name, t.source_key, t.container, t.file, s.name, s.type,
+				(SELECT secret FROM source_secrets WHERE source_id = s.id)
+			FROM titles t JOIN sources s ON s.id = t.source_id
+			WHERE t.id = ? AND t.kind = ? AND t.missing_since IS NULL AND s.enabled = 1 AND `+ownLibrarySQL, titleID, KindMovie).Scan(
+			&p.SourceID, &p.Name, &key, &p.Container, &file, &sourceName, &sourceType, &sealed)
+		if err == nil {
+			p.Key = key
+			err = s.libraryStream(&p, sourceName, sourceType, sealed, "movie", key, file)
+		}
+	} else {
+		p = PlayableItem{Kind: KindEpisode, ID: episodeID, TitleID: titleID}
+		var series string
+		var season, number int
+		err = s.db.QueryRowContext(ctx, `
+			SELECT t.source_id, t.name, e.season, e.number, e.source_key, e.container, e.file, s.name, s.type,
+				(SELECT secret FROM source_secrets WHERE source_id = s.id)
+			FROM episodes e JOIN titles t ON t.id = e.title_id JOIN sources s ON s.id = t.source_id
+			WHERE e.id = ? AND t.id = ? AND e.missing_since IS NULL AND t.missing_since IS NULL AND s.enabled = 1 AND `+ownLibrarySQL,
+			episodeID, titleID).Scan(&p.SourceID, &series, &season, &number, &key, &p.Container, &file, &sourceName,
+			&sourceType, &sealed)
+		if err == nil {
+			p.Name, p.Key = EpisodeLabel(series, season, number), key
+			err = s.libraryStream(&p, sourceName, sourceType, sealed, "series", key, file)
+		}
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return PlayableItem{}, ErrNotFound
+	}
+	if err != nil {
+		return PlayableItem{}, fmt.Errorf("store: title %d, episode %d of an own channel: %w", titleID, episodeID, err)
+	}
+	return p, nil
+}
+
+// OwnChoice is something that an own channel can play, as the admin
+// offers it: a shelf, a film or a series of a library source (D158).
+type OwnChoice struct {
+	ID     int64  // the shelf's category ID, or the title's ID
+	Kind   string // KindMovie or KindSeries
+	Name   string
+	Year   int    // 0 if not known, and for a shelf
+	Source string // its source's name
+	Count  int    // a shelf's titles
+}
+
+// OwnShelfChoices returns the shelves of the library sources that an own
+// channel can play, by source and in their order, each with its titles.
+func (s *Store) OwnShelfChoices(ctx context.Context) ([]OwnChoice, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.id, c.kind, c.name, s.name, count(t.id)
+		FROM library_categories c JOIN sources s ON s.id = c.source_id
+			JOIN titles t ON t.category_id = c.id AND t.missing_since IS NULL
+		WHERE `+ownLibrarySQL+`
+		GROUP BY c.id ORDER BY s.name, c.kind, c.position`)
+	if err != nil {
+		return nil, fmt.Errorf("store: shelves to pick: %w", err)
+	}
+	defer rows.Close()
+	out := []OwnChoice{}
+	for rows.Next() {
+		var c OwnChoice
+		if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &c.Source, &c.Count); err != nil {
+			return nil, fmt.Errorf("store: shelves to pick: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// OwnTitleChoices returns at most limit films and series of the library
+// sources that an own channel can play whose names hold text, whatever the
+// case of letters A to Z, by name.
+func (s *Store) OwnTitleChoices(ctx context.Context, text string, limit int) ([]OwnChoice, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT t.id, t.kind, t.name, t.year, s.name
+		FROM titles t JOIN sources s ON s.id = t.source_id
+		WHERE t.missing_since IS NULL AND `+ownLibrarySQL+` AND instr(lower(t.name), lower(?)) > 0
+		ORDER BY lower(t.name), t.year, t.id LIMIT ?`, strings.TrimSpace(text), limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: titles to pick: %w", err)
+	}
+	defer rows.Close()
+	out := []OwnChoice{}
+	for rows.Next() {
+		var c OwnChoice
+		if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &c.Year, &c.Source); err != nil {
+			return nil, fmt.Errorf("store: titles to pick: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// OwnSeriesChoice returns a series of a library source that an own channel
+// can play, or ErrNotFound.
+func (s *Store) OwnSeriesChoice(ctx context.Context, id int64) (OwnChoice, error) {
+	var c OwnChoice
+	err := s.db.QueryRowContext(ctx, `
+		SELECT t.id, t.kind, t.name, t.year, s.name
+		FROM titles t JOIN sources s ON s.id = t.source_id
+		WHERE t.id = ? AND t.kind = 'series' AND t.missing_since IS NULL AND `+ownLibrarySQL, id).Scan(
+		&c.ID, &c.Kind, &c.Name, &c.Year, &c.Source)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OwnChoice{}, ErrNotFound
+	}
+	if err != nil {
+		return OwnChoice{}, fmt.Errorf("store: series %d to pick: %w", id, err)
+	}
+	return c, nil
+}

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"overscan.gureet.ca/internal/portal/output"
+	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
 	"overscan.gureet.ca/internal/streamprofile"
 )
@@ -303,13 +304,32 @@ func (a *Admin) setAccountSources(ctx context.Context, id int64, u store.Sources
 	return acct, nil
 }
 
+// accountSources lists the sources that an account can be limited to: the
+// Sources page's, then the built-in one that holds the household's own
+// channels, once there is one, so that an account with only some sources
+// can be let watch them.
+func (a *Admin) accountSources(ctx context.Context) ([]store.Source, error) {
+	sources, err := a.store.Sources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id, name, ok, err := a.store.OwnSourceNamed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		sources = append(sources, store.Source{ID: id, Name: name, Type: source.TypeOwn, Enabled: true})
+	}
+	return sources, nil
+}
+
 // sourceNames names the sources that an account uses, as the log and the
 // Accounts page do: every source, or their names.
 func (a *Admin) sourceNames(ctx context.Context, u store.Sources) (string, error) {
 	if !u.Only {
 		return "every source", nil
 	}
-	sources, err := a.store.Sources(ctx)
+	sources, err := a.accountSources(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -617,7 +637,7 @@ func (a *Admin) accountsData(ctx context.Context, base string) (accountsData, er
 	if data.Anywhere, err = a.store.OutputsAnywhere(ctx); err != nil {
 		return accountsData{}, err
 	}
-	sources, err := a.store.Sources(ctx)
+	sources, err := a.accountSources(ctx)
 	if err != nil {
 		return accountsData{}, err
 	}

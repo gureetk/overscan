@@ -57,7 +57,9 @@ func (h *Hub) outputProfile(ctx context.Context, deviceID int64) streamprofile.P
 // one (D147). Recordings and the debug playlist get their sources' streams,
 // whatever is set.
 func (h *Hub) streamProfile(ctx context.Context, deviceID int64, entry store.PlayableEntry) (streamprofile.Profile, string) {
-	if deviceID <= 0 {
+	// A channel of the household's own is made once, in its own form, for
+	// every screen (D158).
+	if deviceID <= 0 || h.source(entry.SourceID).Own {
 		return streamprofile.Profile{}, ""
 	}
 	own := h.outputProfile(ctx, deviceID)
@@ -80,7 +82,7 @@ func (h *Hub) streamProfile(ctx context.Context, deviceID int64, entry store.Pla
 // channel, group or live TV says is never transcoded, that it plays as its
 // source sends it.
 func (h *Hub) noteNever(ctx context.Context, deviceID int64, entry store.PlayableEntry) {
-	if !entry.Transcode.Never || deviceID <= 0 {
+	if !entry.Transcode.Never || deviceID <= 0 || h.source(entry.SourceID).Own {
 		return
 	}
 	if own := h.outputProfile(ctx, deviceID); own.Transcodes() {

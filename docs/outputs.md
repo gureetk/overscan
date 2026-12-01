@@ -34,7 +34,7 @@ A person who should have a lineup of their own, a limit of their own or their ow
 - A guide of those channels, from a day back, or as far back as a channel's archive, to a week ahead, with every time in UTC. Where *Guides* → *Placeholder programmes* asks for them, a channel has a programme named after it in each block of time over the next two days in which it has none (D142).
 - With an Xtream login, the films and series too, as the boxes' *Movies* and *Series* show them, except a Stalker portal's, which Overscan reads a page at a time as a box browses them. A film's or a series' details are read from its source when a player opens it, as when a box does.
 
-An account that uses only some sources, as its page's *Sources* says, gets only what comes from them: the channels with a stream of theirs, their own or a backup's, playing from those streams alone, and the films and series of those sources. Recordings play from the `recordings` folder source, so such an account plays them only if that source is among its own.
+An account that uses only some sources, as its page's *Sources* says, gets only what comes from them: the channels with a stream of theirs, their own or a backup's, playing from those streams alone, and the films and series of those sources. Channels of the household's own come from the source *overscan*, and play only where the account uses the sources of what they play too ([channels.md](channels.md)). Recordings play from the `recordings` folder source, so such an account plays them only if that source is among its own.
 
 Each channel plays through Overscan as one continuous MPEG-TS stream, never from the source's own address, which keeps its login on the server. With an Xtream login, a player that asks for HLS gets it for channels whose source sends HLS. Films and episodes play as their files are, and the player can seek in them.
 
@@ -50,6 +50,8 @@ The playlist without `output=m3u8`, and every `.ts` address, play as before. Box
 Overscan cuts the HLS itself from the channel's one stream, at its keyframes, without transcoding it: segments of about 4 seconds, kept in a buffer on the server's disk, and a playlist of the newest six or so, so a player starts about 12 seconds behind live. The first player of a channel waits a few seconds for its first two segments. **All the HLS players of a channel share one connection to its source**, as the shared tuner's screens do, even while *Shared tuner* on *Settings* is off: turn the switch on only if your provider allows that. A player's HLS counts as one stream against the account's limit, and ends 30 seconds after the player stops asking for it.
 
 A channel that Overscan transcodes for the player, because the channel, its group or live TV says *always*, or the account's *Live streams* profile, is HLS of the transcode. The channel's HLS players that get the same profile share one transcode, which counts once against the number at a time, and their segments are 4 seconds long. When no transcode can start, they get the channel's HLS as its source sends it, as one-stream players get the stream as sent.
+
+A channel of the household's own ([channels.md](channels.md)) is HLS of its one transcode, which its boxes and its other players share too; its account's *Live streams* profile does not change it.
 
 Radio stations play as one stream at their `.m3u8` addresses, and channels whose source sends HLS play that HLS, as before. The *Overview* marks a player's HLS *As HLS*, and a transcode's speed beside it.
 
