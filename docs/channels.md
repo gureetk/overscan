@@ -41,7 +41,7 @@ The channel joins every lineup in a group of its own, as a channel of a new sour
 
 ## What it takes of the server
 
-- **One transcode for each channel watched,** however many screens watch it: in software it counts against *Transcode video on this server*, which films and series share, and on the graphics against their number at a time. It takes the graphics where they make the profile's codec and have room, and otherwise the processor; where the graphics fail, it goes on in software. When neither has room, it does not start: boxes say that the server is busy, and the log says why.
+- **One transcode for each channel watched,** however many screens watch it: in software it counts against *Transcode video on this server*, which films and series share, and on the graphics against their number at a time. It takes the graphics where they make the profile's codec and have room, and otherwise the processor; where the graphics fail, it goes on in software. When neither has room, it does not start: its stream answers *503 Service Unavailable*, so the box or the player shows that it cannot play it, and the log says why.
 - **One stream of the source of what plays,** as a film does, for as long as each programme plays, within the source's limit of streams at once.
 - **A buffer on disk,** in the data directory's `timeshift` folder, as a shared tuner's ([guide.md](guide.md), *Record and pause*), which every screen of the channel reads, and HLS for players is cut from. It goes with the channel's last screen.
 - **Its cards,** small pictures in the data directory's `cards` folder.
