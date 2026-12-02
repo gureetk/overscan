@@ -318,9 +318,10 @@ func watchUntil(t *testing.T, link string, d time.Duration, done func() bool) bo
 
 // TestOwnChannelKeepsToItsSourcesLimit plays a channel whose list starts
 // with a Jellyfin server's film, from a source that allows one stream at
-// once: the film is measured and played through that one stream, never
-// two at once; and while a box plays a film of that server, the channel
-// shows its card for the film's time, rather than pass the limit.
+// once: the film, whose length the server gives, is read and played
+// through that one stream, never two at once; and while a box plays a
+// film of that server, the channel shows its card for the film's time,
+// rather than pass the limit.
 func TestOwnChannelKeepsToItsSourcesLimit(t *testing.T) {
 	h := newOwnHarness(t, 2)
 	ctx := context.Background()
@@ -348,6 +349,9 @@ func TestOwnChannelKeepsToItsSourcesLimit(t *testing.T) {
 		t.Fatalf("Silver Tide: %+v, %v", found, err)
 	}
 	silver := found[0].ID
+	if err := h.st.SetMovieDetails(ctx, silver, store.TitleDetails{Duration: 3}, "mkv", time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	ch, err := h.st.OwnChannel(ctx, h.ownID)
 	if err != nil {
 		t.Fatal(err)
@@ -368,8 +372,13 @@ func TestOwnChannelKeepsToItsSourcesLimit(t *testing.T) {
 	h.hub.SetSources(sources)
 	h.manager.Round(ctx)
 	items, err := h.st.OwnItems(ctx, h.ownID)
-	if err != nil || len(items) != 4 || items[0].Name != "Silver Tide" || !items[0].Measured || items[0].Length < 2.9 {
+	// The server's film is not measured in the background: the server
+	// gives its length.
+	if err != nil || len(items) != 4 || items[0].Name != "Silver Tide" || items[0].Measured || items[0].Length != 3 {
 		t.Fatalf("the films as measured: %+v, %v", items, err)
+	}
+	if asked, _ := jf.counts(); asked != 0 {
+		t.Errorf("the server's film was read %d times before it played", asked)
 	}
 
 	// The film plays in its turn, through the source's one stream.

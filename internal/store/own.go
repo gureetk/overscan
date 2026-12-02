@@ -512,9 +512,11 @@ type OwnItem struct {
 	Name      string // the film's name, or the episode's label
 	// Length is how long it lasts, in seconds, 0 if not known: as ffprobe
 	// measured its file, which Measured says, or else as a media server
-	// says. A folder's files have a length once measured.
+	// says. A folder's files, which Folder says, have a length once
+	// measured.
 	Length   float64
 	Measured bool
+	Folder   bool
 }
 
 // ownItemColumns are an OwnItem's columns, of a title t, an episode e (NULL
@@ -524,13 +526,14 @@ const ownItemColumns = `t.id, COALESCE(e.id, 0), t.source_id,
 	json_extract(m.info, '$.duration'),
 	CASE WHEN s.type = '` + source.TypeFolder + `' THEN 0
 		WHEN e.id IS NULL THEN COALESCE(json_extract(t.details, '$.duration'), 0)
-		ELSE e.duration END`
+		ELSE e.duration END,
+	s.type = '` + source.TypeFolder + `'`
 
 func scanOwnItem(row rowScanner) (OwnItem, error) {
 	var it OwnItem
 	var measured sql.NullFloat64
 	var told float64
-	err := row.Scan(&it.TitleID, &it.EpisodeID, &it.SourceID, &it.Name, &measured, &told)
+	err := row.Scan(&it.TitleID, &it.EpisodeID, &it.SourceID, &it.Name, &measured, &told, &it.Folder)
 	if measured.Valid && measured.Float64 > 0 {
 		it.Length, it.Measured = measured.Float64, true
 	} else {

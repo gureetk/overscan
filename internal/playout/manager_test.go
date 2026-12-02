@@ -284,3 +284,83 @@ func TestManagerFollowsAClockSetBack(t *testing.T) {
 		t.Errorf("an hour and a quarter later, the first programme: %+v, %v, %v", p, ok, err)
 	}
 }
+
+// Only a folder's files are measured in the background: a media server
+// gives its files' lengths, and a measure would take one of its streams.
+func TestManagerMeasuresOnlyFoldersFiles(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), store.FileName), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.UseKey(secrets.NewRandomBox())
+	t.Cleanup(func() { _ = st.Close() })
+	now := time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC)
+	server, err := st.AddSource(ctx, source.Settings{Name: "den", Type: source.TypeJellyfin,
+		URL: "http://jellyfin.example:8096", Password: "0123456789abcdef"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	films, err := st.AddSource(ctx, source.Settings{Name: "films", Type: source.TypeFolder, URL: "/srv/films"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ApplyLibrary(ctx, server, store.KindMovie, []store.LibraryCategory{{Key: "lib1", Name: "Films"}}, []store.LibraryTitle{
+		{Key: "f1", Category: "lib1", Name: "Quiet Harbour", Container: "mkv", AddedAt: now},
+		{Key: "f2", Category: "lib1", Name: "Coastline", Container: "mkv", AddedAt: now},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ApplyLibrary(ctx, films, store.KindMovie, []store.LibraryCategory{{Key: "films", Name: "Films"}}, []store.LibraryTitle{
+		{Key: "Long Field (2018).mkv", Category: "films", Name: "Long Field", Year: 2018, Container: "mkv", AddedAt: now},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int64{}
+	choices, err := st.OwnTitleChoices(ctx, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range choices {
+		ids[c.Name] = c.ID
+	}
+	// The server gives Quiet Harbour's length, and none for Coastline.
+	if err := st.SetMovieDetails(ctx, ids["Quiet Harbour"], store.TitleDetails{Duration: 5400}, "mkv", now); err != nil {
+		t.Fatal(err)
+	}
+	id, err := st.AddOwnChannel(ctx, store.OwnChannel{Name: "Evening Films", Profile: "h264-720p", Rate: store.OwnRate25}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetOwnPicks(ctx, id, []store.OwnPick{
+		{Kind: store.PickFilm, TitleID: ids["Quiet Harbour"]},
+		{Kind: store.PickFilm, TitleID: ids["Coastline"]},
+		{Kind: store.PickFilm, TitleID: ids["Long Field"]},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	m := New(st, log, nil, t.TempDir())
+	m.now = func() time.Time { return now }
+	measurer := &fakeMeasurer{st: st, lengths: map[string]float64{"Long Field": 1800, "Quiet Harbour": 5399, "Coastline": 3000}}
+	m.UseMeasurer(measurer)
+	m.Round(ctx)
+	measurer.mu.Lock()
+	asked := append([]string{}, measurer.asked...)
+	measurer.mu.Unlock()
+	if len(asked) != 1 || asked[0] != "Long Field" {
+		t.Errorf("measured %q, want only the folder's film", asked)
+	}
+	list, err := st.OwnProgrammes(ctx, id, now, now.Add(3*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range list {
+		got = append(got, p.Start.Format("15:04")+" "+p.Name)
+	}
+	if want := []string{"20:00 Quiet Harbour", "21:30 Long Field", "22:00 Quiet Harbour"}; len(got) < 3 || got[0] != want[0] ||
+		got[1] != want[1] || got[2] != want[2] {
+		t.Errorf("the schedule %v, want %v first", got, want)
+	}
+}
