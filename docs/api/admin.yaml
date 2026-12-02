@@ -3495,7 +3495,9 @@ paths:
       description: >-
         What the body leaves out stays as it is. A new profile or frame rate
         holds from the next time its stream starts. With `picks`, they
-        replace what it plays, as `PUT /own-channels/{id}/picks` does.
+        replace what its main list plays, as `PUT /own-channels/{id}/picks`
+        does; with `order`, its main list plays in that order, and its
+        schedule is laid out again from the end of the programme on now.
       security:
         - session: []
           csrf: []
@@ -3562,6 +3564,141 @@ paths:
           $ref: "#/components/responses/OwnChannel"
         "400":
           $ref: "#/components/responses/OwnChannelMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+
+  /own-channels/{id}/blocks:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      tags: [own-channels]
+      operationId: addOwnBlock
+      summary: Add a block by time of day to a channel of the household's own
+      description: >-
+        On its days, from the time it starts to the time it ends, the channel
+        plays the block's list rather than its main list (D163). `name`,
+        `days`, `start` and `stop` are needed. A block cannot play at the same
+        time as another of the channel's; a channel has at most 20. Its
+        schedule is laid out again from the end of the programme on now.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OwnBlockSettings"
+      responses:
+        "201":
+          $ref: "#/components/responses/OwnBlock"
+        "400":
+          $ref: "#/components/responses/OwnBlockMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+
+  /own-channels/{id}/blocks/{block}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+      - $ref: "#/components/parameters/Block"
+    get:
+      tags: [own-channels]
+      operationId: getOwnBlock
+      summary: A block of a channel of the household's own
+      responses:
+        "200":
+          $ref: "#/components/responses/OwnBlock"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [own-channels]
+      operationId: changeOwnBlock
+      summary: Change a block of a channel of the household's own
+      description: >-
+        What the body leaves out stays as it is. With `picks`, they replace
+        what it plays. Its channel's schedule is laid out again from the end
+        of the programme on now.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OwnBlockSettings"
+      responses:
+        "200":
+          $ref: "#/components/responses/OwnBlock"
+        "400":
+          $ref: "#/components/responses/OwnBlockMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+    delete:
+      tags: [own-channels]
+      operationId: removeOwnBlock
+      summary: Remove a block of a channel of the household's own
+      description: What it plays goes with it; the channel plays its main list at that time.
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /own-channels/{id}/blocks/{block}/picks:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+      - $ref: "#/components/parameters/Block"
+    put:
+      tags: [own-channels]
+      operationId: setOwnBlockPicks
+      summary: Replace what a block of a channel of the household's own plays
+      description: >-
+        In order, at most 500, as for the channel's main list. Its channel's
+        schedule is laid out again from the end of the programme on now.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/OwnPick"
+      responses:
+        "200":
+          $ref: "#/components/responses/OwnBlock"
+        "400":
+          $ref: "#/components/responses/OwnBlockMistake"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -4488,6 +4625,13 @@ components:
       required: true
       schema:
         type: integer
+    Block:
+      name: block
+      in: path
+      required: true
+      description: A block's ID.
+      schema:
+        type: integer
     Lineup:
       name: lineup
       in: query
@@ -5248,9 +5392,16 @@ components:
           description: Its channel, as the lineups hold it.
         picks:
           type: array
-          description: What it plays, in order; left out of the list of channels.
+          description: What its main list plays, in order; left out of the list of channels.
           items:
             $ref: "#/components/schemas/OwnPick"
+        order:
+          $ref: "#/components/schemas/OwnOrder"
+        blocks:
+          type: array
+          description: Its blocks by time of day, by the time they start (D163); left out of the list of channels.
+          items:
+            $ref: "#/components/schemas/OwnBlock"
         programmes:
           type: array
           description: What it plays over the next six hours, as laid out.
@@ -5293,6 +5444,77 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OwnPick"
+        order:
+          $ref: "#/components/schemas/OwnOrder"
+    OwnOrder:
+      type: string
+      enum: [listed, shuffled, mixed]
+      description: >-
+        The order in which a list plays (D163): as listed; shuffled, every
+        item once before any comes again, in an order that a restart keeps;
+        or with its shows mixed, each show's episodes in their order.
+        `listed` at first.
+    OwnBlock:
+      type: object
+      required: [id, name, days, start, stop, on_time, order, picks]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        days:
+          type: array
+          description: The days on which it starts.
+          items:
+            $ref: "#/components/schemas/Weekday"
+        start:
+          type: string
+          description: When it starts, as hours and minutes on the server's clock, such as "07:00".
+        stop:
+          type: string
+          description: When it ends; a time before `start` is the next day's.
+        on_time:
+          type: boolean
+          description: >-
+            It starts at its time, the programme before it being one that
+            ends by then; otherwise it starts once the programme that plays
+            at its time has ended.
+        order:
+          $ref: "#/components/schemas/OwnOrder"
+        picks:
+          type: array
+          description: What it plays, in order.
+          items:
+            $ref: "#/components/schemas/OwnPick"
+    OwnBlockSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 80
+        days:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/Weekday"
+        start:
+          type: string
+          pattern: "^[0-2][0-9]:[0-5][0-9]$"
+        stop:
+          type: string
+          pattern: "^[0-2][0-9]:[0-5][0-9]$"
+        on_time:
+          type: boolean
+        order:
+          $ref: "#/components/schemas/OwnOrder"
+        picks:
+          type: array
+          items:
+            $ref: "#/components/schemas/OwnPick"
+    Weekday:
+      type: string
+      enum: [mon, tue, wed, thu, fri, sat, sun]
     OwnPick:
       type: object
       required: [kind]
@@ -7302,6 +7524,21 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/OwnChannel"
+    OwnBlock:
+      description: The block.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OwnBlock"
+    OwnBlockMistake:
+      description: >-
+        A setting or a pick breaks a rule (`bad_block`, `bad_channel`), or
+        the block would play at the same time as another: the text says
+        which.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     OwnChannelMistake:
       description: >-
         A setting or a pick breaks a rule (`bad_channel`): the text says

@@ -1,0 +1,41 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{define "content"}}
+{{- $c := .Data.Channel}}
+{{- $b := .Data.Block}}
+{{- $csrf := .Session.CSRFToken}}
+<div id="own-main">
+<p class="crumbs"><a href="/admin/channels">Own channels</a> › <a href="/admin/channels/{{$c.ID}}">{{$c.Name}}</a></p>
+<div class="page-head">
+  <div>
+    <h1>{{$b.Name}}</h1>
+    <p class="lead">A block of {{$c.Name}}: {{$b.DaysText}}, from {{$b.StartText}} to {{$b.StopText}}{{if $b.Overnight}} the next day{{end}}. It plays what is picked below {{$b.OrderText}}, and goes on each time from where it stopped. {{if $b.OnTime}}It starts on time.{{else}}It starts once the programme that plays at {{$b.StartText}} has ended.{{end}}</p>
+  </div>
+</div>
+{{template "alerts" .}}
+<section class="card" id="own-picks" aria-labelledby="own-picks-title">
+  <h2 id="own-picks-title">What it plays <span class="count quiet">{{len $b.Picks}}</span></h2>
+  {{template "own-list" .Data}}
+  {{- if .Data.Unmeasured}}
+  <p class="hint">{{.Data.Unmeasured}} of its {{.Data.Items}} films and episodes have no length yet; each plays once Overscan has measured it.</p>
+  {{- end}}
+</section>
+{{template "own-add" .Data}}
+<section class="card form-card" id="own-settings" aria-labelledby="own-settings-title">
+  <h2 id="own-settings-title">Settings</h2>
+  <form method="post" action="/admin/channels/{{$c.ID}}/blocks/{{$b.ID}}/save" class="source-form">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    {{template "own-block-fields" (dict "B" $b "Days" .Data.Days "Orders" .Data.Orders)}}
+    <div class="form-actions"><button class="primary" type="submit">Save</button></div>
+  </form>
+  <p class="hint">Times are the server's. A block cannot play at the same time as another of the channel's.</p>
+</section>
+<section class="card" id="own-remove" aria-labelledby="own-remove-title">
+  <h2 id="own-remove-title">Remove it</h2>
+  <form method="post" action="/admin/channels/{{$c.ID}}/blocks/{{$b.ID}}/remove" class="row-form">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <button class="danger" type="submit">Remove {{$b.Name}}</button>
+  </form>
+  <p class="hint">What it picked goes with it; the channel plays its main list at that time.</p>
+</section>
+</div>
+{{end}}

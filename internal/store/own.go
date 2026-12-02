@@ -39,7 +39,20 @@ const (
 	MaxOwnName     = 80
 	MaxOwnLogo     = 2048
 	MaxOwnNumber   = 99999
+	MaxOwnBlocks   = 20
 )
+
+// The orders in which a list plays (D163): as listed, shuffled with every
+// item once before any comes again, or with its shows mixed, each show's
+// episodes in their order.
+const (
+	OrderListed   = "listed"
+	OrderShuffled = "shuffled"
+	OrderMixed    = "mixed"
+)
+
+// ValidOrder reports whether o is one of the orders.
+func ValidOrder(o string) bool { return o == OrderListed || o == OrderShuffled || o == OrderMixed }
 
 // The kinds of pick.
 const (
@@ -73,9 +86,37 @@ type OwnChannel struct {
 	// none.
 	ChannelID int64
 	// Picks are what it plays, in order: in OwnChannel, not in OwnChannels,
-	// which gives their number in PickCount.
+	// which gives their number in PickCount. Order is the order in which
+	// they play.
 	Picks     []OwnPick
 	PickCount int
+	Order     string
+	// Blocks are its blocks by time of day, by start: in OwnChannel, not in
+	// OwnChannels (D163).
+	Blocks []OwnBlock
+}
+
+// OwnBlock is a block of an own channel's week (D163): on its days, from
+// the time it starts to the time it ends, the channel plays the block's
+// list rather than its main list.
+type OwnBlock struct {
+	ID   int64
+	Name string
+	// Days has a bit for each day on which the block starts, Monday 1,
+	// Tuesday 2 and so on to Sunday 64.
+	Days int
+	// Start and Stop are minutes after midnight on the server's clock; a
+	// Stop before Start is the next day's.
+	Start, Stop int
+	// OnTime says that the block starts at its time, rather than once the
+	// programme that plays then has ended.
+	OnTime bool
+	Order  string
+	// Picks are what it plays, in order, in OwnChannel; PickCount their
+	// number. Items are its films and episodes, in OwnLists.
+	Picks     []OwnPick
+	PickCount int
+	Items     []OwnItem
 }
 
 // OwnPick is something that an own channel plays: a shelf, a series, a
@@ -166,13 +207,13 @@ func ensureOwnSource(ctx context.Context, tx *sql.Tx) (int64, error) {
 const ownChannelColumns = `o.id, o.name, o.logo, o.number, o.profile, o.frame_rate, o.position, o.created_at, o.changed_at,
 	COALESCE((SELECT c.id FROM channels c JOIN sources cs ON cs.id = c.source_id
 		WHERE cs.type = '` + source.TypeOwn + `' AND c.identity_key = '` + OwnKeyPrefix + `' || o.id), 0),
-	(SELECT count(*) FROM own_channel_picks p WHERE p.channel_id = o.id)`
+	(SELECT count(*) FROM own_channel_picks p WHERE p.channel_id = o.id AND p.block = 0), o.play_order`
 
 func scanOwnChannel(row rowScanner) (OwnChannel, error) {
 	var c OwnChannel
 	var created, changed string
 	err := row.Scan(&c.ID, &c.Name, &c.Logo, &c.Number, &c.Profile, &c.Rate, &c.Position, &created, &changed,
-		&c.ChannelID, &c.PickCount)
+		&c.ChannelID, &c.PickCount, &c.Order)
 	if err == nil {
 		c.CreatedAt, err = parseTime(created)
 	}
@@ -210,7 +251,15 @@ func (s *Store) OwnChannel(ctx context.Context, id int64) (OwnChannel, error) {
 		return OwnChannel{}, ErrNotFound
 	}
 	if err == nil {
-		c.Picks, err = s.ownPicks(ctx, id)
+		c.Picks, err = s.ownPicks(ctx, id, 0)
+	}
+	if err == nil {
+		c.Blocks, err = s.ownBlocks(ctx, id)
+	}
+	for i := range c.Blocks {
+		if err == nil {
+			c.Blocks[i].Picks, err = s.ownPicks(ctx, id, c.Blocks[i].ID)
+		}
 	}
 	if err != nil {
 		return OwnChannel{}, fmt.Errorf("store: own channel %d: %w", id, err)
@@ -218,8 +267,9 @@ func (s *Store) OwnChannel(ctx context.Context, id int64) (OwnChannel, error) {
 	return c, nil
 }
 
-// ownPicks returns an own channel's picks, in order, with what they are.
-func (s *Store) ownPicks(ctx context.Context, id int64) ([]OwnPick, error) {
+// ownPicks returns the picks of an own channel's list, its main list for
+// block 0, in order, with what they are.
+func (s *Store) ownPicks(ctx context.Context, id, block int64) ([]OwnPick, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT p.kind, COALESCE(p.category_id, 0), COALESCE(p.title_id, 0), COALESCE(p.season, 0), COALESCE(p.episode_id, 0),
 			CASE p.kind
@@ -236,8 +286,8 @@ func (s *Store) ownPicks(ctx context.Context, id int64) ([]OwnPick, error) {
 			LEFT JOIN titles t ON t.id = p.title_id LEFT JOIN sources ts ON ts.id = t.source_id
 			LEFT JOIN episodes e ON e.id = p.episode_id LEFT JOIN titles et ON et.id = e.title_id
 			LEFT JOIN sources ets ON ets.id = et.source_id
-		WHERE p.channel_id = ?
-		ORDER BY p.position`, id)
+		WHERE p.channel_id = ? AND p.block = ?
+		ORDER BY p.position`, id, block)
 	if err != nil {
 		return nil, err
 	}
@@ -393,8 +443,24 @@ func (s *Store) ApplyOwnCatalog(ctx context.Context, at time.Time) error {
 // of a Jellyfin or Plex server or of a folder (D158); a *PickError says
 // which does not.
 func (s *Store) SetOwnPicks(ctx context.Context, id int64, picks []OwnPick, at time.Time) error {
+	return s.setOwnPicks(ctx, id, 0, picks, at)
+}
+
+// SetOwnBlockPicks replaces what a block of an own channel plays, as
+// SetOwnPicks does for its main list. ErrNotFound says that the channel
+// has no such block.
+func (s *Store) SetOwnBlockPicks(ctx context.Context, id, block int64, picks []OwnPick, at time.Time) error {
+	if block <= 0 {
+		return ErrNotFound
+	}
+	return s.setOwnPicks(ctx, id, block, picks, at)
+}
+
+// setOwnPicks replaces the picks of an own channel's list: its main list
+// for block 0.
+func (s *Store) setOwnPicks(ctx context.Context, id, block int64, picks []OwnPick, at time.Time) error {
 	if len(picks) > MaxOwnPicks {
-		return &PickError{Text: fmt.Sprintf("A channel plays at most %d picks.", MaxOwnPicks)}
+		return &PickError{Text: fmt.Sprintf("A list plays at most %d picks.", MaxOwnPicks)}
 	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, "UPDATE own_channels SET changed_at = ? WHERE id = ?", formatTime(at), id)
@@ -404,7 +470,16 @@ func (s *Store) SetOwnPicks(ctx context.Context, id int64, picks []OwnPick, at t
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM own_channel_picks WHERE channel_id = ?", id); err != nil {
+		if block != 0 {
+			var n int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM own_blocks WHERE id = ? AND channel_id = ?", block, id).Scan(&n); err != nil {
+				return err
+			}
+			if n == 0 {
+				return ErrNotFound
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM own_channel_picks WHERE channel_id = ? AND block = ?", id, block); err != nil {
 			return err
 		}
 		for i, p := range picks {
@@ -423,8 +498,8 @@ func (s *Store) SetOwnPicks(ctx context.Context, id int64, picks []OwnPick, at t
 				episode = p.EpisodeID
 			}
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO own_channel_picks (channel_id, position, kind, category_id, title_id, season, episode_id)
-				VALUES (?, ?, ?, ?, ?, ?, ?)`, id, i+1, p.Kind, category, title, season, episode); err != nil {
+				INSERT INTO own_channel_picks (channel_id, block, position, kind, category_id, title_id, season, episode_id)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, block, i+1, p.Kind, category, title, season, episode); err != nil {
 				return err
 			}
 		}
@@ -542,13 +617,19 @@ func scanOwnItem(row rowScanner) (OwnItem, error) {
 	return it, err
 }
 
-// OwnItems returns the films and episodes that an own channel plays, in
-// order: each pick's in turn, a series' episodes by season and number, a
-// shelf's titles in their source's order, each series on it with its
-// episodes. What its source no longer lists is left out, and so is what a
-// source that is turned off lists, and a series whose episodes have not
-// been read yet.
+// OwnItems returns the films and episodes that an own channel's main list
+// plays, as ownListItems does.
 func (s *Store) OwnItems(ctx context.Context, id int64) ([]OwnItem, error) {
+	return s.ownListItems(ctx, id, 0)
+}
+
+// ownListItems returns the films and episodes that a list of an own
+// channel plays, its main list for block 0, in order: each pick's in turn,
+// a series' episodes by season and number, a shelf's titles in their
+// source's order, each series on it with its episodes. What its source no
+// longer lists is left out, and so is what a source that is turned off
+// lists, and a series whose episodes have not been read yet.
+func (s *Store) ownListItems(ctx context.Context, id, block int64) ([]OwnItem, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+ownItemColumns+`
 		FROM own_channel_picks p
@@ -559,8 +640,8 @@ func (s *Store) OwnItems(ctx context.Context, id int64) ([]OwnItem, error) {
 			LEFT JOIN episodes e ON t.kind = 'series' AND e.title_id = t.id AND e.missing_since IS NULL
 				AND (p.kind IN ('series', 'shelf') OR p.kind = 'season' AND e.season = p.season OR p.kind = 'episode' AND e.id = p.episode_id)
 			LEFT JOIN media m ON m.title_id = t.id AND m.episode_id = COALESCE(e.id, 0)
-		WHERE p.channel_id = ? AND `+ownOnSQL+` AND (t.kind = 'movie' OR e.id IS NOT NULL)
-		ORDER BY p.position, t.position, e.season, e.number, e.position`, id)
+		WHERE p.channel_id = ? AND p.block = ? AND `+ownOnSQL+` AND (t.kind = 'movie' OR e.id IS NOT NULL)
+		ORDER BY p.position, t.position, e.season, e.number, e.position`, id, block)
 	if err != nil {
 		return nil, fmt.Errorf("store: items of own channel %d: %w", id, err)
 	}
@@ -574,6 +655,49 @@ func (s *Store) OwnItems(ctx context.Context, id int64) ([]OwnItem, error) {
 		out = append(out, it)
 	}
 	return out, rows.Err()
+}
+
+// OwnLists is what an own channel's schedule is laid out from: its main
+// list's films and episodes and its order, and its blocks, each with its
+// films and episodes (D163).
+type OwnLists struct {
+	Order  string
+	Items  []OwnItem
+	Blocks []OwnBlock
+}
+
+// All returns the films and episodes of every list, the main list's first.
+func (l OwnLists) All() []OwnItem {
+	out := append([]OwnItem{}, l.Items...)
+	for _, b := range l.Blocks {
+		out = append(out, b.Items...)
+	}
+	return out
+}
+
+// OwnLists returns what an own channel's schedule is laid out from, or
+// ErrNotFound.
+func (s *Store) OwnLists(ctx context.Context, id int64) (OwnLists, error) {
+	var l OwnLists
+	err := s.db.QueryRowContext(ctx, "SELECT play_order FROM own_channels WHERE id = ?", id).Scan(&l.Order)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OwnLists{}, ErrNotFound
+	}
+	if err == nil {
+		l.Items, err = s.ownListItems(ctx, id, 0)
+	}
+	if err == nil {
+		l.Blocks, err = s.ownBlocks(ctx, id)
+	}
+	for i := range l.Blocks {
+		if err == nil {
+			l.Blocks[i].Items, err = s.ownListItems(ctx, id, l.Blocks[i].ID)
+		}
+	}
+	if err != nil {
+		return OwnLists{}, fmt.Errorf("store: lists of own channel %d: %w", id, err)
+	}
+	return l, nil
 }
 
 // OwnSeries returns the series that an own channel plays, on their own or
@@ -654,10 +778,18 @@ const ownLockedSQL = `(c.identity_key IN (` + ownLockedKeys + `) AND c.source_id
 type OwnProgramme struct {
 	Start, Stop        time.Time
 	TitleID, EpisodeID int64
-	// Item is its place in the channel's list when it was laid out, from 0.
-	Item int
-	Name string
+	// Item is its place in its list's round when it was laid out, from 0:
+	// in the order listed, or in the round's order where the list is
+	// shuffled or mixed (D163). List is its block's ID, 0 for the main
+	// list, and Round its round of that list.
+	Item  int
+	Name  string
+	List  int64
+	Round int
 }
+
+// ownProgrammeColumns are an OwnProgramme's columns.
+const ownProgrammeColumns = "start, stop, title_id, episode_id, item, name, list, round"
 
 // Length returns how long the programme lasts.
 func (p OwnProgramme) Length() time.Duration { return p.Stop.Sub(p.Start) }
@@ -665,7 +797,7 @@ func (p OwnProgramme) Length() time.Duration { return p.Stop.Sub(p.Start) }
 func scanOwnProgramme(row rowScanner) (OwnProgramme, error) {
 	var p OwnProgramme
 	var start, stop int64
-	err := row.Scan(&start, &stop, &p.TitleID, &p.EpisodeID, &p.Item, &p.Name)
+	err := row.Scan(&start, &stop, &p.TitleID, &p.EpisodeID, &p.Item, &p.Name, &p.List, &p.Round)
 	p.Start, p.Stop = time.UnixMilli(start).UTC(), time.UnixMilli(stop).UTC()
 	return p, err
 }
@@ -674,7 +806,7 @@ func scanOwnProgramme(row rowScanner) (OwnProgramme, error) {
 // time between from and to, in order.
 func (s *Store) OwnProgrammes(ctx context.Context, id int64, from, to time.Time) ([]OwnProgramme, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT start, stop, title_id, episode_id, item, name FROM own_programmes
+		SELECT `+ownProgrammeColumns+` FROM own_programmes
 		WHERE channel_id = ? AND stop > ? AND start < ? ORDER BY start`, id, from.UnixMilli(), to.UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("store: programmes of own channel %d: %w", id, err)
@@ -703,11 +835,60 @@ func (s *Store) FirstOwnProgramme(ctx context.Context, id int64) (OwnProgramme, 
 	return s.endOwnProgramme(ctx, id, "ASC")
 }
 
+// OwnPlaces returns, for each list of an own channel, the last programme
+// laid out of it, which its place follows (D163), by the list's key: 0 for
+// the main list, else the block's ID.
+func (s *Store) OwnPlaces(ctx context.Context, id int64) (map[int64]OwnProgramme, error) {
+	// SQLite gives the other columns of the row whose start is the
+	// greatest.
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT max(start), stop, title_id, episode_id, item, name, list, round FROM own_programmes
+		WHERE channel_id = ? GROUP BY list`, id)
+	if err != nil {
+		return nil, fmt.Errorf("store: places of own channel %d: %w", id, err)
+	}
+	defer rows.Close()
+	out := map[int64]OwnProgramme{}
+	for rows.Next() {
+		p, err := scanOwnProgramme(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: places of own channel %d: %w", id, err)
+		}
+		out[p.List] = p
+	}
+	return out, rows.Err()
+}
+
+// OwnLaidAt returns when an own channel's schedule was last laid out, as
+// SetOwnLaidAt kept it: the zero time before the first layout.
+func (s *Store) OwnLaidAt(ctx context.Context, id int64) (time.Time, error) {
+	var ms int64
+	err := s.db.QueryRowContext(ctx, "SELECT laid_at FROM own_channels WHERE id = ?", id).Scan(&ms)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, ErrNotFound
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: own channel %d: %w", id, err)
+	}
+	if ms == 0 {
+		return time.Time{}, nil
+	}
+	return time.UnixMilli(ms).UTC(), nil
+}
+
+// SetOwnLaidAt keeps when an own channel's schedule was laid out.
+func (s *Store) SetOwnLaidAt(ctx context.Context, id int64, at time.Time) error {
+	if _, err := s.db.ExecContext(ctx, "UPDATE own_channels SET laid_at = ? WHERE id = ?", at.UnixMilli(), id); err != nil {
+		return fmt.Errorf("store: own channel %d: %w", id, err)
+	}
+	return nil
+}
+
 // endOwnProgramme returns an own channel's first programme, by start, in
 // the order that by says: its last for DESC.
 func (s *Store) endOwnProgramme(ctx context.Context, id int64, by string) (OwnProgramme, bool, error) {
 	p, err := scanOwnProgramme(s.db.QueryRowContext(ctx, `
-		SELECT start, stop, title_id, episode_id, item, name FROM own_programmes
+		SELECT `+ownProgrammeColumns+` FROM own_programmes
 		WHERE channel_id = ? ORDER BY start `+by+` LIMIT 1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return OwnProgramme{}, false, nil
@@ -735,8 +916,9 @@ func (s *Store) AddOwnProgrammes(ctx context.Context, id int64, list []OwnProgra
 			}
 			end = p.Stop.UnixMilli()
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO own_programmes (channel_id, start, stop, title_id, episode_id, item, name)
-				VALUES (?, ?, ?, ?, ?, ?, ?)`, id, p.Start.UnixMilli(), end, p.TitleID, p.EpisodeID, p.Item, p.Name); err != nil {
+				INSERT INTO own_programmes (channel_id, start, stop, title_id, episode_id, item, name, list, round)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, p.Start.UnixMilli(), end, p.TitleID, p.EpisodeID, p.Item, p.Name,
+				p.List, p.Round); err != nil {
 				return err
 			}
 		}
@@ -779,11 +961,15 @@ func (s *Store) DropOwnProgrammesAfterOn(ctx context.Context, id int64, at time.
 }
 
 // PruneOwnProgrammes removes the programmes of every own channel that
-// ended before the given time, but for each channel's last.
+// ended before the given time, but for the last of each of its lists,
+// which its place follows (D163), and of its schedule.
 func (s *Store) PruneOwnProgrammes(ctx context.Context, before time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `
-		DELETE FROM own_programmes WHERE stop < ?
-			AND start < (SELECT max(start) FROM own_programmes o WHERE o.channel_id = own_programmes.channel_id)`,
+		DELETE FROM own_programmes WHERE stop < ?1
+			AND (start < (SELECT max(o.start) FROM own_programmes o
+					WHERE o.channel_id = own_programmes.channel_id AND o.list = own_programmes.list)
+				OR list <> 0 AND list NOT IN (SELECT b.id FROM own_blocks b WHERE b.channel_id = own_programmes.channel_id))
+			AND start < (SELECT max(o.start) FROM own_programmes o WHERE o.channel_id = own_programmes.channel_id)`,
 		before.UnixMilli()); err != nil {
 		return fmt.Errorf("store: old programmes of own channels: %w", err)
 	}

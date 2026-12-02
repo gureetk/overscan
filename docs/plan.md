@@ -718,7 +718,7 @@ A household makes channels of its own from its libraries: each plays the films a
 - a file that cannot be read gives the card for its time, and the channel goes on;
 - and memory stays within section 15's budgets, with a channel's ffmpeg measured and written down.
 
-*Status:* planned in detail (D157, D158). Its first phase, a channel that plays what is picked, in order, is in place (v1.5.0-alpha.1, D161), and so is its second, the guide and a schedule that keeps its place (v1.5.0-alpha.2, D162).
+*Status:* planned in detail (D157, D158). Its first phase, a channel that plays what is picked, in order, is in place (v1.5.0-alpha.1, D161), and so are its second, the guide and a schedule that keeps its place (v1.5.0-alpha.2, D162), and its third, orders and blocks by time of day (v1.5.0-alpha.4, D163). v1.5.0-alpha.3 fixes what was built of M10, M11 and M12 before it.
 
 ---
 

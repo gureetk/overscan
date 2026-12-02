@@ -564,7 +564,7 @@ func (h *ownHarness) waitScreens(devices ...int64) {
 			return
 		}
 		if time.Now().After(deadline) {
-			h.t.Fatalf("the channel's screens are those of %v, want %v", got, want)
+			h.t.Fatalf("the channel's screens are those of %v, want %v\n%s", got, want, h.logs.String())
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

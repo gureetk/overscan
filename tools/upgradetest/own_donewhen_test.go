@@ -41,8 +41,11 @@ import (
 // player and HLS cut from them, in internal/playout's
 // TestProgrammesJoinWithFFmpeg; screens sharing one playout, and its end,
 // in internal/hub's TestOwnChannelPlaysThroughJoins; the schedule's
-// layout in internal/playout's tests; and an upgrade, with a channel of
-// the household's own, in this tool's household.
+// layout in internal/playout's tests, with its orders and its blocks, and
+// a restart that keeps them (TestShuffledPlaysEachOnceARound,
+// TestMixedKeepsEachShowsOrder, the TestBlock tests and
+// TestManagerLaysOutBlocks); and an upgrade, with a channel of the
+// household's own, shuffled and with a block, in this tool's household.
 func TestOwnChannelsDoneWhen(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {

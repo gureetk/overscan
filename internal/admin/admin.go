@@ -183,6 +183,8 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/channels", a.page(a.addOwnChannelForm))
 	mux.Handle("GET /admin/channels/{id}", a.page(a.ownChannelPage))
 	mux.Handle("POST /admin/channels/{id}/{action}", a.page(a.ownChannelAction))
+	mux.Handle("GET /admin/channels/{id}/blocks/{block}", a.page(a.ownBlockPage))
+	mux.Handle("POST /admin/channels/{id}/blocks/{block}/{action}", a.page(a.ownBlockAction))
 	mux.Handle("GET /admin/health", a.page(a.healthPage))
 	mux.Handle("POST /admin/health", a.page(a.healthForm))
 	mux.Handle("POST /admin/streams/{id}/stop", a.page(a.stopStream))
@@ -247,15 +249,16 @@ type view struct {
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
 var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "move", "categories", "group-categories", "capture", "health", "settings", "transcoding",
-	"own-channels", "own-channel"}
+	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
 var pageParts = map[string][]string{"lineup": {"lineup-nav", "replace-form"}, "rules": {"lineup-nav"}, "library": {"replace-form"},
-	"accounts": {"account-parts"}, "account": {"account-parts"}}
+	"accounts": {"account-parts"}, "account": {"account-parts"}, "own-channel": {"own-parts"}, "own-block": {"own-parts"}}
 
 func (a *Admin) parsePages() map[string]*template.Template {
 	funcs := template.FuncMap{"asset": a.assetPath, "csrfHeaders": csrfHeaders, "ago": ago, "dict": dict, "count": count, "plural": plural, "initial": initial, "size": sizeText,
-		"sub": func(a, b int) int { return a - b }, "abs": func(n int) int { return max(n, -n) }, "inc": func(n int) int { return n + 1 }}
+		"sub": func(a, b int) int { return a - b }, "abs": func(n int) int { return max(n, -n) }, "inc": func(n int) int { return n + 1 },
+		"orderText": orderText}
 	pages := map[string]*template.Template{}
 	for _, name := range pageNames {
 		files := []string{"admin/templates/layout.html", "admin/templates/" + name + ".html"}
