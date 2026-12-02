@@ -5,6 +5,7 @@ package hub
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -435,4 +436,85 @@ func TestOwnChannelKeepsToItsSourcesLimit(t *testing.T) {
 			t.Fatalf("the log does not say that the card plays\n%s", h.logs.String())
 		}
 	}
+}
+
+// stuckSchedule says that a programme whose file has gone is on for six
+// seconds from base, then another, and cannot draw the card.
+type stuckSchedule struct {
+	base  time.Time
+	mu    sync.Mutex
+	asked []time.Duration // when the second programme was asked for, after base
+	cards int
+}
+
+func (s *stuckSchedule) At(ctx context.Context, channel int64, t time.Time) (store.OwnProgramme, bool, time.Time, error) {
+	first := store.OwnProgramme{Start: s.base, Stop: s.base.Add(6 * time.Second), TitleID: 1 << 40, Name: "Quiet Harbour"}
+	if t.Before(first.Stop) {
+		return first, true, first.Stop, nil
+	}
+	s.mu.Lock()
+	s.asked = append(s.asked, time.Since(s.base))
+	s.mu.Unlock()
+	second := store.OwnProgramme{Start: first.Stop, Stop: first.Stop.Add(time.Minute), TitleID: 1<<40 + 1, Name: "Long Field"}
+	return second, true, second.Stop, nil
+}
+
+func (s *stuckSchedule) Card(ctx context.Context, channel int64, f playout.Form) (string, error) {
+	s.mu.Lock()
+	s.cards++
+	s.mu.Unlock()
+	return "", errors.New("no card")
+}
+
+// A channel whose programme cannot play, and whose card cannot be drawn,
+// tries the card again while the programme lasts, and goes on to the next
+// programme only as its time nears, not at once.
+func TestOwnChannelTriesTheCardAgain(t *testing.T) {
+	was := ownRetry
+	ownRetry = 200 * time.Millisecond
+	t.Cleanup(func() { ownRetry = was })
+	h := newOwnHarness(t, 2)
+	sched := &stuckSchedule{base: time.Now()}
+	h.hub.UseOwnChannels(sched)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 4500*time.Millisecond)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.front.URL+h.hub.Link(7, h.entry), nil)
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	sched.mu.Lock()
+	asked, cards := append([]time.Duration{}, sched.asked...), sched.cards
+	sched.mu.Unlock()
+	// The playout runs ownLead ahead of the clock, so the second programme
+	// is asked for three seconds before its time.
+	if len(asked) == 0 || asked[0] < 6*time.Second-ownLead-500*time.Millisecond {
+		t.Errorf("the next programme was asked for at %v after the first began, want about %v", asked, 6*time.Second-ownLead)
+	}
+	if cards < 5 {
+		t.Errorf("the card was tried %d times while the programme lasted", cards)
+	}
+
+	// The screen left: after the grace, the playout ends.
+	deadline := time.Now().Add(20 * time.Second)
+	for len(h.hub.Streams()) > 0 {
+		h.hub.mu.Lock()
+		h.hub.sweep(h.hub.now().Add(reconnectGrace + time.Second))
+		h.hub.mu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatalf("still running: %+v", h.hub.Streams())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	h.hub.encodeMu.Lock()
+	for len(h.hub.encodes) > 0 {
+		h.hub.encodeMu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatal("the playout's transcode is still taken")
+		}
+		time.Sleep(100 * time.Millisecond)
+		h.hub.encodeMu.Lock()
+	}
+	h.hub.encodeMu.Unlock()
 }
