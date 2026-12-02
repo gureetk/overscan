@@ -300,6 +300,130 @@ func TestOwnChannels(t *testing.T) {
 	}
 }
 
+// ownEntry returns the lineup entry of own channel id in the default
+// lineup.
+func ownEntry(t *testing.T, s *Store, id int64) int64 {
+	t.Helper()
+	ctx := context.Background()
+	own, err := s.OwnChannel(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lineup, err := s.LineupChannels(ctx, DefaultLineupID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range lineup {
+		if c.ChannelID == own.ChannelID {
+			return c.EntryID
+		}
+	}
+	t.Fatalf("own channel %d is not in the lineup", id)
+	return 0
+}
+
+// An own channel plays only what is listed by library sources that are on:
+// what a source that is turned off lists stays picked, plays again once it
+// is on, and is not offered to pick meanwhile. A title that its source no
+// longer lists locks nothing.
+func TestOwnChannelKeepsToSourcesThatAreOn(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	titles, jellyfin, _, _ := ownLibrary(t, s)
+	id, err := s.AddOwnChannel(ctx, OwnChannel{Name: "Evening Films", Profile: "h264-720p", Rate: OwnRate24}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOwnPicks(ctx, id, []OwnPick{
+		{Kind: PickFilm, TitleID: titles["Quiet Harbour"]},
+		{Kind: PickFilm, TitleID: titles["Old Reel"]},
+		{Kind: PickSeries, TitleID: titles["Coastline"]},
+		{Kind: PickFilm, TitleID: titles["Long Field"]},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	names := func() []string {
+		t.Helper()
+		items, err := s.OwnItems(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range items {
+			out = append(out, it.Name)
+		}
+		return out
+	}
+	all := []string{"Quiet Harbour", "Old Reel", "Coastline S1 E1", "Coastline S1 E2", "Coastline S2 E1", "Long Field"}
+	if got := names(); !reflect.DeepEqual(got, all) {
+		t.Fatalf("items %q, want %q", got, all)
+	}
+
+	if err := s.SetSourceEnabled(ctx, jellyfin, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(); !reflect.DeepEqual(got, []string{"Old Reel"}) {
+		t.Errorf("items with the server turned off %q, want only the folder's film", got)
+	}
+	if c, err := s.OwnChannel(ctx, id); err != nil || len(c.Picks) != 4 {
+		t.Errorf("picks with the server turned off: %+v, %v", c.Picks, err)
+	}
+	if series, err := s.OwnSeries(ctx, id); err != nil || len(series) != 0 {
+		t.Errorf("series to read with the server turned off: %v, %v", series, err)
+	}
+	if films, err := s.OwnFilmsToRead(ctx, id, 10); err != nil || !reflect.DeepEqual(films, []int64{titles["Old Reel"]}) {
+		t.Errorf("films to read with the server turned off: %v, %v", films, err)
+	}
+	if _, err := s.OwnPlayable(ctx, titles["Long Field"], 0); err == nil {
+		t.Error("a film of a server that is turned off is playable")
+	}
+	shelves, err := s.OwnShelfChoices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range shelves {
+		if c.Source == "den" {
+			t.Errorf("a shelf of a server that is turned off is offered: %+v", c)
+		}
+	}
+	if found, err := s.OwnTitleChoices(ctx, "o", 50); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, c := range found {
+			if c.Source == "den" {
+				t.Errorf("a title of a server that is turned off is offered: %+v", c)
+			}
+		}
+	}
+	if _, err := s.OwnSeriesChoice(ctx, titles["Coastline"]); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a series of a server that is turned off: %v", err)
+	}
+
+	if err := s.SetSourceEnabled(ctx, jellyfin, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(); !reflect.DeepEqual(got, all) {
+		t.Errorf("items with the server on again %q, want %q", got, all)
+	}
+
+	// A locked film locks the channel while its source lists it, and no
+	// longer once it has left.
+	entry := ownEntry(t, s, id)
+	if _, err := s.db.Exec("UPDATE titles SET locked = 1 WHERE id = ?", titles["Long Field"]); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.PlayableEntry(ctx, entry); err != nil || !p.Locked {
+		t.Errorf("with a locked film: %+v, %v", p, err)
+	}
+	if _, err := s.db.Exec("UPDATE titles SET missing_since = ? WHERE id = ?", formatTime(at), titles["Long Field"]); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.PlayableEntry(ctx, entry); err != nil || p.Locked {
+		t.Errorf("with a locked film that has left its library: %+v, %v", p, err)
+	}
+}
+
 func TestOwnProgrammes(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
