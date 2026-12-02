@@ -60,8 +60,10 @@ func (h *Hub) serveItem(w http.ResponseWriter, r *http.Request, rest string) {
 		return
 	}
 	if c.convert && (s == nil || s.plan.Load() == nil) && c.seek && !hasSub && h.now().Unix() <= c.expires {
-		// A player's link whose session has ended, after a long pause, is
-		// prepared again (D151).
+		// A player's link whose session has ended within the link's life,
+		// as when another stream of the device replaced it, is prepared
+		// again (D151). After the link's life, the player asks for a new
+		// one, as a Stalker client does when it opens the film again.
 		if s = h.prepareAgain(w, r, c); s == nil {
 			return
 		}

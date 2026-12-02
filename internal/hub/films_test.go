@@ -446,15 +446,47 @@ func TestFilmForPlayers(t *testing.T) {
 	}
 	h.waitIdle()
 
-	// After a long pause, the session has ended: the same link is
-	// prepared again.
-	h.advance(reconnectGrace + time.Second)
-	h.hub.sweep(h.hub.now())
+	// The session ends within the link's life, as when another stream of
+	// the device replaces it: the same link is prepared again.
+	h.hub.mu.Lock()
+	ended := 0
+	for _, s := range h.hub.sessions {
+		if s.deviceID == 7 {
+			h.hub.end(s, "replaced by a new stream from the same device")
+			ended++
+		}
+	}
+	h.hub.mu.Unlock()
+	if ended == 0 {
+		t.Fatal("no session of the film to end")
+	}
+	const preparing = "a title plays through ffmpeg, which transcodes it as its setting says"
+	prepared := strings.Count(h.logs.String(), preparing)
 	resp = request("GET", "bytes=0-187")
 	again, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusPartialContent || len(again) != 188 || again[0] != 0x47 {
-		t.Errorf("after a pause: %s, %d bytes", resp.Status, len(again))
+		t.Errorf("after its session ended: %s, %d bytes", resp.Status, len(again))
+	}
+	if strings.Count(h.logs.String(), preparing) <= prepared {
+		t.Errorf("the link was not prepared again:\n%s", h.logs.String())
+	}
+	h.waitIdle()
+
+	// Once the link's life is over, it is refused: the player asks for a
+	// new one.
+	h.hub.mu.Lock()
+	for _, s := range h.hub.sessions {
+		if s.deviceID == 7 {
+			h.hub.end(s, "replaced by a new stream from the same device")
+		}
+	}
+	h.hub.mu.Unlock()
+	h.advance(linkTTL + time.Second)
+	resp = request("GET", "bytes=0-187")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("after the link's life: %s", resp.Status)
 	}
 	h.waitIdle()
 
