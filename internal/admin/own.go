@@ -202,7 +202,7 @@ func (a *Admin) addOwnChannelForm(w http.ResponseWriter, r *http.Request, s stor
 // ownPath is the path of an own channel's page.
 func ownPath(id int64) string { return "/admin/channels/" + strconv.FormatInt(id, 10) }
 
-// ownChannelData is what an own channel's page shows.
+// ownChannelData is what an own channel's page shows, and a block's.
 type ownChannelData struct {
 	Channel  store.OwnChannel
 	Profiles []streamprofile.Profile
@@ -210,9 +210,24 @@ type ownChannelData struct {
 	Form     string // its picture's size and frame rate, such as "1280×720 at 23.976 pictures a second"
 	// Programmes are what it plays now and next, as laid out.
 	Programmes []store.OwnProgramme
-	// Unmeasured counts what it plays whose length is not known yet.
+	// Unmeasured counts what the list plays whose length is not known
+	// yet, of Items.
 	Unmeasured int
 	Items      int
+	// Block is the block whose page it is, nil on the channel's page.
+	// Base is the path that the list's and the picker's forms post to:
+	// the channel's, or the block's. Picks are the list's.
+	Block *ownBlockView
+	Base  string
+	Picks []store.OwnPick
+	CSRF  string
+	// Blocks are the channel's blocks, and Orders and Days what their
+	// forms offer; Typed is a new block's settings as typed, after a
+	// mistake.
+	Blocks []ownBlockView
+	Orders []ownChoice
+	Days   []ownChoice
+	Typed  *ownBlockView
 	// The picker: what was searched for, and what was found; the shelves
 	// to pick; and a series opened to pick its seasons and episodes.
 	Query        string
@@ -240,13 +255,37 @@ const maxOwnFound = 50
 // and the picker as the request's query asks: q searches films and series,
 // series opens one.
 func (a *Admin) showOwnChannel(w http.ResponseWriter, r *http.Request, s store.AdminSession, id int64, status int, v view) {
+	a.showOwnList(w, r, s, id, 0, status, v)
+}
+
+// showOwnList renders the page of an own channel's list: the channel's for
+// block 0, else the block's.
+func (a *Admin) showOwnList(w http.ResponseWriter, r *http.Request, s store.AdminSession, id, block int64, status int, v view) {
 	ctx := r.Context()
-	data := ownChannelData{Rates: ownRates}
+	data := ownChannelData{Rates: ownRates, Orders: ownOrders, Days: ownDays, Base: ownPath(id), CSRF: s.CSRFToken}
+	if typed, ok := v.Data.(ownBlockView); ok {
+		data.Typed = &typed
+	}
 	var err error
 	data.Channel, err = a.store.OwnChannel(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		a.notFound(w, r)
 		return
+	}
+	for _, b := range data.Channel.Blocks {
+		data.Blocks = append(data.Blocks, blockView(b))
+	}
+	data.Picks = data.Channel.Picks
+	if block != 0 {
+		for i, b := range data.Blocks {
+			if b.ID == block {
+				data.Block, data.Picks, data.Base = &data.Blocks[i], b.Picks, blockPath(id, block)
+			}
+		}
+		if data.Block == nil {
+			a.notFound(w, r)
+			return
+		}
 	}
 	a.ownLists(ctx)
 	if err == nil {
@@ -270,9 +309,18 @@ func (a *Admin) showOwnChannel(w http.ResponseWriter, r *http.Request, s store.A
 	if err == nil && len(data.Programmes) > 8 {
 		data.Programmes = data.Programmes[:8]
 	}
-	var items []store.OwnItem
+	var lists store.OwnLists
 	if err == nil {
-		items, err = a.store.OwnItems(ctx, id)
+		lists, err = a.store.OwnLists(ctx, id)
+	}
+	items := lists.All()
+	if block != 0 {
+		items = nil
+		for _, b := range lists.Blocks {
+			if b.ID == block {
+				items = b.Items
+			}
+		}
 	}
 	for _, it := range items {
 		if it.Length <= 0 {
@@ -314,7 +362,11 @@ func (a *Admin) showOwnChannel(w http.ResponseWriter, r *http.Request, s store.A
 	}
 	data.CanTranscode = a.canTranscodeOwn(ctx)
 	v.Title, v.Section, v.Session, v.Data = data.Channel.Name, "own", &s, data
-	a.render(w, r, status, "own-channel", v)
+	page := "own-channel"
+	if data.Block != nil {
+		v.Title, page = data.Block.Name+" · "+data.Channel.Name, "own-block"
+	}
+	a.render(w, r, status, page, v)
 }
 
 // pickForm reads a pick from a form: its kind, and the shelf's, title's,
@@ -333,8 +385,48 @@ func pickForm(r *http.Request) (store.OwnPick, error) {
 	return p, badDevice(http.StatusBadRequest, "bad_pick", "Choose what to add.")
 }
 
+// listAction makes the change to a list's picks that a form of its page
+// asks for: add one, take one away, or move one up or down. It reports
+// false for an action that is none of these.
+func listAction(r *http.Request, action string, picks []store.OwnPick) ([]store.OwnPick, string, bool, error) {
+	switch action {
+	case "pick":
+		p, err := pickForm(r)
+		if err != nil {
+			return nil, "", true, err
+		}
+		return append(append([]store.OwnPick{}, picks...), p), "Added it. The schedule is laid out again from the end of what plays now.", true, nil
+	case "unpick", "up", "down":
+	default:
+		return nil, "", false, nil
+	}
+	at, _ := strconv.Atoi(r.PostFormValue("at"))
+	if at < 1 || at > len(picks) {
+		return nil, "", true, badDevice(http.StatusBadRequest, "bad_pick", "Choose one of what it plays.")
+	}
+	out := append([]store.OwnPick{}, picks...)
+	var notice string
+	switch i := at - 1; action {
+	case "unpick":
+		out = append(out[:i], out[i+1:]...)
+		notice = "Took it away."
+	case "up":
+		if i > 0 {
+			out[i-1], out[i] = out[i], out[i-1]
+		}
+		notice = "Moved it up."
+	case "down":
+		if i < len(out)-1 {
+			out[i+1], out[i] = out[i], out[i+1]
+		}
+		notice = "Moved it down."
+	}
+	return out, notice, true, nil
+}
+
 // ownChannelAction answers the forms of an own channel's page: its
-// settings, removing it, and adding, moving and taking away its picks.
+// settings, removing it, the order of its list, adding a block, and
+// adding, moving and taking away its picks.
 func (a *Admin) ownChannelAction(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx := r.Context()
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -350,7 +442,8 @@ func (a *Admin) ownChannelAction(w http.ResponseWriter, r *http.Request, s store
 	var notice string
 	back := ownPath(id)
 	if err == nil {
-		switch r.PathValue("action") {
+		action := r.PathValue("action")
+		switch action {
 		case "save":
 			var typed store.OwnChannel
 			if typed, err = ownForm(r); err == nil {
@@ -373,47 +466,47 @@ func (a *Admin) ownChannelAction(w http.ResponseWriter, r *http.Request, s store
 				})
 				return
 			}
-		case "pick":
-			var p store.OwnPick
-			if p, err = pickForm(r); err == nil {
-				picks := append(c.Picks, p)
-				if err = a.store.SetOwnPicks(ctx, id, picks, a.now()); err == nil {
-					notice = "Added it to what " + c.Name + " plays. Its schedule is laid out again from the end of what plays now."
+		case "order":
+			if err = a.store.SetOwnOrder(ctx, id, r.PostFormValue("order"), a.now()); err == nil {
+				notice = "Saved the order. The schedule is laid out again from the end of what plays now."
+			}
+		case "block":
+			b, berr := blockForm(r)
+			if err = berr; err == nil {
+				var block int64
+				if block, err = a.store.AddOwnBlock(ctx, id, b, a.now()); err == nil {
+					a.log.Info("a block of a channel of the household's own added in the admin", "channel", c.Name, "block", b.Name)
+					a.ownChanged(ctx, id)
+					moveTo(w, r, blockPath(id, block), func() {
+						a.showOwnList(w, r, s, id, block, http.StatusOK, view{Notice: "Made the block " + strings.TrimSpace(b.Name) + ". Pick what it plays below."})
+					})
+					return
 				}
 			}
-			back += "?" + pickerQuery(r)
-		case "unpick", "up", "down":
-			at, _ := strconv.Atoi(r.PostFormValue("at"))
-			if at < 1 || at > len(c.Picks) {
-				err = badDevice(http.StatusBadRequest, "bad_pick", "Choose one of what it plays.")
-				break
+			var bad *deviceError
+			if errors.As(ownError(err), &bad) {
+				a.showOwnList(w, r, s, id, 0, bad.status, view{Error: bad.text, Data: blockView(b)})
+				return
 			}
-			picks := append([]store.OwnPick{}, c.Picks...)
-			switch i := at - 1; r.PathValue("action") {
-			case "unpick":
-				picks = append(picks[:i], picks[i+1:]...)
-				notice = "Took it away from what " + c.Name + " plays."
-			case "up":
-				if i > 0 {
-					picks[i-1], picks[i] = picks[i], picks[i-1]
-				}
-				notice = "Moved it up."
-			case "down":
-				if i < len(picks)-1 {
-					picks[i+1], picks[i] = picks[i], picks[i+1]
-				}
-				notice = "Moved it down."
-			}
-			err = a.store.SetOwnPicks(ctx, id, picks, a.now())
 		default:
-			a.notFound(w, r)
-			return
+			var picks []store.OwnPick
+			var ok bool
+			if picks, notice, ok, err = listAction(r, action, c.Picks); !ok {
+				a.notFound(w, r)
+				return
+			}
+			if err == nil {
+				err = a.store.SetOwnPicks(ctx, id, picks, a.now())
+			}
+			if action == "pick" {
+				back += "?" + pickerQuery(r)
+			}
 		}
 	}
 	if err == nil {
 		a.ownChanged(ctx, id)
 	}
-	a.ownDone(w, r, s, id, ownError(err), notice, back)
+	a.ownDone(w, r, s, id, 0, ownError(err), notice, back)
 }
 
 // pickerQuery keeps the picker's search and series across a pick.
@@ -430,8 +523,9 @@ func pickerQuery(r *http.Request) string {
 	return q.Encode()
 }
 
-// ownDone answers a form of an own channel's page, as accountDone does.
-func (a *Admin) ownDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, id int64, err error, notice, back string) {
+// ownDone answers a form of an own channel's page, or of its block's, as
+// accountDone does.
+func (a *Admin) ownDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, id, block int64, err error, notice, back string) {
 	var bad *deviceError
 	switch {
 	case errors.As(err, &bad) && bad.code == "no_such_channel":
@@ -440,12 +534,12 @@ func (a *Admin) ownDone(w http.ResponseWriter, r *http.Request, s store.AdminSes
 		}
 		a.showOwnChannels(w, r, s, bad.status, view{Error: bad.text})
 	case errors.As(err, &bad):
-		a.showOwnChannel(w, r, s, id, bad.status, view{Error: bad.text})
+		a.showOwnList(w, r, s, id, block, bad.status, view{Error: bad.text})
 	case err != nil:
 		a.log.Error("cannot change a channel of the household's own", "error", err)
-		a.showOwnChannel(w, r, s, id, http.StatusInternalServerError, view{Error: "Something went wrong; the server's log says what."})
+		a.showOwnList(w, r, s, id, block, http.StatusInternalServerError, view{Error: "Something went wrong; the server's log says what."})
 	case r.Header.Get("HX-Request") == "true":
-		a.showOwnChannel(w, r, s, id, http.StatusOK, view{Notice: notice})
+		a.showOwnList(w, r, s, id, block, http.StatusOK, view{Notice: notice})
 	default:
 		http.Redirect(w, r, back, http.StatusSeeOther)
 	}
@@ -485,20 +579,54 @@ type apiOwnChannel struct {
 	FrameRate  string            `json:"frame_rate"`
 	ChannelID  int64             `json:"channel_id"`
 	Picks      []apiOwnPick      `json:"picks"`
+	Order      string            `json:"order"`
+	Blocks     []apiOwnBlock     `json:"blocks"`
 	Programmes []apiOwnProgramme `json:"programmes,omitempty"`
 }
 
-func ownBody(c store.OwnChannel) apiOwnChannel {
-	out := apiOwnChannel{ID: c.ID, Name: c.Name, Logo: c.Logo, Number: c.Number, Profile: c.Profile, FrameRate: c.Rate,
-		ChannelID: c.ChannelID, Picks: []apiOwnPick{}}
-	for _, p := range c.Picks {
+// apiOwnBlock is a block of an own channel as the API gives it (D163).
+type apiOwnBlock struct {
+	ID     int64        `json:"id"`
+	Name   string       `json:"name"`
+	Days   []string     `json:"days"`
+	Start  string       `json:"start"`
+	Stop   string       `json:"stop"`
+	OnTime bool         `json:"on_time"`
+	Order  string       `json:"order"`
+	Picks  []apiOwnPick `json:"picks"`
+}
+
+// pickBodies turns the store's picks into the API's.
+func pickBodies(list []store.OwnPick) []apiOwnPick {
+	out := []apiOwnPick{}
+	for _, p := range list {
 		ap := apiOwnPick{Kind: p.Kind, Shelf: p.CategoryID, Title: p.TitleID, Episode: p.EpisodeID, Name: p.Name,
 			Source: p.Source, Missing: p.Missing}
 		if p.Kind == store.PickSeason {
 			season := p.Season
 			ap.Season = &season
 		}
-		out.Picks = append(out.Picks, ap)
+		out = append(out, ap)
+	}
+	return out
+}
+
+func blockBody(b store.OwnBlock) apiOwnBlock {
+	out := apiOwnBlock{ID: b.ID, Name: b.Name, Days: []string{}, Start: clock(b.Start), Stop: clock(b.Stop), OnTime: b.OnTime,
+		Order: b.Order, Picks: pickBodies(b.Picks)}
+	for i, d := range dayNames {
+		if b.Days&(1<<i) != 0 {
+			out.Days = append(out.Days, d)
+		}
+	}
+	return out
+}
+
+func ownBody(c store.OwnChannel) apiOwnChannel {
+	out := apiOwnChannel{ID: c.ID, Name: c.Name, Logo: c.Logo, Number: c.Number, Profile: c.Profile, FrameRate: c.Rate,
+		ChannelID: c.ChannelID, Picks: pickBodies(c.Picks), Order: c.Order, Blocks: []apiOwnBlock{}}
+	for _, b := range c.Blocks {
+		out.Blocks = append(out.Blocks, blockBody(b))
 	}
 	return out
 }
@@ -523,7 +651,7 @@ func (a *Admin) apiOwnChannels(w http.ResponseWriter, r *http.Request, s store.A
 	out := []apiOwnChannel{}
 	for _, c := range list {
 		b := ownBody(c)
-		b.Picks = nil
+		b.Picks, b.Blocks = nil, nil
 		out = append(out, b)
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -577,6 +705,7 @@ type apiOwnSettings struct {
 	Profile   *string      `json:"profile"`
 	FrameRate *string      `json:"frame_rate"`
 	Picks     []apiOwnPick `json:"picks"`
+	Order     *string      `json:"order"`
 }
 
 // apply sets on c what s gives.
@@ -624,9 +753,13 @@ func (a *Admin) apiAddOwnChannel(w http.ResponseWriter, r *http.Request, s store
 	body.apply(&c)
 	id, err := a.store.AddOwnChannel(r.Context(), c, a.now())
 	if err == nil && body.Picks != nil {
-		if err = a.store.SetOwnPicks(r.Context(), id, ownPicks(body.Picks), a.now()); err != nil {
-			_ = a.store.RemoveOwnChannel(r.Context(), id, a.now())
-		}
+		err = a.store.SetOwnPicks(r.Context(), id, ownPicks(body.Picks), a.now())
+	}
+	if err == nil && body.Order != nil {
+		err = a.store.SetOwnOrder(r.Context(), id, *body.Order, a.now())
+	}
+	if err != nil && id != 0 {
+		_ = a.store.RemoveOwnChannel(r.Context(), id, a.now())
 	}
 	if err != nil {
 		a.apiOwnError(w, err)
@@ -656,6 +789,9 @@ func (a *Admin) apiChangeOwnChannel(w http.ResponseWriter, r *http.Request, s st
 	}
 	if err == nil && body.Picks != nil {
 		err = a.store.SetOwnPicks(r.Context(), id, ownPicks(body.Picks), a.now())
+	}
+	if err == nil && body.Order != nil {
+		err = a.store.SetOwnOrder(r.Context(), id, *body.Order, a.now())
 	}
 	if err != nil {
 		a.apiOwnError(w, err)

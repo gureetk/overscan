@@ -364,3 +364,74 @@ func TestManagerMeasuresOnlyFoldersFiles(t *testing.T) {
 		t.Errorf("the schedule %v, want %v first", got, want)
 	}
 }
+
+// A channel with a block lays it out at its time, from its own list, and a
+// change to its blocks lays the schedule out again from the end of the
+// programme on (D163).
+func TestManagerLaysOutBlocks(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 7, 6, 30, 0, 0, time.UTC) // a Monday
+	st, id, m := measuredChannel(t, &now, 3600, 1800, 2700)
+	m.zone = time.UTC
+	c, err := st.OwnChannel(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The main list plays Clips 1 and 2; Mornings, from 07:00 to 08:00 on
+	// time, Clip 3.
+	if err := st.SetOwnPicks(ctx, id, c.Picks[:2], now); err != nil {
+		t.Fatal(err)
+	}
+	b, err := st.AddOwnBlock(ctx, id, store.OwnBlock{Name: "Mornings", Days: store.AllDays, Start: 7 * 60, Stop: 8 * 60,
+		OnTime: true, Order: store.OrderListed}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetOwnBlockPicks(ctx, id, b, c.Picks[2:], now); err != nil {
+		t.Fatal(err)
+	}
+	m.Round(ctx)
+	day := func(from time.Time) string {
+		t.Helper()
+		list, err := st.OwnProgrammes(ctx, id, from, from.Add(3*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range list {
+			x := p.Start.Format("15:04") + " " + p.Name
+			if p.List != 0 {
+				x += " (block)"
+			}
+			out = append(out, x)
+		}
+		return strings.Join(out, ", ")
+	}
+	// The first programme starts at once, across the block's time.
+	if got, want := day(now), "06:30 Clip 1, 07:30 Clip 3 (block), 08:15 Clip 2, 08:45 Clip 1"; got != want {
+		t.Errorf("Monday: %s, want %s", got, want)
+	}
+	tuesday := now.Add(24*time.Hour - 30*time.Minute)
+	if got := day(tuesday); !strings.Contains(got, "07:00 Clip 3 (block)") {
+		t.Errorf("Tuesday's block does not start on time: %s", got)
+	}
+
+	// At 07:40 the block starts at 07:30 instead: the programme on stays,
+	// and what follows it is laid out again.
+	now = now.Add(70 * time.Minute)
+	if c, err = st.OwnChannel(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	moved := c.Blocks[0]
+	moved.Start = 7*60 + 30
+	if err := st.ChangeOwnBlock(ctx, id, moved, now); err != nil {
+		t.Fatal(err)
+	}
+	m.Round(ctx)
+	if got := day(tuesday); !strings.Contains(got, "07:30 Clip 3 (block)") {
+		t.Errorf("Tuesday's block once moved: %s", got)
+	}
+	if got := day(now.Add(-10 * time.Minute)); !strings.HasPrefix(got, "07:30 Clip 3 (block), 08:15 Clip 2") {
+		t.Errorf("Monday once the block moved: %s", got)
+	}
+}

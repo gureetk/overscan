@@ -5,8 +5,6 @@ package playout
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -86,6 +84,9 @@ type Manager struct {
 	dir  string // where cards are kept
 	now  func() time.Time
 	poke chan struct{}
+	// zone is the time zone whose days and times blocks keep: the
+	// server's, where nil (D163).
+	zone *time.Location
 
 	open     func(ctx context.Context, id int64) error
 	lists    func(ctx context.Context, wait time.Duration) error
@@ -329,34 +330,59 @@ func (m *Manager) lay(ctx context.Context, id int64) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
-	items, err := m.st.OwnItems(ctx, id)
+	plan, err := m.plan(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	// A clock set back past the schedule, as one that ran ahead and was
-	// put right, finds nothing kept from before it, and the schedule ahead
-	// of it reaches past what a layout would: the schedule is laid out
-	// again from now, going on from its first programme.
 	changed := false
-	var resume *store.OwnProgramme
-	first, kept, err := m.st.FirstOwnProgramme(ctx, id)
+	// A clock set back past when the schedule was laid out, as one that ran
+	// ahead and was put right: what was laid out after the programme on now
+	// is laid out again, each list going on from the first of its
+	// programmes that go.
+	at, fresh, resumed := now, true, false
+	resume := map[int64]*store.OwnProgramme{} // nil: from the top
+	laidAt, err := m.st.OwnLaidAt(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	if kept && first.Start.After(now.Add(clockSlack)) {
-		if err := m.st.DropOwnProgrammes(ctx, id, first.Start); err != nil {
+	if laidAt.After(now.Add(clockSlack)) {
+		from := now
+		on, err := m.st.OwnProgrammes(ctx, id, now, now.Add(time.Millisecond))
+		if err != nil {
 			return false, err
 		}
-		m.log.Warn("the clock is behind a channel's schedule, which is laid out again from now", "channel_id", id,
-			"schedule_starts", first.Start)
-		resume, changed = &first, true
+		if len(on) > 0 && !on[0].Start.After(now) {
+			from = on[0].Stop
+		}
+		dropped, err := m.st.OwnProgrammes(ctx, id, from, laidAt.Add(Ahead+2*layBeyond))
+		if err != nil {
+			return false, err
+		}
+		for _, p := range dropped {
+			if _, seen := resume[p.List]; seen || p.Start.Before(from) {
+				continue
+			}
+			resume[p.List] = nil
+			if l := plan.list(p.List); l != nil {
+				if b, ok := l.before(plan.Seed, p, from); ok {
+					resume[p.List] = &b
+				}
+			}
+		}
+		if err := m.st.DropOwnProgrammes(ctx, id, from); err != nil {
+			return false, err
+		}
+		m.log.Warn("the clock is behind when a channel's schedule was laid out; it is laid out again from now",
+			"channel_id", id, "laid_at", laidAt)
+		at, fresh, resumed, changed = from, from.Equal(now), true, true
 	}
 	// Once what the channel can play changes, as when a file is measured,
-	// a series' episodes are read, or a title leaves its library or comes
-	// back, even while the server was off, its schedule is laid out again
-	// from the end of the programme that is on (D162). What was laid out
-	// before that, and the past, stay as they were.
-	could := playableKeys(items)
+	// a series' episodes are read, a title leaves its library or comes
+	// back, or its lists, their orders or its blocks change, even while the
+	// server was off, its schedule is laid out again from the end of the
+	// programme that is on (D162, D163). What was laid out before that, and
+	// the past, stay as they were.
+	could := plan.Keys()
 	was, err := m.st.OwnLaidWith(ctx, id)
 	if err != nil {
 		return false, err
@@ -376,8 +402,11 @@ func (m *Manager) lay(ctx context.Context, id int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if ok && !last.Stop.Before(now.Add(Ahead)) {
-		return changed, nil
+	if !resumed && ok {
+		if !last.Stop.Before(now.Add(Ahead)) {
+			return changed, nil
+		}
+		at, fresh = last.Stop, false
 	}
 	ahead, err := m.st.CountOwnProgrammes(ctx, id, now)
 	if err != nil {
@@ -386,55 +415,41 @@ func (m *Manager) lay(ctx context.Context, id int64) (bool, error) {
 	if ahead >= mostAhead {
 		return changed, nil
 	}
-	var from *store.OwnProgramme
-	if ok {
-		from = &last
-	} else if resume != nil {
-		if p, ok := before(items, *resume, now); ok {
-			from = &p
+	places, err := m.st.OwnPlaces(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	for k, p := range resume {
+		if p == nil {
+			delete(places, k)
+		} else {
+			places[k] = *p
 		}
 	}
-	list := capAhead(Layout(items, from, now, now.Add(Ahead+layBeyond)), now, mostAhead-ahead)
+	list := plan.Layout(places, at, now, now.Add(Ahead+layBeyond), fresh, mostAhead-ahead)
 	if err := m.st.AddOwnProgrammes(ctx, id, list); err != nil {
 		return false, err
 	}
-	return changed || len(list) > 0, nil
-}
-
-// capAhead returns list, from a layout at now, with at most room of its
-// programmes that end after now, and at most mostAhead of those that ended
-// before, the last, which a layout after the server was off catches up on:
-// the past does not take the room of what is ahead.
-func capAhead(list []store.OwnProgramme, now time.Time, room int) []store.OwnProgramme {
-	past := 0
-	for past < len(list) && !list[past].Stop.After(now) {
-		past++
-	}
-	if past > mostAhead {
-		list, past = list[past-mostAhead:], mostAhead
-	}
-	if len(list)-past > room {
-		list = list[:past+room]
-	}
-	return list
-}
-
-// playableKeys names, as a hash, the items that a schedule can hold, those
-// whose lengths are known, in their order, with their lengths in whole
-// seconds: a new length lays the schedule out again too.
-func playableKeys(items []store.OwnItem) string {
-	h := sha256.New()
-	n := 0
-	for _, it := range items {
-		if l := length(it); l >= minLength {
-			fmt.Fprintf(h, "%d/%d/%d;", it.TitleID, it.EpisodeID, int64(l/time.Second))
-			n++
+	if changed = changed || len(list) > 0; changed {
+		if err := m.st.SetOwnLaidAt(ctx, id, now); err != nil {
+			return false, err
 		}
 	}
-	if n == 0 {
-		return "none"
+	return changed, nil
+}
+
+// plan returns what a channel's schedule is laid out from.
+func (m *Manager) plan(ctx context.Context, id int64) (Plan, error) {
+	lists, err := m.st.OwnLists(ctx, id)
+	if err != nil {
+		return Plan{}, err
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	p := Plan{Seed: id, Main: List{Items: lists.Items, Order: lists.Order}, Zone: m.zone}
+	for _, b := range lists.Blocks {
+		p.Blocks = append(p.Blocks, Block{List: List{Key: b.ID, Items: b.Items, Order: b.Order}, Days: b.Days,
+			Start: b.Start, Stop: b.Stop, OnTime: b.OnTime})
+	}
+	return p, nil
 }
 
 // measureSome measures, a few at a time, the folders' files of a channel
@@ -446,13 +461,30 @@ func (m *Manager) measureSome(ctx context.Context, c store.OwnChannel) int {
 	if m.measure == nil {
 		return 0
 	}
-	items, err := m.st.OwnItems(ctx, c.ID)
-	if err != nil || len(items) == 0 {
+	lists, err := m.st.OwnLists(ctx, c.ID)
+	if err != nil {
+		return 0
+	}
+	// The list of the programme on now goes first, from its place; the
+	// others after it.
+	items := lists.All()
+	if len(items) == 0 {
 		return 0
 	}
 	start := 0
 	if on, err := m.st.OwnProgrammes(ctx, c.ID, m.now(), m.now().Add(time.Millisecond)); err == nil && len(on) > 0 {
-		start = on[0].Item
+		offset, n := 0, len(lists.Items)
+		if l := on[0].List; l != 0 {
+			offset = len(lists.Items)
+			for _, b := range lists.Blocks {
+				if b.ID == l {
+					n = len(b.Items)
+					break
+				}
+				offset += len(b.Items)
+			}
+		}
+		start = (offset + min(on[0].Item, max(n-1, 0))) % len(items)
 	}
 	var todo []store.OwnItem
 	seen := map[[2]int64]bool{}

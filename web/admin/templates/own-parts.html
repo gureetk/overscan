@@ -1,0 +1,138 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The parts of an own channel's page and a block's: the list of what
+it plays, the picker that adds to it, and a block's settings. The dot of
+own-list and own-add is the page's data. */}}
+
+{{define "own-list"}}
+  {{- if .Picks}}
+  <ol class="pick-list">
+    {{- range $i, $p := .Picks}}
+    <li>
+      <span>{{$p.Name}} <span class="muted">· {{$p.Kind}} from {{$p.Source}}{{if $p.Missing}}, which its source no longer lists{{end}}</span></span>
+      <form method="post" action="{{$.Base}}/up" class="inline-form"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="at" value="{{inc $i}}"><button class="small" type="submit" aria-label="Move up" title="Move up"{{if eq $i 0}} disabled{{end}}>↑</button></form>
+      <form method="post" action="{{$.Base}}/down" class="inline-form"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="at" value="{{inc $i}}"><button class="small" type="submit" aria-label="Move down" title="Move down">↓</button></form>
+      <form method="post" action="{{$.Base}}/unpick" class="inline-form"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="at" value="{{inc $i}}"><button class="small danger" type="submit" aria-label="Take it away" title="Take it away">✕</button></form>
+    </li>
+    {{- end}}
+  </ol>
+  <p class="hint">A change lays the schedule out again from the end of what plays now.</p>
+  {{- else}}
+  <p class="muted">Nothing yet.</p>
+  {{- end}}
+{{end}}
+
+{{define "own-add"}}
+<section class="card" id="own-add" aria-labelledby="own-add-title">
+  <h2 id="own-add-title">Add to it</h2>
+  <form method="get" action="{{.Base}}#own-add" class="row-form">
+    <input name="q" value="{{.Query}}" maxlength="100" placeholder="A film's or a series' name" aria-label="Search films and series">
+    <button type="submit">Search</button>
+  </form>
+  {{- if .Query}}
+  {{- if .Found}}
+  <ul class="plain-list">
+    {{- range .Found}}
+    <li>
+      <span>{{.Name}}{{if .Year}} ({{.Year}}){{end}} <span class="muted">· {{if eq .Kind "series"}}series{{else}}film{{end}} from {{.Source}}</span></span>
+      <form method="post" action="{{$.Base}}/pick" class="inline-form">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="q" value="{{$.Query}}">
+        <input type="hidden" name="kind" value="{{if eq .Kind "series"}}series{{else}}film{{end}}"><input type="hidden" name="title" value="{{.ID}}">
+        <button class="small" type="submit">{{template "i-plus"}}Add</button>
+      </form>
+      {{- if eq .Kind "series"}}
+      <a class="button small" href="{{$.Base}}?q={{$.Query}}&amp;series={{.ID}}#own-series">Seasons and episodes</a>
+      {{- end}}
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="muted">No film or series of a Jellyfin or Plex server or a folder has that in its name. A source's films and series are listed once a box or this page has read them.</p>
+  {{- end}}
+  {{- end}}
+  {{- with .Series}}
+  <div id="own-series">
+  <h3>{{.Name}} <span class="muted">· from {{.Source}}</span></h3>
+  {{- if $.Seasons}}
+  <p>
+    {{- range $.Seasons}}
+    <form method="post" action="{{$.Base}}/pick" class="inline-form">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="q" value="{{$.Query}}"><input type="hidden" name="series" value="{{$.Series.ID}}">
+      <input type="hidden" name="kind" value="season"><input type="hidden" name="title" value="{{$.Series.ID}}"><input type="hidden" name="season" value="{{.}}">
+      <button class="small" type="submit">{{template "i-plus"}}Season {{.}}</button>
+    </form>
+    {{- end}}
+  </p>
+  <ul class="plain-list">
+    {{- range $.Episodes}}
+    <li>
+      <span>S{{.Season}} E{{.Number}}{{if .Name}} · {{.Name}}{{end}}</span>
+      <form method="post" action="{{$.Base}}/pick" class="inline-form">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="q" value="{{$.Query}}"><input type="hidden" name="series" value="{{$.Series.ID}}">
+        <input type="hidden" name="kind" value="episode"><input type="hidden" name="episode" value="{{.ID}}">
+        <button class="small" type="submit">{{template "i-plus"}}Add</button>
+      </form>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="muted">Its source lists no episodes of it.</p>
+  {{- end}}
+  </div>
+  {{- end}}
+  <h3>Shelves</h3>
+  {{- if .Shelves}}
+  <ul class="plain-list">
+    {{- range .Shelves}}
+    <li>
+      <span>{{.Name}} <span class="muted">· {{.Count}} {{if eq .Kind "series"}}series{{else}}{{plural .Count "film"}}{{end}} from {{.Source}}</span></span>
+      <form method="post" action="{{$.Base}}/pick" class="inline-form">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="q" value="{{$.Query}}">
+        <input type="hidden" name="kind" value="shelf"><input type="hidden" name="shelf" value="{{.ID}}">
+        <button class="small" type="submit">{{template "i-plus"}}Add</button>
+      </form>
+    </li>
+    {{- end}}
+  </ul>
+  <p class="hint">A shelf plays its films, and each of its series with every episode, in its source's order, and takes what its source adds to it.</p>
+  {{- else}}
+  <p class="muted">No shelf of a Jellyfin or Plex server or a folder yet. Add one on <a href="/admin/sources">Sources</a>, and open its films or series on <a href="/admin/movies">Movies</a> or <a href="/admin/series">Series</a> once, which reads them.</p>
+  {{- end}}
+</section>
+{{end}}
+
+{{define "own-block-fields"}}
+  <div class="form-grid">
+    <div class="field">
+      <label for="block-name">Name</label>
+      <input id="block-name" name="name" value="{{with .B}}{{.Name}}{{end}}" maxlength="80" required placeholder="Mornings">
+    </div>
+    <div class="field">
+      <label for="block-order">Order</label>
+      <select id="block-order" name="order">
+        {{- $o := "listed"}}{{with .B}}{{$o = .Order}}{{end}}
+        {{- range .Orders}}
+        <option value="{{.Value}}"{{if eq .Value $o}} selected{{end}}>{{.Label}}</option>
+        {{- end}}
+      </select>
+    </div>
+    <div class="field">
+      <label for="block-start">Starts at</label>
+      <input id="block-start" name="start" type="time" value="{{with .B}}{{.StartText}}{{else}}07:00{{end}}" required>
+    </div>
+    <div class="field">
+      <label for="block-stop">Ends at</label>
+      <input id="block-stop" name="stop" type="time" value="{{with .B}}{{.StopText}}{{else}}09:00{{end}}" required>
+      <p class="hint">A time before it starts is the next day's.</p>
+    </div>
+    <fieldset class="source-ticks field wide">
+      <legend>Days</legend>
+      {{- range .Days}}
+      <label class="check"><input type="checkbox" name="day" value="{{.Value}}"{{if $.B}}{{if $.B.HasDay .Value}} checked{{end}}{{else}} checked{{end}}> {{.Label}}</label>
+      {{- end}}
+    </fieldset>
+    <div class="field wide">
+      <label class="check"><input type="checkbox" name="on_time" value="1"{{with .B}}{{if .OnTime}} checked{{end}}{{end}}> Start on time</label>
+      <p class="hint">Otherwise it starts once the programme that plays at its time has ended. On time, the programme before it is one that ends by then, and the channel shows its card until it starts.</p>
+    </div>
+  </div>
+{{end}}

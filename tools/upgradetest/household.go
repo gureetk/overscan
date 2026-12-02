@@ -52,8 +52,9 @@ type features struct {
 	hls bool
 	// own is v1.5.0's, from its first pre-release on: a channel of the
 	// household's own, with what it plays (D157, D161). Every build of 1.5
-	// holds all of 1.3's and 1.4's.
-	own bool
+	// holds all of 1.3's and 1.4's. ownBlocks, from its fourth, the
+	// channel's main list shuffled and a block by time of day (D163).
+	own, ownBlocks bool
 }
 
 func featuresOf(version string) features {
@@ -91,7 +92,7 @@ func featuresOf(version string) features {
 	}
 	return features{households: at(4), hub: at(5), playlists: from(1, 1), guides: from(1, 2), handGuides: since(2), logos: since(3),
 		placeholders: since(4), pictures: since(5), moves: since(6), transcoding: since13(1),
-		graphics: since13(2), films: since13(4), hls: since14(1), own: since15(1)}
+		graphics: since13(2), films: since13(4), hls: since14(1), own: since15(1), ownBlocks: since15(4)}
 }
 
 // household holds what the setup made, by name, so that the probes can
@@ -305,9 +306,11 @@ func (h *household) setUp(a *admin, base string, since time.Time) error {
 
 // setUpOwn makes a channel of the household's own, Evening Films, that
 // plays Quiet Harbour, then Coastline's first season, then Copper Field
-// (D157, D161), at 25 pictures a second with the profile h264-720p. The
+// (D157, D161), at 25 pictures a second with the profile h264-720p, and,
+// from 1.5.0's fourth pre-release, shuffled, with a block of its own. The
 // folder's files are no video, so it never gets a schedule; the probes see
-// that the channel, its picks and its place in the lineup stay.
+// that the channel, its picks, its order, its blocks and its place in the
+// lineup stay.
 func (h *household) setUpOwn(a *admin) error {
 	var made struct {
 		ID int64 `json:"id"`
@@ -324,6 +327,20 @@ func (h *household) setUpOwn(a *admin) error {
 	}
 	if err := a.call("PUT", fmt.Sprintf("own-channels/%d/picks", made.ID), picks, nil); err != nil {
 		return fmt.Errorf("PUT own-channels/%d/picks: %w", made.ID, err)
+	}
+	if !h.f.ownBlocks {
+		return nil
+	}
+	// Its main list shuffled, and a block of its own on weekday mornings,
+	// from 07:00 to 09:00 on time, of Coastline with its shows mixed
+	// (D163).
+	if err := a.call("PATCH", fmt.Sprintf("own-channels/%d", made.ID), map[string]any{"order": "shuffled"}, nil); err != nil {
+		return fmt.Errorf("PATCH own-channels/%d: %w", made.ID, err)
+	}
+	if err := a.call("POST", fmt.Sprintf("own-channels/%d/blocks", made.ID), map[string]any{"name": "Mornings",
+		"days": []string{"mon", "tue", "wed", "thu", "fri"}, "start": "07:00", "stop": "09:00", "on_time": true, "order": "mixed",
+		"picks": []map[string]any{{"kind": "series", "title": h.films["Coastline"]}}}, nil); err != nil {
+		return fmt.Errorf("POST own-channels/%d/blocks: %w", made.ID, err)
 	}
 	return nil
 }
