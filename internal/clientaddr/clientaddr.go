@@ -222,7 +222,16 @@ type ctxKey struct{}
 // Middleware returns h with each request's client found once, for Of.
 func (p Proxies) Middleware(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, p.Resolve(r))))
+		inner := r.WithContext(context.WithValue(r.Context(), ctxKey{}, p.Resolve(r)))
+		// Go's HTTP server removes the temporary files of a form read
+		// from the request that it made, once it is done, but the handlers
+		// read forms from this copy of it: their files are removed here.
+		defer func() {
+			if inner.MultipartForm != nil && inner.MultipartForm != r.MultipartForm {
+				_ = inner.MultipartForm.RemoveAll()
+			}
+		}()
+		h.ServeHTTP(w, inner)
 	})
 }
 
