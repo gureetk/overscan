@@ -113,11 +113,15 @@ func (h *Hub) serveInput(w http.ResponseWriter, r *http.Request) {
 	}()
 	if before != nil {
 		// ffmpeg keeps its request before open until this one answers,
-		// and no longer reads it: end it, writes and all.
+		// and no longer reads it: end it, writes and all. A request that
+		// gives up while it waits is done only once the one before it is,
+		// so that the request after it cannot read the source beside an
+		// earlier one (D64).
 		before.end()
 		select {
 		case <-before.done:
 		case <-ctx.Done():
+			<-before.done
 			return
 		}
 	}

@@ -257,7 +257,10 @@ func (b *idleBody) Close() error {
 // request with context parent that w answers, if any: it ends the request
 // before, and waits until it is done (D64). It returns the turn's context,
 // which ends when the next turn starts or s ends, and a function that gives
-// the turn back; or false if parent ended while it waited.
+// the turn back; or false if parent ended while it waited. A turn is done
+// only once the turns before it are: one that gives up while it waits
+// still waits for the one before it, so that the turn after it, which
+// waits for it, cannot start while an earlier one still runs.
 func (h *Hub) takeTurn(parent context.Context, s *session, w http.ResponseWriter) (context.Context, func(), bool) {
 	ctx, cancel := context.WithCancel(parent)
 	turn := newTurn(cancel, w)
@@ -281,6 +284,7 @@ func (h *Hub) takeTurn(parent context.Context, s *session, w http.ResponseWriter
 		select {
 		case <-before.done:
 		case <-ctx.Done():
+			<-before.done
 			release()
 			return nil, nil, false
 		}
