@@ -105,6 +105,10 @@ func (h *Hub) StopStream(id, reason string) bool {
 	if !ok || s.ended || s.shared || s.deviceID < 0 {
 		return false
 	}
+	if s.cut {
+		// The player's link of it starts nothing again.
+		h.stopCut(s.nonce)
+	}
 	h.end(s, reason)
 	return true
 }

@@ -940,7 +940,7 @@ var ErrNoLink = errors.New("the source gave no address for it")
 // fails with ErrLimit, or with ErrNoLink and the Resolver's reason.
 func (h *Hub) openItem(ctx context.Context, c claims, token string, item store.PlayableItem) (*session, error) {
 	s := itemSession(token, item)
-	s.account, s.accountLimit = h.viewer(ctx, c.deviceID)
+	s.account, s.accountLimit, _ = h.viewer(ctx, c.deviceID)
 	if h.source(item.SourceID).Resolves {
 		if open := h.lookup(c.nonce); open != nil {
 			return open, nil
@@ -987,6 +987,8 @@ func (h *Hub) resolveFailed(w http.ResponseWriter, r *http.Request, what, name s
 		h.log.Warn("stream refused: the device's account does not use every source that the channel plays from",
 			what, name, "device", deviceID)
 		http.Error(w, "this channel is not available", http.StatusNotFound)
+	case errors.Is(err, errNoViewer):
+		http.Error(w, "this link has expired; ask for a new one", http.StatusForbidden)
 	case errors.Is(err, errNoOwn):
 		h.log.Warn("stream refused: the server cannot play the household's own channels", what, name, "device", deviceID)
 		http.Error(w, "this channel cannot play now", http.StatusServiceUnavailable)

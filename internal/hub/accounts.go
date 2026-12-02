@@ -21,44 +21,56 @@ import (
 // source sends. Recordings show their box's account but count against no
 // account's limit, and the debug playlist plays as no account.
 
+// errNoViewer is why a link of a player plays nothing once the hub has
+// forgotten the player that it was given to: the hub can no longer tell
+// whose account its streams count against, or which sources they may come
+// from, so the link fails closed. The player asks its output again.
+var errNoViewer = errors.New("hub: the player that the link was given to is no longer known")
+
 // viewer returns the account that a device's streams count against, and
-// that account's limit of streams at once, 0 for none.
-func (h *Hub) viewer(ctx context.Context, deviceID int64) (account int64, limit int) {
+// that account's limit of streams at once, 0 for none. It reports false
+// for a player that the hub has forgotten, whose streams must not play as
+// no account's.
+func (h *Hub) viewer(ctx context.Context, deviceID int64) (account int64, limit int, ok bool) {
 	switch {
 	case deviceID == 0:
-		return 0, 0 // the debug playlist
+		return 0, 0, true // the debug playlist
 	case IsPlayer(deviceID):
 		p, ok := h.PlayerOf(deviceID)
 		if !ok {
-			return 0, 0
+			return 0, 0, false
 		}
 		limit, err := h.store.AccountStreams(ctx, p.AccountID)
 		if err != nil {
 			h.log.Error("cannot look up an account's limit of streams", "account", p.AccountID, "error", err)
 		}
-		return p.AccountID, limit
+		return p.AccountID, limit, true
 	case deviceID < 0:
 		// A recording plays as a device of its own (D89).
 		account, err := h.store.RecordingAccount(ctx, -deviceID)
 		if err != nil {
 			h.log.Error("cannot look up a recording's account", "recording", -deviceID, "error", err)
 		}
-		return account, 0
+		return account, 0, true
 	}
 	account, limit, err := h.store.StreamsOf(ctx, deviceID)
 	if err != nil {
 		h.log.Error("cannot look up a device's account; its streams count against no account's limit",
 			"device", deviceID, "error", err)
-		return 0, 0
+		return 0, 0, true
 	}
-	return account, limit
+	return account, limit, true
 }
 
 // sourcesOf returns the sources that the account of a device's streams
 // uses (D114), and every source for a device of no account, such as the
-// debug playlist.
+// debug playlist. For a player that the hub has forgotten, it fails with
+// errNoViewer.
 func (h *Hub) sourcesOf(ctx context.Context, deviceID int64) (store.Sources, error) {
-	account, _ := h.viewer(ctx, deviceID)
+	account, _, ok := h.viewer(ctx, deviceID)
+	if !ok {
+		return store.Sources{}, errNoViewer
+	}
 	if account == 0 {
 		return store.EverySource, nil
 	}
@@ -74,8 +86,7 @@ func (h *Hub) sourcesOf(ctx context.Context, deviceID int64) (store.Sources, err
 func (h *Hub) usesSource(w http.ResponseWriter, r *http.Request, deviceID, sourceID int64, unavailable string) bool {
 	u, err := h.sourcesOf(r.Context(), deviceID)
 	if err != nil {
-		h.log.Error("cannot look up the sources that a device's account uses", "device", deviceID, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.sourcesFailed(w, deviceID, err)
 		return false
 	}
 	if !u.Uses(sourceID) {
@@ -83,6 +94,17 @@ func (h *Hub) usesSource(w http.ResponseWriter, r *http.Request, deviceID, sourc
 		return false
 	}
 	return true
+}
+
+// sourcesFailed answers a request whose device's sources sourcesOf could
+// not tell.
+func (h *Hub) sourcesFailed(w http.ResponseWriter, deviceID int64, err error) {
+	if errors.Is(err, errNoViewer) {
+		http.Error(w, "this link has expired; ask for a new one", http.StatusForbidden)
+		return
+	}
+	h.log.Error("cannot look up the sources that a device's account uses", "device", deviceID, "error", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
 // StopSources ends the streams of an account's devices, players and
@@ -98,6 +120,10 @@ func (h *Hub) StopSources(accountID int64, u store.Sources, reason string) int {
 		}
 	}
 	for _, s := range stop {
+		if s.cut {
+			// The player's link of it starts nothing again.
+			h.stopCut(s.nonce)
+		}
 		h.end(s, reason)
 	}
 	return len(stop)
@@ -142,8 +168,8 @@ func (h *Hub) accountRoom(account int64, limit int, deviceID int64, now time.Tim
 // it may, besides the device's own, which a new stream of the device would
 // replace.
 func (h *Hub) accountFull(ctx context.Context, deviceID int64) bool {
-	account, limit := h.viewer(ctx, deviceID)
-	if account == 0 || limit == 0 || deviceID <= 0 {
+	account, limit, ok := h.viewer(ctx, deviceID)
+	if !ok || account == 0 || limit == 0 || deviceID <= 0 {
 		return false
 	}
 	h.mu.Lock()
