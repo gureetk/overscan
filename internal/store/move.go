@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"overscan.gureet.ca/internal/source"
 )
 
 // Moving a source's channels to other sources (D144, schema 52). For a
@@ -145,10 +147,14 @@ func checkMoves(ctx context.Context, tx *sql.Tx, moves []ChannelMove) error {
 		}
 		var fromSource, toSource int64
 		var fromOK, toOK bool
+		// A channel of the household's own is neither moved nor moved to:
+		// it is the built-in source's alone (D161).
 		err := tx.QueryRowContext(ctx, `
-			SELECT f.source_id, t.source_id, f.missing_since IS NULL AND f.moved_to IS NULL,
-				t.missing_since IS NULL AND t.moved_to IS NULL
-			FROM channels f, channels t WHERE f.id = ? AND t.id = ?`, m.From, m.To).Scan(&fromSource, &toSource, &fromOK, &toOK)
+			SELECT f.source_id, t.source_id,
+				f.missing_since IS NULL AND f.moved_to IS NULL AND fs.type <> ?3,
+				t.missing_since IS NULL AND t.moved_to IS NULL AND ts.type <> ?3
+			FROM channels f JOIN sources fs ON fs.id = f.source_id, channels t JOIN sources ts ON ts.id = t.source_id
+			WHERE f.id = ?1 AND t.id = ?2`, m.From, m.To, source.TypeOwn).Scan(&fromSource, &toSource, &fromOK, &toOK)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: no channel %d or %d", ErrBadMove, m.From, m.To)
 		}
@@ -255,8 +261,10 @@ func moveChannel(ctx context.Context, tx *sql.Tx, m ChannelMove) (moved, merged 
 		`DELETE FROM lineup_entry_backups WHERE channel_id IN (?1, ?2)
 			AND channel_id = (SELECT e.channel_id FROM lineup_entries e WHERE e.id = lineup_entry_backups.entry_id)`,
 		`DELETE FROM lineup_entry_backups WHERE channel_id = ?1 AND ?2 IS NOT NULL`,
-		// Its own switch for repair, where the new channel has none.
+		// Its own switches for repair and transcoding, where the new
+		// channel has none (D147).
 		`UPDATE channels SET repair = (SELECT repair FROM channels WHERE id = ?1) WHERE id = ?2 AND repair IS NULL`,
+		`UPDATE channels SET transcode = (SELECT transcode FROM channels WHERE id = ?1) WHERE id = ?2 AND transcode IS NULL`,
 		// Its guide chosen by hand, where the new channel has none, and the
 		// choices of channels that show its guide (D140).
 		`INSERT OR IGNORE INTO channel_guide_choices (channel_id, use_channel, guide_channel_id, chosen_at)
