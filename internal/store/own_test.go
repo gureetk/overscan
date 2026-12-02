@@ -482,3 +482,48 @@ func TestOwnGuide(t *testing.T) {
 		t.Errorf("a channel that is not there: %v", err)
 	}
 }
+
+// The built-in source is the household's own channels': a source of the
+// configuration file with its name does not take it over, and no move
+// takes an own channel's entries away or gives it another channel's
+// (D161).
+func TestBuiltInSourceKeepsToItself(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	own, err := s.AddOwnChannel(ctx, OwnChannel{Name: "Films", Profile: "h264-720p", Rate: OwnRate25}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcID, name, ok, err := s.OwnSourceNamed(ctx)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	got, err := s.ImportSources(ctx, []source.Settings{{Name: name, Type: source.TypeM3U, URL: "http://provider.example/list.m3u"}})
+	if err != nil || len(got) != 1 || got[0].Outcome != NameTaken {
+		t.Errorf("importing a source named %s: %+v, %v", name, got, err)
+	}
+	if id, ok, err := s.OwnSource(ctx); err != nil || !ok || id != srcID {
+		t.Errorf("the built-in source after the import: %d, %v, %v", id, ok, err)
+	}
+	var typ string
+	if err := s.db.QueryRow("SELECT type FROM sources WHERE id = ?", srcID).Scan(&typ); err != nil || typ != source.TypeOwn {
+		t.Errorf("its type %q, %v", typ, err)
+	}
+
+	ids := addSources(t, s, testSource("one", 1, NumbersPlaylist))
+	apply(t, s, ids["one"], at, []CatalogChannel{{IdentityKey: "a", Name: "Alpha", StreamURL: "http://one.example/a"}})
+	var alpha int64
+	if err := s.db.QueryRow("SELECT id FROM channels WHERE source_id = ?", ids["one"]).Scan(&alpha); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := s.OwnChannel(ctx, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []ChannelMove{{From: alpha, To: ch.ChannelID}, {From: ch.ChannelID, To: alpha}} {
+		if _, err := s.MoveChannels(ctx, []ChannelMove{m}); !errors.Is(err, ErrBadMove) {
+			t.Errorf("moving %d to %d: %v, want ErrBadMove", m.From, m.To, err)
+		}
+	}
+}
