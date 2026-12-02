@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A file sent with a form is kept by Go's HTTP server in a temporary file
@@ -49,14 +50,26 @@ func TestUploadsLeaveNoTemporaryFiles(t *testing.T) {
 		if resp.StatusCode >= 500 {
 			t.Fatalf("%s: %s", target, resp.Status)
 		}
-		entries, err := os.ReadDir(tmp)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), "multipart-") {
-				t.Errorf("%s (test %q) left %s in the temporary directory", target, test, e.Name())
+		// The answer can reach the client a moment before its handler
+		// returns, and the files go after that.
+		var left []string
+		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			entries, err := os.ReadDir(tmp)
+			if err != nil {
+				t.Fatal(err)
 			}
+			left = left[:0]
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), "multipart-") {
+					left = append(left, e.Name())
+				}
+			}
+			if len(left) == 0 || time.Now().After(deadline) {
+				break
+			}
+		}
+		if len(left) > 0 {
+			t.Errorf("%s (test %q) left %v in the temporary directory", target, test, left)
 		}
 	}
 }
