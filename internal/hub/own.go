@@ -54,14 +54,16 @@ const (
 	// once it has gone for ownSpeedAfter.
 	ownSpeedEvery = 5 * time.Second
 	ownSpeedAfter = 10 * time.Second
-	// ownRetry is how long the playout waits before it looks again at a
-	// schedule it could not read.
-	ownRetry = 10 * time.Second
 )
 
 // ownFirstOutput is how long a programme's ffmpeg may take to make its
-// first bytes; a variable so that tests can shorten it.
-var ownFirstOutput = 30 * time.Second
+// first bytes, and ownRetry how long the playout waits before it looks
+// again at a schedule that it could not read, or tries again a card that
+// it could not make; variables so that tests can shorten them.
+var (
+	ownFirstOutput = 30 * time.Second
+	ownRetry       = 10 * time.Second
+)
 
 // OwnSchedule says what the household's own channels play: it is the
 // playout's manager (playout.Manager).
@@ -309,6 +311,7 @@ func (h *Hub) playOwn(t *session) {
 			on, next = false, pos.Add(ownRetry)
 		}
 		var stop time.Time
+		why := "its programme ended early"
 		if on {
 			stop = prog.Stop
 			if stop.Sub(pos) >= ownShortest {
@@ -320,12 +323,19 @@ func (h *Hub) playOwn(t *session) {
 				stop = pos.Add(ownNothing)
 			}
 			o.set("")
-			h.ownCard(t, j, pos, stop, start, "nothing is laid out for this time")
+			why = "nothing is laid out for this time"
 		}
-		// A programme that ended before its time, or failed, gives the
-		// card for the rest of it.
-		if reached := start.Add(j.Reached()); stop.Sub(reached) >= ownShortest && t.ctx.Err() == nil {
-			h.ownCard(t, j, reached, stop, start, "its programme ended early")
+		// A programme that ended before its time, or failed, and a time
+		// with nothing laid out, give the card until stop. A card that
+		// fails is tried again until the clock nears stop, so that what
+		// follows starts on time: not early, with the screens waiting on
+		// it and its source's connection held.
+		for tried := false; t.ctx.Err() == nil; tried = true {
+			reached := start.Add(j.Reached())
+			if stop.Sub(reached) < ownShortest || tried && !h.now().Add(ownLead).Before(stop) {
+				break
+			}
+			h.ownCard(t, j, reached, stop, start, why)
 		}
 		pos = stop
 	}
