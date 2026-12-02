@@ -52,10 +52,19 @@ func (a *Admin) ownLists(ctx context.Context) {
 // without it, the admin can make them, but nothing lays them out.
 func (a *Admin) UseOwnChannels(o OwnChannels) { a.own = o }
 
-// ownChanged tells of a change to the household's own channels.
-func (a *Admin) ownChanged(ctx context.Context) {
+// ownChanged tells of a change to the household's own channels, to
+// channel id: the playout's manager lays the schedules out again, and the
+// hub ends the screens that may no longer play the channel, every one of
+// a channel that was removed (D161).
+func (a *Admin) ownChanged(ctx context.Context, id int64) {
+	ctx = context.WithoutCancel(ctx)
 	if a.own != nil {
-		a.own.Changed(context.WithoutCancel(ctx))
+		a.own.Changed(ctx)
+	}
+	if a.streams != nil {
+		if n := a.streams.OwnChanged(ctx, id); n > 0 {
+			a.log.Info("ended what may no longer play a channel of the household's own", "streams", n)
+		}
 	}
 }
 
@@ -184,7 +193,7 @@ func (a *Admin) addOwnChannelForm(w http.ResponseWriter, r *http.Request, s stor
 		return
 	}
 	a.log.Info("a channel of the household's own made in the admin", "channel", c.Name, "profile", c.Profile, "frame_rate", c.Rate)
-	a.ownChanged(r.Context())
+	a.ownChanged(r.Context(), c.ID)
 	moveTo(w, r, ownPath(c.ID), func() {
 		a.showOwnChannel(w, r, s, c.ID, http.StatusOK, view{Notice: "Made the channel " + c.Name + ". Pick what it plays below."})
 	})
@@ -358,7 +367,7 @@ func (a *Admin) ownChannelAction(w http.ResponseWriter, r *http.Request, s store
 				if a.own != nil {
 					a.own.Forget(id)
 				}
-				a.ownChanged(ctx)
+				a.ownChanged(ctx, id)
 				moveTo(w, r, "/admin/channels", func() {
 					a.showOwnChannels(w, r, s, http.StatusOK, view{Notice: "Removed the channel " + c.Name + "."})
 				})
@@ -402,7 +411,7 @@ func (a *Admin) ownChannelAction(w http.ResponseWriter, r *http.Request, s store
 		}
 	}
 	if err == nil {
-		a.ownChanged(ctx)
+		a.ownChanged(ctx, id)
 	}
 	a.ownDone(w, r, s, id, ownError(err), notice, back)
 }
@@ -625,7 +634,7 @@ func (a *Admin) apiAddOwnChannel(w http.ResponseWriter, r *http.Request, s store
 	}
 	a.log.Info("a channel of the household's own made through the API", "channel", c.Name, "profile", c.Profile,
 		"frame_rate", c.Rate)
-	a.ownChanged(r.Context())
+	a.ownChanged(r.Context(), id)
 	a.apiOwnAnswer(w, r, id, http.StatusCreated)
 }
 
@@ -653,7 +662,7 @@ func (a *Admin) apiChangeOwnChannel(w http.ResponseWriter, r *http.Request, s st
 		return
 	}
 	a.log.Info("a channel of the household's own changed through the API", "channel", c.Name)
-	a.ownChanged(r.Context())
+	a.ownChanged(r.Context(), id)
 	a.apiOwnAnswer(w, r, id, http.StatusOK)
 }
 
@@ -671,7 +680,7 @@ func (a *Admin) apiSetOwnPicks(w http.ResponseWriter, r *http.Request, s store.A
 		a.apiOwnError(w, err)
 		return
 	}
-	a.ownChanged(r.Context())
+	a.ownChanged(r.Context(), id)
 	a.apiOwnAnswer(w, r, id, http.StatusOK)
 }
 
@@ -688,7 +697,7 @@ func (a *Admin) apiRemoveOwnChannel(w http.ResponseWriter, r *http.Request, s st
 	if a.own != nil {
 		a.own.Forget(id)
 	}
-	a.ownChanged(r.Context())
+	a.ownChanged(r.Context(), id)
 	w.WriteHeader(http.StatusNoContent)
 }
 

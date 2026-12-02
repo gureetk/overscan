@@ -36,6 +36,9 @@ type Streams interface {
 	// StopCut ends the HLS that the hub cuts for an account's players
 	// (D153).
 	StopCut(accountID int64, reason string) int
+	// OwnChanged ends what may no longer play a channel of the household's
+	// own after a change to it (D161).
+	OwnChanged(ctx context.Context, channel int64) int
 }
 
 // UseStreams gives the admin what lists the streams playing. Without it, the

@@ -109,22 +109,137 @@ func (h *Hub) sourcesFailed(w http.ResponseWriter, deviceID int64, err error) {
 
 // StopSources ends the streams of an account's devices, players and
 // recordings that come from sources it no longer uses (D114), and returns
-// how many it ended.
+// how many it ended. A screen of a channel of the household's own comes
+// from the built-in source and from the sources of what the channel plays
+// (D161), so it ends when the account no longer uses one of them.
 func (h *Hub) StopSources(accountID int64, u store.Sources, reason string) int {
+	// The sources of the own channels that the account's screens play are
+	// read outside the lock.
+	h.mu.Lock()
+	own := map[int64]bool{}
+	for _, s := range h.sessions {
+		if id, ok := store.OwnChannelID(s.streamURL); ok && !s.shared && s.deviceID != 0 && s.account == accountID {
+			own[id] = false
+		}
+	}
+	h.mu.Unlock()
+	for id := range own {
+		blocked, err := h.ownBlocked(context.Background(), id, u)
+		if err != nil {
+			h.log.Error("cannot look up the sources of a channel of the household's own", "error", err)
+		}
+		own[id] = blocked
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var stop []*session
 	for _, s := range h.sessions {
-		if !s.shared && s.deviceID != 0 && s.account == accountID && !u.Uses(s.sourceID) {
+		if s.shared || s.deviceID == 0 || s.account != accountID {
+			continue
+		}
+		if id, ok := store.OwnChannelID(s.streamURL); !u.Uses(s.sourceID) || ok && own[id] {
 			stop = append(stop, s)
 		}
 	}
 	for _, s := range stop {
-		if s.cut {
-			// The player's link of it starts nothing again.
-			h.stopCut(s.nonce)
+		h.endScreen(s, reason)
+	}
+	return len(stop)
+}
+
+// endScreen ends a stream that the administrator stopped. It needs h.mu.
+func (h *Hub) endScreen(s *session, reason string) {
+	if s.cut {
+		// The player's link of it starts nothing again.
+		h.stopCut(s.nonce)
+	}
+	h.end(s, reason)
+}
+
+// ownBlocked reports whether an account that uses u may no longer play a
+// channel of the household's own: it does not use one of the sources of
+// what the channel plays (D161), or the channel is gone. An error says
+// true.
+func (h *Hub) ownBlocked(ctx context.Context, id int64, u store.Sources) (bool, error) {
+	sources, err := h.store.OwnSources(ctx, id)
+	if err != nil {
+		return true, err
+	}
+	for _, src := range sources {
+		if !u.Uses(src) {
+			return true, nil
 		}
-		h.end(s, reason)
+	}
+	return false, nil
+}
+
+// OwnChanged ends what may no longer play a channel of the household's own
+// after a change to it, and returns how many screens it ended: every
+// screen, and the channel's tuner, once the channel is removed; and the
+// screens of the accounts that do not use every source of what it plays
+// now (D161).
+func (h *Hub) OwnChanged(ctx context.Context, id int64) int {
+	_, err := h.store.OwnChannel(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		var stop []*session
+		n := 0
+		for _, s := range h.sessions {
+			if sid, ok := store.OwnChannelID(s.streamURL); ok && sid == id {
+				stop = append(stop, s)
+				if !s.shared {
+					n++
+				}
+			}
+		}
+		for _, s := range stop {
+			h.endScreen(s, "the channel was removed")
+		}
+		return n
+	}
+	if err != nil {
+		h.log.Error("cannot look up a channel of the household's own", "channel_id", id, "error", err)
+		return 0
+	}
+
+	h.mu.Lock()
+	accounts := map[int64]bool{}
+	for _, s := range h.sessions {
+		if sid, ok := store.OwnChannelID(s.streamURL); ok && sid == id && !s.shared && s.deviceID != 0 {
+			accounts[s.account] = false
+		}
+	}
+	h.mu.Unlock()
+	for account := range accounts {
+		u := store.EverySource
+		if account != 0 {
+			acct, err := h.store.Account(ctx, account)
+			if err != nil {
+				h.log.Error("cannot look up the sources that an account uses", "account", account, "error", err)
+				continue
+			}
+			u = acct.Sources
+		}
+		blocked, err := h.ownBlocked(ctx, id, u)
+		if err != nil {
+			h.log.Error("cannot look up the sources of a channel of the household's own", "channel_id", id, "error", err)
+			continue
+		}
+		accounts[account] = blocked
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var stop []*session
+	for _, s := range h.sessions {
+		if sid, ok := store.OwnChannelID(s.streamURL); ok && sid == id && !s.shared && s.deviceID != 0 && accounts[s.account] {
+			stop = append(stop, s)
+		}
+	}
+	for _, s := range stop {
+		h.endScreen(s, "the channel now plays from a source that the account does not use")
 	}
 	return len(stop)
 }

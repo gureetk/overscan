@@ -33,6 +33,18 @@ func (f *fakeOwn) Episodes(ctx context.Context, series int64) ([]store.Episode, 
 	return f.st.Episodes(ctx, series)
 }
 
+// ownStopper records the own channels that the admin tells the hub have
+// changed.
+type ownStopper struct {
+	fakeStreams
+	changed []int64
+}
+
+func (o *ownStopper) OwnChanged(ctx context.Context, id int64) int {
+	o.changed = append(o.changed, id)
+	return 0
+}
+
 // withOwnLibrary gives the admin a Jellyfin server with a film and a series
 // of two episodes, and an Xtream server with a film, and returns a session
 // and the titles' IDs by name.
@@ -95,6 +107,8 @@ func TestOwnChannelsAPI(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, own, ids := ta.withOwnLibrary()
 	h := []string{"X-CSRF-Token", csrf}
+	hub := &ownStopper{}
+	ta.UseStreams(hub)
 
 	// A provider's film cannot be picked, and the channel is not made.
 	rec := ta.apiDo("POST", "own-channels", fmt.Sprintf(`{"name": "Evening", "profile": "h264-720p",
@@ -154,16 +168,25 @@ func TestOwnChannelsAPI(t *testing.T) {
 	rec = ta.apiDo("PATCH", path, `{"logo": "file:///etc/passwd"}`, c, h...)
 	apiErrorOf(t, rec, http.StatusBadRequest, "bad_channel")
 
+	hub.changed = nil
 	rec = ta.apiDo("PUT", path+"/picks", fmt.Sprintf(`[{"kind": "series", "title": %d}]`, ids["Coastline"]), c, h...)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name": "Coastline"`) {
 		t.Errorf("picks: %d %s", rec.Code, rec.Body)
 	}
+	// The hub hears of it, and ends the screens that may no longer play it.
+	if len(hub.changed) != 1 || hub.changed[0] != made.ID {
+		t.Errorf("the hub heard of changes to %v, want %d", hub.changed, made.ID)
+	}
 	rec = ta.apiDo("PUT", path+"/picks", `[{"kind": "season", "title": 1}]`, c, h...)
 	apiErrorOf(t, rec, http.StatusBadRequest, "bad_channel")
 
+	hub.changed = nil
 	rec = ta.apiDo("DELETE", path, "", c, h...)
 	if rec.Code != http.StatusNoContent || len(own.forgot) != 1 || own.forgot[0] != made.ID {
 		t.Errorf("remove: %d %s, forgot %v", rec.Code, rec.Body, own.forgot)
+	}
+	if len(hub.changed) != 1 || hub.changed[0] != made.ID {
+		t.Errorf("the hub heard of the removal of %v, want %d", hub.changed, made.ID)
 	}
 	apiErrorOf(t, ta.apiDo("GET", path, "", c), http.StatusNotFound, "no_such_channel")
 	apiErrorOf(t, ta.apiDo("DELETE", path, "", c, h...), http.StatusNotFound, "no_such_channel")
