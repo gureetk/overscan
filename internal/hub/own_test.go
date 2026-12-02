@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -526,4 +527,127 @@ func TestOwnChannelTriesTheCardAgain(t *testing.T) {
 		h.hub.encodeMu.Lock()
 	}
 	h.hub.encodeMu.Unlock()
+}
+
+// screen plays a link until the function that it returns is called.
+func screen(link string) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+	}()
+	return func() { cancel(); <-done }
+}
+
+// waitScreens waits until the channel's screens are those of devices, in
+// any order.
+func (h *ownHarness) waitScreens(devices ...int64) {
+	h.t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var got []int64
+		for _, s := range h.hub.Streams() {
+			if s.Own && s.DeviceID != 0 {
+				got = append(got, s.DeviceID)
+			}
+		}
+		slices.Sort(got)
+		want := slices.Sorted(slices.Values(devices))
+		if slices.Equal(got, want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("the channel's screens are those of %v, want %v", got, want)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// The screens of a channel of the household's own follow what changes
+// after they start: an account that no longer uses a source of what the
+// channel plays, a channel that comes to play from a source that an
+// account does not use, and a channel that is removed (D161).
+func TestOwnChannelScreensFollowChanges(t *testing.T) {
+	h := newOwnHarness(t, 2)
+	ctx := context.Background()
+	sources, err := h.st.OwnSources(ctx, h.ownID)
+	if err != nil || len(sources) != 1 {
+		t.Fatalf("the channel's sources: %v, %v", sources, err)
+	}
+	films, builtIn := sources[0], h.entry.SourceID
+	sam, devs := h.accountDevices("Sam", 0, "00:1A:79:00:00:01", "00:1A:79:00:00:02")
+	both := store.Sources{Only: true, IDs: []int64{films, builtIn}}
+	if err := h.st.SetAccountSources(ctx, sam, both); err != nil {
+		t.Fatal(err)
+	}
+
+	// Sam no longer uses the folder: Sam's screen ends.
+	stop := screen(h.front.URL + h.hub.Link(devs[0], h.entry))
+	defer stop()
+	h.waitScreens(devs[0])
+	builtInOnly := store.Sources{Only: true, IDs: []int64{builtIn}}
+	if err := h.st.SetAccountSources(ctx, sam, builtInOnly); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.hub.StopSources(sam, builtInOnly, "the account no longer uses the stream's source"); n != 1 {
+		t.Errorf("StopSources ended %d screens, want 1", n)
+	}
+	h.waitScreens()
+	stop()
+
+	// The channel comes to play from a folder that Sam does not use: Sam's
+	// screen ends, and one of no account plays on.
+	if err := h.st.SetAccountSources(ctx, sam, both); err != nil {
+		t.Fatal(err)
+	}
+	stopSam := screen(h.front.URL + h.hub.Link(devs[1], h.entry))
+	defer stopSam()
+	stopOther := screen(h.front.URL + h.hub.Link(7, h.entry))
+	defer stopOther()
+	h.waitScreens(devs[1], 7)
+	more, err := h.st.AddSource(ctx, source.Settings{Name: "more", Type: source.TypeFolder, URL: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.ApplyLibrary(ctx, more, store.KindMovie, []store.LibraryCategory{{Key: "folder", Name: "more"}},
+		[]store.LibraryTitle{{Key: "Silver Tide (2019)/Silver Tide.mkv", Category: "folder", Name: "Silver Tide", Container: "mkv"}},
+		time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := h.st.OwnChannel(ctx, h.ownID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := h.st.OwnTitleChoices(ctx, "Silver Tide", 1)
+	if err != nil || len(found) != 1 {
+		t.Fatalf("the new film: %v, %v", found, err)
+	}
+	if err := h.st.SetOwnPicks(ctx, h.ownID, append(ch.Picks, store.OwnPick{Kind: store.PickFilm, TitleID: found[0].ID}), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.hub.OwnChanged(ctx, h.ownID); n != 1 {
+		t.Errorf("OwnChanged ended %d screens, want Sam's", n)
+	}
+	h.waitScreens(7)
+
+	// The channel is removed: its last screen ends, and its tuner with it.
+	if err := h.st.RemoveOwnChannel(ctx, h.ownID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.hub.OwnChanged(ctx, h.ownID); n != 1 {
+		t.Errorf("OwnChanged ended %d screens of the removed channel, want 1", n)
+	}
+	if streams := h.hub.Streams(); len(streams) != 0 {
+		t.Errorf("streams of the removed channel: %+v", streams)
+	}
+	if !strings.Contains(h.logs.String(), `reason="the channel was removed"`) {
+		t.Errorf("the log does not say why:\n%s", h.logs.String())
+	}
 }
