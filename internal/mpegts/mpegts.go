@@ -212,6 +212,38 @@ func PTS(b []byte) (pts int64, header int, ok bool) {
 	return pts, 9 + n, true
 }
 
+// Timestamps returns the presentation and decoding timestamps of the PES
+// packet that b starts with, and how long its header is. A packet with no
+// decoding timestamp is decoded when it is shown, so its decoding timestamp
+// is its presentation timestamp. Decoding timestamps only go forward in the
+// order the packets come; presentation timestamps go back and forth where
+// pictures are sent before those that are shown before them.
+func Timestamps(b []byte) (pts, dts int64, header int, ok bool) {
+	pts, header, ok = PTS(b)
+	if !ok {
+		return 0, 0, 0, false
+	}
+	if b[7]&0xC0 != 0xC0 {
+		return pts, pts, header, true
+	}
+	if b[8] < 10 {
+		return 0, 0, 0, false
+	}
+	p := b[14:19]
+	dts = int64(p[0]>>1&0x07)<<30 | int64(p[1])<<22 | int64(p[2]>>1)<<15 | int64(p[3])<<7 | int64(p[4]>>1)
+	return pts, dts, header, true
+}
+
+// Since returns how far the 33-bit timestamp t is after the 33-bit
+// timestamp from, going back where it is before it, across the wrap.
+func Since(t, from int64) int64 {
+	d := (t - from) & (timestampWrap - 1)
+	if d >= timestampWrap/2 {
+		d -= timestampWrap
+	}
+	return d
+}
+
 // Unwrapper turns 33-bit timestamps into ones that keep counting past the
 // wrap, given each timestamp of a stream in turn.
 type Unwrapper struct {

@@ -67,12 +67,23 @@ type Cutter struct {
 	pmt      []byte
 	pmtNext  int // packets of the PMT still to come after its first
 
-	// The open segment: where it started, its first timestamp, the latest
-	// timestamp seen, and the step to it from the one before.
+	// The open segment: where it started, the presentation timestamp of
+	// its first picture and the latest one shown after all those before
+	// it, and the decoding timestamps of its first picture and of the
+	// latest, and the step to that from the one before.
+	//
+	// Decoding timestamps only go forward as pictures come, so they tell
+	// a jump of the clock. Presentation timestamps go back and forth in a
+	// stream with B-frames, which are sent after pictures that are shown
+	// after them, so a segment ends only before a picture shown after all
+	// those before it, which a B-frame never is, and its length is told
+	// by them.
 	open     bool
 	start    int64
 	startPTS int64
-	lastPTS  int64
+	topPTS   int64
+	startDTS int64
+	lastDTS  int64
 	lastStep int64
 	key      bool
 	disc     bool
@@ -216,44 +227,52 @@ func (c *Cutter) readPMT(p mpegts.Packet) {
 // a picture, or a frame of sound in a stream without pictures.
 func (c *Cutter) picture(off int64, p mpegts.Packet) {
 	payload := p.Payload()
-	raw, header, ok := mpegts.PTS(payload)
+	rawPTS, rawDTS, header, ok := mpegts.Timestamps(payload)
 	if !ok {
 		return
 	}
-	pts := c.unwrap.Unwrap(raw)
+	dts := c.unwrap.Unwrap(rawDTS)
+	pts := dts + mpegts.Since(rawPTS, rawDTS)
 	key := c.keyframe(p, payload[header:])
 	if !c.open {
 		if key {
-			c.begin(off, pts, true)
+			c.begin(off, pts, dts, true)
 		}
 		return
 	}
-	elapsed := pts - c.startPTS
-	if elapsed < 0 || elapsed > jumpFactor*c.max+clockRate {
+	if dts < c.lastDTS || dts-c.startDTS > jumpFactor*c.max+clockRate {
 		// The clock jumped: the segment ends with the last picture seen,
 		// and the next follows a discontinuity.
-		c.end(off, c.lastPTS-c.startPTS+c.lastStep)
+		c.end(off, c.lastDTS-c.startDTS+c.lastStep)
 		c.broke = true
 		c.open = false
 		if key {
-			c.begin(off, pts, true)
+			c.begin(off, pts, dts, true)
 		}
 		return
 	}
-	c.lastPTS, c.lastStep = pts, pts-c.lastPTS
+	c.lastDTS, c.lastStep = dts, dts-c.lastDTS
+	if pts <= c.topPTS {
+		// Shown before a picture already in the segment: it stays in it.
+		return
+	}
+	c.topPTS = pts
+	elapsed := pts - c.startPTS
 	switch {
 	case key && elapsed >= c.min:
 		c.end(off, elapsed)
-		c.begin(off, pts, true)
+		c.begin(off, pts, dts, true)
 	case elapsed >= c.max:
 		c.end(off, elapsed)
-		c.begin(off, pts, key)
+		c.begin(off, pts, dts, key)
 	}
 }
 
-// begin opens a segment at off, whose first timestamp is pts.
-func (c *Cutter) begin(off, pts int64, key bool) {
-	c.open, c.start, c.startPTS, c.lastPTS, c.lastStep, c.key = true, off, pts, pts, 0, key
+// begin opens a segment at off, whose first picture has the timestamps pts
+// and dts.
+func (c *Cutter) begin(off, pts, dts int64, key bool) {
+	c.open, c.start, c.key = true, off, key
+	c.startPTS, c.topPTS, c.startDTS, c.lastDTS, c.lastStep = pts, pts, dts, dts, 0
 	c.disc, c.broke = c.broke, false
 	c.tables = append(append(make([]byte, 0, len(c.pat)+len(c.pmt)), c.pat...), c.pmt...)
 }
