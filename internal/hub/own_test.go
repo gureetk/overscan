@@ -270,11 +270,20 @@ func (j *jellyfinFile) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	j.most = max(j.most, j.now)
 	held := j.held
 	j.mu.Unlock()
-	defer func() {
-		j.mu.Lock()
-		j.now--
-		j.mu.Unlock()
-	}()
+	// A request counts until its client has gone, or it is answered: a
+	// handler still writing to a client that went away does not count as
+	// a request at once with the client's next.
+	var once sync.Once
+	leave := func() {
+		once.Do(func() {
+			j.mu.Lock()
+			j.now--
+			j.mu.Unlock()
+		})
+	}
+	defer leave()
+	stop := context.AfterFunc(r.Context(), leave)
+	defer stop()
 	if !held {
 		http.ServeFile(w, r, j.path)
 		return
