@@ -5,6 +5,7 @@ package playout
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -158,5 +159,128 @@ func TestManagerLaysOutAgainOnceMeasured(t *testing.T) {
 	}
 	if got, want := guide(), "21:00 Quiet Harbour, 22:00 Long Field, 22:30 Quiet Harbour, 23:30 Long Field, 00:00 Quiet Harbour"; got != want {
 		t.Errorf("the guide once Long Field is measured: %s, want %s", got, want)
+	}
+}
+
+// measuredChannel makes a folder of films, each measured as lasting the
+// seconds that lengths gives in turn, and a channel that plays them in
+// that order, and returns the store, the channel and a manager whose clock
+// is *now.
+func measuredChannel(t *testing.T, now *time.Time, lengths ...float64) (*store.Store, int64, *Manager) {
+	t.Helper()
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), store.FileName), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.UseKey(secrets.NewRandomBox())
+	t.Cleanup(func() { _ = st.Close() })
+	films, err := st.AddSource(ctx, source.Settings{Name: "films", Type: source.TypeFolder, URL: "/srv/films"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []store.LibraryTitle
+	for i := range lengths {
+		name := fmt.Sprintf("Clip %d", i+1)
+		titles = append(titles, store.LibraryTitle{Key: name + ".mkv", Category: "films", Name: name, Container: "mkv", AddedAt: *now})
+	}
+	if _, err := st.ApplyLibrary(ctx, films, store.KindMovie, []store.LibraryCategory{{Key: "films", Name: "Films"}}, titles, *now); err != nil {
+		t.Fatal(err)
+	}
+	choices, err := st.OwnTitleChoices(ctx, "Clip", len(lengths))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]int64{}
+	for _, c := range choices {
+		byName[c.Name] = c.ID
+	}
+	var picks []store.OwnPick
+	for i, l := range lengths {
+		tid := byName[fmt.Sprintf("Clip %d", i+1)]
+		if err := st.SetMedia(ctx, tid, 0, media.Info{Format: "matroska", Duration: l}, *now); err != nil {
+			t.Fatal(err)
+		}
+		picks = append(picks, store.OwnPick{Kind: store.PickFilm, TitleID: tid})
+	}
+	id, err := st.AddOwnChannel(ctx, store.OwnChannel{Name: "Evening Films", Profile: "h264-720p", Rate: store.OwnRate25}, *now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetOwnPicks(ctx, id, picks, *now); err != nil {
+		t.Fatal(err)
+	}
+	m := New(st, log, nil, t.TempDir())
+	m.now = func() time.Time { return *now }
+	return st, id, m
+}
+
+// A channel of short clips, laid out again after the server was off for
+// most of a day, keeps the programmes ahead that it may, beside those of
+// the day that it catches up on, and has one on now.
+func TestManagerCapsOnlyWhatIsAhead(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC)
+	st, id, m := measuredChannel(t, &now, 10, 10, 10)
+	m.Round(ctx)
+	if n, err := st.CountOwnProgrammes(ctx, id, now); err != nil || n != mostAhead {
+		t.Fatalf("%d programmes ahead, %v; want %d", n, err, mostAhead)
+	}
+
+	now = now.Add(23 * time.Hour)
+	m.Round(ctx)
+	if n, err := st.CountOwnProgrammes(ctx, id, now); err != nil || n != mostAhead {
+		t.Errorf("after most of a day off: %d programmes ahead, %v; want %d", n, err, mostAhead)
+	}
+	if p, on, _, err := m.At(ctx, id, now); err != nil || !on || !p.Stop.After(now) {
+		t.Errorf("after most of a day off: on now %+v, %v, %v", p, on, err)
+	}
+	// The first layout's programmes ended 17.5 hours ago; the second keeps
+	// the last of what it caught up on.
+	if n, err := st.CountOwnProgrammes(ctx, id, now.Add(-6*time.Hour)); err != nil || n != 2*mostAhead {
+		t.Errorf("after most of a day off: %d programmes of the last six hours and ahead, %v; want %d", n, err, 2*mostAhead)
+	}
+}
+
+// A clock set back past a channel's schedule, as one that ran ahead and
+// was put right, finds a programme on: the schedule is laid out again from
+// now, going on from where it was.
+func TestManagerFollowsAClockSetBack(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)
+	st, id, m := measuredChannel(t, &now, 3600, 1800, 2700)
+	m.Round(ctx)
+	// A day and a quarter later, the programmes that ended more than a
+	// day ago have gone, and the first kept is the second clip, from five
+	// hours and a half to six after the channel started: rounds of two
+	// hours and a quarter.
+	now = now.Add(30 * time.Hour)
+	m.Round(ctx)
+	first, ok, err := st.FirstOwnProgramme(ctx, id)
+	if err != nil || !ok || first.Name != "Clip 2" {
+		t.Fatalf("the first programme: %+v, %v, %v", first, ok, err)
+	}
+
+	now = now.Add(-72 * time.Hour)
+	m.Round(ctx)
+	p, on, _, err := m.At(ctx, id, now)
+	if err != nil || !on {
+		t.Fatalf("with the clock set back: on now %+v, %v, %v", p, on, err)
+	}
+	if !p.Start.Equal(now) || p.Name != "Clip 2" {
+		t.Errorf("with the clock set back, on now: %s from %s; want Clip 2 from %s", p.Name, p.Start, now)
+	}
+	if last, _, err := st.LastOwnProgramme(ctx, id); err != nil || last.Start.After(now.Add(Ahead+layBeyond)) {
+		t.Errorf("with the clock set back, the schedule reaches to %s, %v", last.Start, err)
+	}
+	// It goes on from there once the clock runs on.
+	now = now.Add(75 * time.Minute)
+	m.Round(ctx)
+	if p, on, _, err := m.At(ctx, id, now); err != nil || !on || p.Name != "Clip 1" {
+		t.Errorf("an hour and a quarter later: %+v, %v, %v", p, on, err)
+	}
+	if p, ok, err := st.FirstOwnProgramme(ctx, id); err != nil || !ok || p.Name != "Clip 2" || p.Start.After(now) {
+		t.Errorf("an hour and a quarter later, the first programme: %+v, %v, %v", p, ok, err)
 	}
 }
