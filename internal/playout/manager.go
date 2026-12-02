@@ -398,9 +398,11 @@ func playableKeys(items []store.OwnItem) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// measureSome measures, a few at a time, the files of a channel whose
-// lengths are not measured yet, in the order in which they play from the
-// programme on now, and returns how many it measured.
+// measureSome measures, a few at a time, the folders' files of a channel
+// whose lengths are not measured yet, in the order in which they play from
+// the programme on now, and returns how many it measured. A media server
+// gives its files' lengths, and each measure takes one of its streams, so
+// its files are left to it (D161).
 func (m *Manager) measureSome(ctx context.Context, c store.OwnChannel) int {
 	if m.measure == nil {
 		return 0
@@ -419,7 +421,7 @@ func (m *Manager) measureSome(ctx context.Context, c store.OwnChannel) int {
 	for k := range items {
 		it := items[(start+k)%len(items)]
 		key := [2]int64{it.TitleID, it.EpisodeID}
-		if it.Measured || seen[key] {
+		if !it.Folder || it.Measured || seen[key] {
 			continue
 		}
 		seen[key] = true
