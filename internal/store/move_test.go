@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"reflect"
@@ -88,6 +89,9 @@ func TestMoveChannels(t *testing.T) {
 	}
 	on := true
 	if err := s.SetEntriesRepair(ctx, DefaultLineupID, []int64{eA}, &on); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetEntriesTranscode(ctx, DefaultLineupID, []int64{eA}, Transcode{Profile: "h264-720p"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetEntryBackups(ctx, DefaultLineupID, eC, []int64{oldB, newA}); err != nil {
@@ -185,6 +189,12 @@ func TestMoveChannels(t *testing.T) {
 	if err := s.db.QueryRow("SELECT e.locked, c.repair FROM lineup_entries e JOIN channels c ON c.id = ? WHERE e.id = ?",
 		newA, eB).Scan(&locked, &repair); err != nil || !locked || repair == nil || !*repair {
 		t.Errorf("Bravo's lock %v, Alpha's repair %v, %v", locked, repair, err)
+	}
+	// Its transcoding goes with it, as repair does (D147).
+	var transcode sql.NullString
+	if err := s.db.QueryRow("SELECT transcode FROM channels WHERE id = ?", newA).Scan(&transcode); err != nil ||
+		transcode.String != "h264-720p" {
+		t.Errorf("Alpha's transcoding after the move: %+v, %v", transcode, err)
 	}
 	if c, ok, err := s.GuideChoiceOf(ctx, newC); err != nil || !ok || c.UseChannel != newB {
 		t.Errorf("Charlie's guide %+v, %v, %v", c, ok, err)

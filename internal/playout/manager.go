@@ -42,6 +42,9 @@ const (
 	// most: a channel of short clips reaches less far than Ahead, rather
 	// than fill its guide with thousands of them.
 	mostAhead = 2000
+	// clockSlack is how far after the clock a schedule may start: one that
+	// starts later was laid out by a clock that has since been set back.
+	clockSlack = time.Minute
 	// every is how often the schedules are looked at, unless poked.
 	every = 5 * time.Minute
 	// episodesEvery is how often the episodes of a series that a channel
@@ -330,19 +333,36 @@ func (m *Manager) lay(ctx context.Context, id int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// A clock set back past the schedule, as one that ran ahead and was
+	// put right, finds nothing kept from before it, and the schedule ahead
+	// of it reaches past what a layout would: the schedule is laid out
+	// again from now, going on from its first programme.
+	changed := false
+	var resume *store.OwnProgramme
+	first, kept, err := m.st.FirstOwnProgramme(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if kept && first.Start.After(now.Add(clockSlack)) {
+		if err := m.st.DropOwnProgrammes(ctx, id, first.Start); err != nil {
+			return false, err
+		}
+		m.log.Warn("the clock is behind a channel's schedule, which is laid out again from now", "channel_id", id,
+			"schedule_starts", first.Start)
+		resume, changed = &first, true
+	}
 	// Once what the channel can play changes, as when a file is measured,
 	// a series' episodes are read, or a title leaves its library or comes
 	// back, even while the server was off, its schedule is laid out again
 	// from the end of the programme that is on (D162). What was laid out
 	// before that, and the past, stay as they were.
-	changed := false
 	could := playableKeys(items)
-	before, err := m.st.OwnLaidWith(ctx, id)
+	was, err := m.st.OwnLaidWith(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	if before != could {
-		if before != "" {
+	if was != could {
+		if was != "" {
 			if err := m.st.DropOwnProgrammesAfterOn(ctx, id, now); err != nil {
 				return false, err
 			}
@@ -369,15 +389,34 @@ func (m *Manager) lay(ctx context.Context, id int64) (bool, error) {
 	var from *store.OwnProgramme
 	if ok {
 		from = &last
+	} else if resume != nil {
+		if p, ok := before(items, *resume, now); ok {
+			from = &p
+		}
 	}
-	list := Layout(items, from, now, now.Add(Ahead+layBeyond))
-	if len(list) > mostAhead-ahead {
-		list = list[:mostAhead-ahead]
-	}
+	list := capAhead(Layout(items, from, now, now.Add(Ahead+layBeyond)), now, mostAhead-ahead)
 	if err := m.st.AddOwnProgrammes(ctx, id, list); err != nil {
 		return false, err
 	}
 	return changed || len(list) > 0, nil
+}
+
+// capAhead returns list, from a layout at now, with at most room of its
+// programmes that end after now, and at most mostAhead of those that ended
+// before, the last, which a layout after the server was off catches up on:
+// the past does not take the room of what is ahead.
+func capAhead(list []store.OwnProgramme, now time.Time, room int) []store.OwnProgramme {
+	past := 0
+	for past < len(list) && !list[past].Stop.After(now) {
+		past++
+	}
+	if past > mostAhead {
+		list, past = list[past-mostAhead:], mostAhead
+	}
+	if len(list)-past > room {
+		list = list[:past+room]
+	}
+	return list
 }
 
 // playableKeys names, as a hash, the items that a schedule can hold, those

@@ -589,12 +589,12 @@ func (s *Store) ImportSources(ctx context.Context, specs []source.Settings) ([]I
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM config_imports WHERE name = ?", spec.Name).Scan(&before); err != nil {
 			return fail(err)
 		}
-		var numbers string
+		var numbers, typ string
 		var hasAddress bool
 		err := tx.QueryRowContext(ctx, `
-			SELECT s.id, s.numbers, ss.source_id IS NOT NULL
+			SELECT s.id, s.numbers, s.type, ss.source_id IS NOT NULL
 			FROM sources s LEFT JOIN source_secrets ss ON ss.source_id = s.id WHERE s.name = ?`,
-			spec.Name).Scan(&imp.ID, &numbers, &hasAddress)
+			spec.Name).Scan(&imp.ID, &numbers, &typ, &hasAddress)
 		exists := err == nil
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fail(err)
@@ -602,7 +602,9 @@ func (s *Store) ImportSources(ctx context.Context, specs []source.Settings) ([]I
 		switch {
 		case before > 0:
 			imp.ID, imp.Outcome = 0, ImportedBefore
-		case hasAddress:
+		case hasAddress, typ == source.TypeOwn:
+			// The built-in source of the household's own channels has no
+			// address, and is not an old source to fill in (D161).
 			imp.ID, imp.Outcome = 0, NameTaken
 		case exists:
 			if _, err := tx.ExecContext(ctx, `

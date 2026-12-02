@@ -459,6 +459,12 @@ func dropAfterOn(ctx context.Context, tx *sql.Tx, id int64, at time.Time) error 
 // can be picked: a Jellyfin or Plex server's, or a folder's (D158).
 const ownLibrarySQL = `s.type IN ('` + source.TypeJellyfin + `', '` + source.TypePlex + `', '` + source.TypeFolder + `')`
 
+// ownOnSQL is the condition, on a source s, that its films and series play
+// on own channels now and are offered to pick: a library source's that is
+// turned on. What a source that is turned off lists stays picked, and
+// plays again once it is turned on.
+const ownOnSQL = `s.enabled = 1 AND ` + ownLibrarySQL
+
 // checkPick checks that a pick names something of a library source that an
 // own channel may play.
 func checkPick(ctx context.Context, tx *sql.Tx, p OwnPick) error {
@@ -539,8 +545,9 @@ func scanOwnItem(row rowScanner) (OwnItem, error) {
 // OwnItems returns the films and episodes that an own channel plays, in
 // order: each pick's in turn, a series' episodes by season and number, a
 // shelf's titles in their source's order, each series on it with its
-// episodes. What its source no longer lists is left out, and so is a
-// series whose episodes have not been read yet.
+// episodes. What its source no longer lists is left out, and so is what a
+// source that is turned off lists, and a series whose episodes have not
+// been read yet.
 func (s *Store) OwnItems(ctx context.Context, id int64) ([]OwnItem, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+ownItemColumns+`
@@ -552,7 +559,7 @@ func (s *Store) OwnItems(ctx context.Context, id int64) ([]OwnItem, error) {
 			LEFT JOIN episodes e ON t.kind = 'series' AND e.title_id = t.id AND e.missing_since IS NULL
 				AND (p.kind IN ('series', 'shelf') OR p.kind = 'season' AND e.season = p.season OR p.kind = 'episode' AND e.id = p.episode_id)
 			LEFT JOIN media m ON m.title_id = t.id AND m.episode_id = COALESCE(e.id, 0)
-		WHERE p.channel_id = ? AND `+ownLibrarySQL+` AND (t.kind = 'movie' OR e.id IS NOT NULL)
+		WHERE p.channel_id = ? AND `+ownOnSQL+` AND (t.kind = 'movie' OR e.id IS NOT NULL)
 		ORDER BY p.position, t.position, e.season, e.number, e.position`, id)
 	if err != nil {
 		return nil, fmt.Errorf("store: items of own channel %d: %w", id, err)
@@ -578,7 +585,7 @@ func (s *Store) OwnSeries(ctx context.Context, id int64) (map[int64]time.Time, e
 		FROM own_channel_picks p JOIN titles t ON t.kind = 'series' AND t.missing_since IS NULL
 			AND (t.id = p.title_id OR p.kind = 'shelf' AND t.category_id = p.category_id)
 		JOIN sources s ON s.id = t.source_id
-		WHERE p.channel_id = ? AND `+ownLibrarySQL, id)
+		WHERE p.channel_id = ? AND `+ownOnSQL, id)
 	if err != nil {
 		return nil, fmt.Errorf("store: series of own channel %d: %w", id, err)
 	}
@@ -629,12 +636,13 @@ func (s *Store) OwnSources(ctx context.Context, id int64) ([]int64, error) {
 
 // ownLockedKeys are the identity keys of the own channels that play a
 // locked film or series, or one on a locked shelf (D85): such a channel is
-// locked as a locked channel is.
+// locked as a locked channel is. A title that its source no longer lists
+// plays nothing, so it locks nothing.
 const ownLockedKeys = `SELECT '` + OwnKeyPrefix + `' || p.channel_id FROM own_channel_picks p
 	JOIN titles t ON t.id = p.title_id
 		OR p.kind = 'shelf' AND t.category_id = p.category_id
 		OR p.kind = 'episode' AND t.id = (SELECT title_id FROM episodes WHERE id = p.episode_id)
-	WHERE ` + titleLocked
+	WHERE t.missing_since IS NULL AND ` + titleLocked
 
 // ownLockedSQL is true of a lineup entry's channel c that is an own channel
 // that plays something locked.
@@ -686,14 +694,26 @@ func (s *Store) OwnProgrammes(ctx context.Context, id int64, from, to time.Time)
 // LastOwnProgramme returns an own channel's last programme laid out, and
 // false if none is.
 func (s *Store) LastOwnProgramme(ctx context.Context, id int64) (OwnProgramme, bool, error) {
+	return s.endOwnProgramme(ctx, id, "DESC")
+}
+
+// FirstOwnProgramme returns the first programme kept of an own channel's
+// schedule, and false if it has none.
+func (s *Store) FirstOwnProgramme(ctx context.Context, id int64) (OwnProgramme, bool, error) {
+	return s.endOwnProgramme(ctx, id, "ASC")
+}
+
+// endOwnProgramme returns an own channel's first programme, by start, in
+// the order that by says: its last for DESC.
+func (s *Store) endOwnProgramme(ctx context.Context, id int64, by string) (OwnProgramme, bool, error) {
 	p, err := scanOwnProgramme(s.db.QueryRowContext(ctx, `
 		SELECT start, stop, title_id, episode_id, item, name FROM own_programmes
-		WHERE channel_id = ? ORDER BY start DESC LIMIT 1`, id))
+		WHERE channel_id = ? ORDER BY start `+by+` LIMIT 1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return OwnProgramme{}, false, nil
 	}
 	if err != nil {
-		return OwnProgramme{}, false, fmt.Errorf("store: last programme of own channel %d: %w", id, err)
+		return OwnProgramme{}, false, fmt.Errorf("store: programme of own channel %d: %w", id, err)
 	}
 	return p, true, nil
 }
@@ -786,7 +806,7 @@ func (s *Store) OwnPlayable(ctx context.Context, titleID, episodeID int64) (Play
 			SELECT t.source_id, t.name, t.source_key, t.container, t.file, s.name, s.type,
 				(SELECT secret FROM source_secrets WHERE source_id = s.id)
 			FROM titles t JOIN sources s ON s.id = t.source_id
-			WHERE t.id = ? AND t.kind = ? AND t.missing_since IS NULL AND s.enabled = 1 AND `+ownLibrarySQL, titleID, KindMovie).Scan(
+			WHERE t.id = ? AND t.kind = ? AND t.missing_since IS NULL AND `+ownOnSQL, titleID, KindMovie).Scan(
 			&p.SourceID, &p.Name, &key, &p.Container, &file, &sourceName, &sourceType, &sealed)
 		if err == nil {
 			p.Key = key
@@ -800,7 +820,7 @@ func (s *Store) OwnPlayable(ctx context.Context, titleID, episodeID int64) (Play
 			SELECT t.source_id, t.name, e.season, e.number, e.source_key, e.container, e.file, s.name, s.type,
 				(SELECT secret FROM source_secrets WHERE source_id = s.id)
 			FROM episodes e JOIN titles t ON t.id = e.title_id JOIN sources s ON s.id = t.source_id
-			WHERE e.id = ? AND t.id = ? AND e.missing_since IS NULL AND t.missing_since IS NULL AND s.enabled = 1 AND `+ownLibrarySQL,
+			WHERE e.id = ? AND t.id = ? AND e.missing_since IS NULL AND t.missing_since IS NULL AND `+ownOnSQL,
 			episodeID, titleID).Scan(&p.SourceID, &series, &season, &number, &key, &p.Container, &file, &sourceName,
 			&sourceType, &sealed)
 		if err == nil {
@@ -835,7 +855,7 @@ func (s *Store) OwnShelfChoices(ctx context.Context) ([]OwnChoice, error) {
 		SELECT c.id, c.kind, c.name, s.name, count(t.id)
 		FROM library_categories c JOIN sources s ON s.id = c.source_id
 			JOIN titles t ON t.category_id = c.id AND t.missing_since IS NULL
-		WHERE `+ownLibrarySQL+`
+		WHERE `+ownOnSQL+`
 		GROUP BY c.id ORDER BY s.name, c.kind, c.position`)
 	if err != nil {
 		return nil, fmt.Errorf("store: shelves to pick: %w", err)
@@ -859,7 +879,7 @@ func (s *Store) OwnTitleChoices(ctx context.Context, text string, limit int) ([]
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT t.id, t.kind, t.name, t.year, s.name
 		FROM titles t JOIN sources s ON s.id = t.source_id
-		WHERE t.missing_since IS NULL AND `+ownLibrarySQL+` AND instr(lower(t.name), lower(?)) > 0
+		WHERE t.missing_since IS NULL AND `+ownOnSQL+` AND instr(lower(t.name), lower(?)) > 0
 		ORDER BY lower(t.name), t.year, t.id LIMIT ?`, strings.TrimSpace(text), limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: titles to pick: %w", err)
@@ -883,7 +903,7 @@ func (s *Store) OwnSeriesChoice(ctx context.Context, id int64) (OwnChoice, error
 	err := s.db.QueryRowContext(ctx, `
 		SELECT t.id, t.kind, t.name, t.year, s.name
 		FROM titles t JOIN sources s ON s.id = t.source_id
-		WHERE t.id = ? AND t.kind = 'series' AND t.missing_since IS NULL AND `+ownLibrarySQL, id).Scan(
+		WHERE t.id = ? AND t.kind = 'series' AND t.missing_since IS NULL AND `+ownOnSQL, id).Scan(
 		&c.ID, &c.Kind, &c.Name, &c.Year, &c.Source)
 	if errors.Is(err, sql.ErrNoRows) {
 		return OwnChoice{}, ErrNotFound
@@ -927,7 +947,7 @@ func (s *Store) OwnFilmsToRead(ctx context.Context, id int64, limit int) ([]int6
 		FROM own_channel_picks p JOIN titles t ON t.kind = ? AND t.missing_since IS NULL AND t.details_at IS NULL
 			AND (t.id = p.title_id OR p.kind = 'shelf' AND t.category_id = p.category_id)
 		JOIN sources s ON s.id = t.source_id
-		WHERE p.channel_id = ? AND `+ownLibrarySQL+`
+		WHERE p.channel_id = ? AND `+ownOnSQL+`
 		GROUP BY t.id ORDER BY min(p.position), t.id LIMIT ?`, KindMovie, id, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: films of own channel %d: %w", id, err)
