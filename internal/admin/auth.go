@@ -63,6 +63,13 @@ func (a *Admin) pageWithin(limit int64, fn signedInFn) http.Handler {
 			return
 		}
 		if !safeMethod(r.Method) {
+			// A file that the form sends is kept in a temporary file
+			// while the form is read; it goes when the request does.
+			defer func() {
+				if r.MultipartForm != nil {
+					_ = r.MultipartForm.RemoveAll()
+				}
+			}()
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			if ok, tooLarge := checkCSRF(r, s); !ok {
 				if tooLarge {
