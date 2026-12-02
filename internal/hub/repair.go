@@ -616,10 +616,13 @@ func (r *repairSink) fallBack(err error) error {
 }
 
 // bypass sends the player what ffmpeg was given, which ffmpeg failed to
-// repair, and from then on the stream as it is.
+// repair, and from then on the stream as it is. The job's slot, and what
+// the session says of it, are given back at once, as the stream may play
+// on for hours.
 func (r *repairSink) bypass(err error) error {
 	r.h.log.Warn("ffmpeg could not "+r.job.does+" a stream, so it plays as it is",
 		append(r.about(), "error", err, "ffmpeg", r.messages.String())...)
+	r.end()
 	r.state = repairBypassing
 	kept := r.kept
 	r.kept, r.keeping = nil, false

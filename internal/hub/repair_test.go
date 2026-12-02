@@ -256,6 +256,26 @@ func TestRepairPlaysAsItIsWhenFFmpegFails(t *testing.T) {
 	}
 }
 
+// A stream that ffmpeg fails to repair plays as it is, and gives back the
+// place that its repair took at once, rather than when the stream ends,
+// so that it is neither counted against the repairs at once nor shown as
+// repaired while it plays on.
+func TestRepairGivesBackItsPlaceWhenTheStreamPlaysAsItIs(t *testing.T) {
+	h := repairHarness(t, "fail")
+	h.setRepair("endless", true)
+	resp := h.play(h.link(7, "endless"))
+	defer resp.Body.Close()
+	readPackets(t, resp.Body, 40)
+	waitFor(t, "ffmpeg to fail", func() bool {
+		return strings.Contains(h.logs.String(), "ffmpeg could not repair a stream, so it plays as it is")
+	})
+	readPackets(t, resp.Body, 40) // it plays on, as it is
+	waitFor(t, "the repair's place to be given back", func() bool { return h.hub.repairsRunning.Load() == 0 })
+	if streams := h.hub.Streams(); len(streams) != 1 || streams[0].Repaired {
+		t.Errorf("the stream that plays as it is: %+v", streams)
+	}
+}
+
 func TestRepairEndsTheStreamWhenFFmpegStops(t *testing.T) {
 	h := repairHarness(t, "stop")
 	h.setRepair("program", true)
