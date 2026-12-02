@@ -5,6 +5,7 @@ package hub
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -698,5 +699,86 @@ func TestCutHLSTranscodeOff(t *testing.T) {
 	}
 	if s := h.hub.Streams(); len(s) != 1 || s[0].Transcoded {
 		t.Errorf("streams %+v", s)
+	}
+}
+
+// A player's HLS link plays only while the hub knows the player that it
+// was given to: once the hub has forgotten it, as when a thousand other
+// players have come since, the link fails closed rather than play as no
+// account's, past the account's limit and its sources (D102, D114). And
+// a stream stopped from the Overview, or by a change of the account's
+// sources, is not started again by the link that its player holds.
+func TestCutLinkOfAForgottenPlayer(t *testing.T) {
+	ffmpeg := realFFmpeg(t)
+	h, _ := cutHarness(t, 0, liveClip(t, ffmpeg, 30, 50))
+	ctx := context.Background()
+	acct, err := h.hub.store.AddAccount(ctx, "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.hub.store.SetAccountStreams(ctx, acct.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	vlc := h.hub.Player(acct.ID, "m3u", "192.0.2.10", "VLC/3.0.21 LibVLC/3.0.21")
+	first := h.hub.CutLink(vlc, h.entries["clip"])
+	if resp := get(t, h.front.URL+first); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the first channel: %s", resp.Status)
+	}
+	// Another channel replaces the first, within the account's one stream.
+	second := h.hub.CutLink(vlc, h.entries["other"])
+	if resp := get(t, h.front.URL+second); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the second channel: %s", resp.Status)
+	}
+	if n := len(h.hub.Streams()); n != 1 {
+		t.Fatalf("%d streams, want 1", n)
+	}
+
+	// The hub forgets the player, once as many others have come since.
+	h.advance(time.Second)
+	for i := 0; i < maxPlayers; i++ {
+		h.hub.Player(acct.ID, "m3u", "192.0.2.10", fmt.Sprintf("Player/%d", i))
+	}
+	if _, ok := h.hub.PlayerOf(vlc); ok {
+		t.Fatal("the hub still knows the first player")
+	}
+	resp := get(t, h.front.URL+first)
+	if text := body(t, resp); resp.StatusCode != http.StatusForbidden || !strings.Contains(text, "expired") {
+		t.Errorf("the forgotten player's link: %s: %s", resp.Status, text)
+	}
+	if n := len(h.hub.Streams()); n != 1 {
+		t.Errorf("%d streams after the forgotten player's link, want 1: %+v", n, h.hub.Streams())
+	}
+	for _, s := range h.hub.Streams() {
+		if s.AccountID != acct.ID {
+			t.Errorf("a stream of account %d, want %d", s.AccountID, acct.ID)
+		}
+	}
+
+	// A known player's stream, stopped from the Overview: its link starts
+	// nothing again.
+	h.hub.StopPlayers(func(Player) bool { return true }, "the test")
+	kodi := h.hub.Player(acct.ID, "m3u", "192.0.2.11", "Kodi/21.1")
+	link := h.hub.CutLink(kodi, h.entries["clip"])
+	if resp := get(t, h.front.URL+link); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the known player's channel: %s", resp.Status)
+	}
+	streams := h.hub.Streams()
+	if len(streams) != 1 || !h.hub.StopStream(streams[0].ID, "stopped from the Overview") {
+		t.Fatalf("stopping %+v", streams)
+	}
+	if resp := get(t, h.front.URL+link); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("the stopped stream's link: %s", resp.Status)
+	}
+
+	// And one stopped as the account no longer uses its source.
+	link = h.hub.CutLink(kodi, h.entries["other"])
+	if resp := get(t, h.front.URL+link); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the known player's other channel: %s", resp.Status)
+	}
+	if n := h.hub.StopSources(acct.ID, store.Sources{Only: true}, "the account no longer uses its source"); n != 1 {
+		t.Fatalf("StopSources stopped %d", n)
+	}
+	if resp := get(t, h.front.URL+link); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("the link of the stream stopped with its source: %s", resp.Status)
 	}
 }

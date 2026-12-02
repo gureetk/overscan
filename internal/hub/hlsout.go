@@ -597,8 +597,7 @@ func (h *Hub) cutReady(w http.ResponseWriter, r *http.Request, s *session, f *hl
 func (h *Hub) openCut(w http.ResponseWriter, r *http.Request, c claims, token string, entry store.PlayableEntry) *session {
 	u, err := h.sourcesOf(r.Context(), c.deviceID)
 	if err != nil {
-		h.log.Error("cannot look up the sources that a device's account uses", "device", c.deviceID, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.sourcesFailed(w, c.deviceID, err)
 		return nil
 	}
 	tries := slices.DeleteFunc(h.candidates(entry), func(t store.PlayableEntry) bool {

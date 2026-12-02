@@ -153,7 +153,7 @@ func (h *Hub) openOwn(ctx context.Context, c claims, token string, entry store.P
 	}
 	screen := &session{token: token, channelID: entry.ChannelID, sourceID: entry.SourceID, channel: entry.Name,
 		streamURL: entry.StreamURL, canShift: c.shift, cut: c.cut}
-	screen.account, screen.accountLimit = h.viewer(ctx, c.deviceID)
+	screen.account, screen.accountLimit, _ = h.viewer(ctx, c.deviceID)
 	if s, ok, err := h.joinTuner(c, screen); ok || err != nil {
 		return s, err
 	}

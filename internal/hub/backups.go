@@ -70,8 +70,7 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 	// (D114).
 	u, err := h.sourcesOf(r.Context(), c.deviceID)
 	if err != nil {
-		h.log.Error("cannot look up the sources that a device's account uses", "device", c.deviceID, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		h.sourcesFailed(w, c.deviceID, err)
 		return
 	}
 	tries = slices.DeleteFunc(tries, func(t store.PlayableEntry) bool { return !u.Uses(t.SourceID) })
@@ -124,7 +123,7 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 		opening := &session{token: token, channelID: try.ChannelID, sourceID: try.SourceID,
 			channel: entry.Name, streamURL: try.StreamURL, repair: try.Repair, repairHLS: try.RepairHLS, profile: profile,
 			profileBy: profileBy}
-		opening.account, opening.accountLimit = h.viewer(r.Context(), c.deviceID)
+		opening.account, opening.accountLimit, _ = h.viewer(r.Context(), c.deviceID)
 		if h.source(try.SourceID).Resolves {
 			if !h.roomFor(try.SourceID, c.deviceID) {
 				if more {

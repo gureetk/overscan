@@ -140,7 +140,7 @@ func (h *Hub) serveArchive(w http.ResponseWriter, r *http.Request, rest string) 
 		opening := &session{token: token, channelID: entry.ChannelID, sourceID: entry.SourceID, channel: entry.Name,
 			repair: entry.Repair, repairHLS: entry.RepairHLS, archive: &entry.Archive,
 			aired: time.Unix(c.start, 0).UTC()}
-		opening.account, opening.accountLimit = h.viewer(r.Context(), c.deviceID)
+		opening.account, opening.accountLimit, _ = h.viewer(r.Context(), c.deviceID)
 		if p, err := h.store.ProgrammeAt(r.Context(), entry.LineupID, entry.EntryID, opening.aired); err == nil {
 			opening.programme = p.Title
 		}
