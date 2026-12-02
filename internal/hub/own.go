@@ -314,8 +314,8 @@ func (h *Hub) playOwn(t *session) {
 		why := "its programme ended early"
 		if on {
 			stop = prog.Stop
-			if stop.Sub(pos) >= ownShortest {
-				h.ownProgramme(t, j, prog, pos, start)
+			if from := pieceFrom(pos, start, j.Reached()); stop.Sub(from) >= ownShortest {
+				h.ownProgramme(t, j, prog, from, start)
 			}
 		} else {
 			stop = next
@@ -339,6 +339,19 @@ func (h *Hub) playOwn(t *session) {
 		}
 		pos = stop
 	}
+}
+
+// pieceFrom returns where the piece of a programme that plays from pos
+// starts on the stream's timeline, which starts at start: at pos, or where
+// the stream has reached, if later. ffmpeg makes a whole number of
+// pictures, so each piece can run over its time by up to one; starting
+// the next from where the stream has reached, and so making it shorter,
+// keeps that from adding up through the joins.
+func pieceFrom(pos, start time.Time, reached time.Duration) time.Time {
+	if r := start.Add(reached); r.After(pos) {
+		return r
+	}
+	return pos
 }
 
 // ownProgramme plays a programme from pos to its end: its file through

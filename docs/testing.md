@@ -13,7 +13,7 @@ Every parser of what comes from outside has a fuzz test, which checks that it ne
 - what sources send: M3U playlists and their catch-up attributes, XMLTV guides, HLS playlists, MPEG-TS streams (their packets and tables, the stream analyser, the repeat filter, timeshift's places to start, and the video's parameter sets that give a stream's details), Xtream servers' answers (the account, categories, live streams, films and series), Stalker portals' answers (genres, channels, links, pages of films and series, guides and dates), Jellyfin's and Plex's items, the names and `.nfo` files in folders, subtitles, ffprobe's reports, the names of channels as guides of the household's own match them (D139) and as suggestions compare them (D140), and the text of a source's answers that goes into the log;
 - what devices and players send: MAC addresses, the references of what Stalker clients play, and the names of streams in the outputs' addresses;
 - what the administrator gives: lineup files, theme files and rules' patterns;
-- and what Overscan makes from all of it: the names of recordings' files.
+- and what Overscan makes from all of it: the names of recordings' files, and the stream that joins the programmes of a channel of the household's own, whose packets must stay whole and whose counters must run on whatever ffmpeg sends.
 
 Their seeds run with every test run; to fuzz one for a while:
 

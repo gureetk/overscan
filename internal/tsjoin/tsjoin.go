@@ -313,9 +313,11 @@ func (j *Joiner) place(first int64) {
 			// before it, at the place nearest its time and after the last
 			// of them, so that the pictures keep their cadence through
 			// the join: a player that reckons the frame rate from the
-			// timestamps finds one rate, and each join is off by half a
-			// picture at most, which does not add up, since every piece
-			// is placed by its own time.
+			// timestamps finds one rate. A piece before that ran over its
+			// time, as one of a whole number of pictures can by up to
+			// one, puts this one later than its time; so that this does
+			// not add up through the joins, the caller starts each piece
+			// from where the stream has reached (Reached).
 			k := (pos - v.ts + step/2) / step
 			if k < 1 {
 				k = 1
