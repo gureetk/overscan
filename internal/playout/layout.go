@@ -39,6 +39,29 @@ func next(items []store.OwnItem, last store.OwnProgramme) int {
 	return min(last.Item, len(items)-1)
 }
 
+// before returns a programme that ends at at, after which items go on with
+// p's film or episode, for a layout that starts there: false where items no
+// longer hold it.
+func before(items []store.OwnItem, p store.OwnProgramme, at time.Time) (store.OwnProgramme, bool) {
+	k := -1
+	if p.Item < len(items) && items[p.Item].TitleID == p.TitleID && items[p.Item].EpisodeID == p.EpisodeID {
+		k = p.Item
+	} else {
+		for i, it := range items {
+			if it.TitleID == p.TitleID && it.EpisodeID == p.EpisodeID {
+				k = i
+				break
+			}
+		}
+	}
+	if k < 0 {
+		return store.OwnProgramme{}, false
+	}
+	prev := (k + len(items) - 1) % len(items)
+	it := items[prev]
+	return store.OwnProgramme{Start: at, Stop: at, TitleID: it.TitleID, EpisodeID: it.EpisodeID, Item: prev, Name: it.Name}, true
+}
+
 // Layout returns the programmes of a channel that plays items in order, and
 // then from the top again, from the end of last, or from from where nothing
 // was laid out, until until: each a film or an episode, from its start,

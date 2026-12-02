@@ -691,14 +691,26 @@ func (s *Store) OwnProgrammes(ctx context.Context, id int64, from, to time.Time)
 // LastOwnProgramme returns an own channel's last programme laid out, and
 // false if none is.
 func (s *Store) LastOwnProgramme(ctx context.Context, id int64) (OwnProgramme, bool, error) {
+	return s.endOwnProgramme(ctx, id, "DESC")
+}
+
+// FirstOwnProgramme returns the first programme kept of an own channel's
+// schedule, and false if it has none.
+func (s *Store) FirstOwnProgramme(ctx context.Context, id int64) (OwnProgramme, bool, error) {
+	return s.endOwnProgramme(ctx, id, "ASC")
+}
+
+// endOwnProgramme returns an own channel's first programme, by start, in
+// the order that by says: its last for DESC.
+func (s *Store) endOwnProgramme(ctx context.Context, id int64, by string) (OwnProgramme, bool, error) {
 	p, err := scanOwnProgramme(s.db.QueryRowContext(ctx, `
 		SELECT start, stop, title_id, episode_id, item, name FROM own_programmes
-		WHERE channel_id = ? ORDER BY start DESC LIMIT 1`, id))
+		WHERE channel_id = ? ORDER BY start `+by+` LIMIT 1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return OwnProgramme{}, false, nil
 	}
 	if err != nil {
-		return OwnProgramme{}, false, fmt.Errorf("store: last programme of own channel %d: %w", id, err)
+		return OwnProgramme{}, false, fmt.Errorf("store: programme of own channel %d: %w", id, err)
 	}
 	return p, true, nil
 }
