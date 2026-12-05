@@ -4,11 +4,15 @@ package artwork
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color/palette"
+	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -107,7 +111,17 @@ func FuzzJPEGCost(f *testing.F) {
 	var b bytes.Buffer
 	jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 20, 10)), nil)
 	f.Add(b.Bytes())
+	// The PNG and GIF headers that the reckoning reads too.
+	b.Reset()
+	png.Encode(&b, image.NewGray(image.Rect(0, 0, 20, 10)))
+	f.Add(withChunk(b.Bytes(), "tRNS", []byte{0, 7}))
+	b.Reset()
+	gif.Encode(&b, image.NewPaletted(image.Rect(0, 0, 20, 10), palette.Plan9), nil)
+	f.Add(b.Bytes())
 	f.Fuzz(func(t *testing.T, data []byte) {
+		pngTransparent(data)
+		pngInterlaced(data)
+		gifInterlaced(data)
 		_, ok := jpegCost(data)
 		if cfg, err := jpeg.DecodeConfig(bytes.NewReader(data)); err == nil && cfg.Width > 0 && cfg.Height > 0 && !ok {
 			t.Errorf("no frame found in a JPEG of %d×%d", cfg.Width, cfg.Height)
@@ -141,6 +155,11 @@ func TestDecodeCost(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkDecodeCost(t, "PNG, "+name, b.Bytes())
+		if name == "grey" || name == "grey, 16 bit" {
+			// A shade that is transparent, which makes the decoder give
+			// a picture with transparency.
+			checkDecodeCost(t, "PNG, "+name+", with a transparent shade", withChunk(b.Bytes(), "tRNS", []byte{0, 7}))
+		}
 	}
 	for _, name := range []string{"grey", "RGBA"} {
 		var b bytes.Buffer
@@ -149,6 +168,34 @@ func TestDecodeCost(t *testing.T) {
 		}
 		checkDecodeCost(t, "JPEG, "+name, b.Bytes())
 	}
+	var b bytes.Buffer
+	if err := gif.Encode(&b, pictures["palette"], nil); err != nil {
+		t.Fatal(err)
+	}
+	checkDecodeCost(t, "GIF", b.Bytes())
+	checkDecodeCost(t, "GIF, interlaced", interlaced(t, b.Bytes()))
+}
+
+// withChunk puts a chunk into a PNG file after its header.
+func withChunk(data []byte, name string, payload []byte) []byte {
+	const afterIHDR = 8 + 12 + 13
+	chunk := binary.BigEndian.AppendUint32(nil, uint32(len(payload)))
+	chunk = append(append(chunk, name...), payload...)
+	chunk = binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE(chunk[4:]))
+	return slices.Concat(data[:afterIHDR], chunk, data[afterIHDR:])
+}
+
+// interlaced marks the first frame of a GIF file that Go's encoder wrote,
+// which has a colour table of 256 colours and no extension, as interlaced.
+// Its rows are then read in another order, which the test does not mind.
+func interlaced(t *testing.T, data []byte) []byte {
+	const descriptor = 13 + 3*256
+	if data[10]&0x87 != 0x87 || data[descriptor] != 0x2c {
+		t.Fatalf("not a GIF of the expected layout: % x", data[:16])
+	}
+	data = slices.Clone(data)
+	data[descriptor+9] |= 0x40
+	return data
 }
 
 // checkDecodeCost checks that a picture's decoder allocates no more than

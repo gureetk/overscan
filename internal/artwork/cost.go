@@ -3,6 +3,7 @@
 package artwork
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"sync"
@@ -52,6 +53,12 @@ func decodeCost(data []byte, format string, cfg image.Config) int64 {
 		return 28 * pixels
 	case "png":
 		n := bytesPerPixel(cfg.ColorModel) * pixels
+		if gray := cfg.ColorModel == color.GrayModel || cfg.ColorModel == color.Gray16Model; gray && pngTransparent(data) {
+			// A grey picture with a transparent shade is decoded into
+			// NRGBA, or NRGBA64 at 16 bits a sample, which the header's
+			// colour model does not say.
+			n *= 4
+		}
 		if pngInterlaced(data) {
 			// The decoder reads each of the seven passes into a picture of
 			// its own, then copies it into the whole.
@@ -59,7 +66,12 @@ func decodeCost(data []byte, format string, cfg image.Config) int64 {
 		}
 		return n
 	case "gif":
-		return pixels // the first frame, one byte a pixel
+		// The first frame, one byte a pixel, and as much again to put its
+		// rows in order if it is interlaced.
+		if gifInterlaced(data) {
+			return 2 * pixels
+		}
+		return pixels
 	}
 	return 8 * pixels
 }
@@ -86,6 +98,58 @@ func pngInterlaced(data []byte) bool {
 	// The signature, then IHDR: its length and name, width, height, bit
 	// depth, colour type, compression and filter, then the interlace.
 	return len(data) > 28 && string(data[12:16]) == "IHDR" && data[28] != 0
+}
+
+// pngTransparent reports whether a PNG file has a tRNS chunk before its
+// first IDAT, which makes its decoder give a picture with transparency.
+func pngTransparent(data []byte) bool {
+	// The signature, then chunks: a length, a name, the data and a CRC.
+	for i := 8; i+8 <= len(data); {
+		n := int64(binary.BigEndian.Uint32(data[i:]))
+		switch string(data[i+4 : i+8]) {
+		case "tRNS":
+			return true
+		case "IDAT", "IEND":
+			return false
+		}
+		if n > int64(len(data)-i-12) {
+			return false
+		}
+		i += 12 + int(n)
+	}
+	return false
+}
+
+// gifInterlaced reports whether the first frame of a GIF file is
+// interlaced, or the file cannot be read as far as it.
+func gifInterlaced(data []byte) bool {
+	// The header and the logical screen's descriptor, then its colour
+	// table, if any.
+	if len(data) < 13 {
+		return true
+	}
+	i := 13
+	if data[10]&0x80 != 0 {
+		i += 3 << (data[10]&7 + 1)
+	}
+	for i < len(data) {
+		switch data[i] {
+		case 0x2c:
+			// The frame's descriptor: where it is, its size, and its flags.
+			return i+9 >= len(data) || data[i+9]&0x40 != 0
+		case 0x21:
+			// An extension: its label, then blocks that each give their
+			// length, up to one of none.
+			i += 2
+			for i < len(data) && data[i] != 0 {
+				i += 1 + int(data[i])
+			}
+			i++
+		default:
+			return true
+		}
+	}
+	return true
 }
 
 // jpegCost reckons what Go's JPEG decoder allocates for a JPEG file, from
