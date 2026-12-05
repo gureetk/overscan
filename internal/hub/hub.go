@@ -690,13 +690,15 @@ type session struct {
 	resources map[int]string // HLS segments, playlists and keys by index
 	indexes   map[string]int // and back
 	next      int
-	turn      *fileTurn  // a film's or an episode's request to its source now, nil if none
+	turn      *fileTurn  // the request that plays its one stream now, nil if none (D64, D166)
 	screens   []*session // for a shared tuner, the screens that play from it (D93)
 }
 
-// fileTurn is a request of a film's or an episode's session to its source.
-// A session makes one at a time: a new one, as when the player seeks, ends
-// the one before and waits until it is done (D64).
+// fileTurn is a request of a session for its one stream: a film's or an
+// episode's request to its source (D64), a past programme's (D81), or a
+// request for a live channel's link (D166). A session makes one at a time:
+// a new one, as when the player seeks or connects again, ends the one
+// before and waits until it is done.
 type fileTurn struct {
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -1118,13 +1120,15 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.openChannel(w, r, c, token, entry, continuous)
 		return
 	}
-	// The request goes on with a session that is open, and takes its
-	// place before a source that resolves is asked for anything.
-	if err := h.begin(s); err != nil {
+	// The request goes on with a session that is open. It takes the
+	// session's turn, which ends the request before it, and its place,
+	// before a source that resolves is asked for anything.
+	ctx, done, err := h.linkTurn(w, r, s)
+	if err != nil {
 		h.noPlace(w, s, err)
 		return
 	}
-	defer h.finish(s)
+	defer done()
 	target := s.streamURL
 	if continuous {
 		// Players reconnect to a continuous stream on their own when it
@@ -1138,15 +1142,37 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// A source's link can lapse once played, so a new
 			// connection gets a new one, as a box's does. A playlist
 			// that the player fetches again keeps the one it has.
-			res, err := h.resolve(r.Context(), s.sourceID, PlaysChannel, s.ref)
+			res, err := h.resolve(ctx, s.sourceID, PlaysChannel, s.ref)
 			if err != nil {
-				h.resolveFailed(w, r, "channel", s.channel, s.sourceID, s.deviceID, err)
+				// A request that a newer one ended has no one to tell.
+				if ctx.Err() == nil {
+					h.resolveFailed(w, r, "channel", s.channel, s.sourceID, s.deviceID, err)
+				}
 				return
 			}
 			target = res.Address
 		}
 	}
-	h.copyIn(r.Context(), w, s, target, continuous)
+	h.copyIn(ctx, w, s, target, continuous)
+}
+
+// linkTurn begins a request for a live channel's link itself, as beginTurn
+// does. A link plays one stream at a time (D166): the request ends the one
+// before it and waits until that is done, so that the session's stream is
+// one connection to its source, one read of its buffer and one transcode,
+// however often its link is asked for. The newest plays, since a player
+// that connects again has given up the connection that it had, whether or
+// not it has closed it. The parts of an HLS stream are not links
+// themselves, and are fetched side by side.
+func (h *Hub) linkTurn(w http.ResponseWriter, r *http.Request, s *session) (ctx context.Context, done func(), err error) {
+	h.mu.Lock()
+	playing := s.turn != nil
+	h.mu.Unlock()
+	if ctx, done, err = h.beginTurn(r.Context(), s, w); err == nil && playing {
+		h.log.Info("a stream's link was asked for again while it played, so the request before it ended",
+			s.what(), s.channel, "source", h.source(s.sourceID).Name, "device", s.deviceID)
+	}
+	return ctx, done, err
 }
 
 // holdOrStop answers ?hold=1 on a live link, which keeps its session while

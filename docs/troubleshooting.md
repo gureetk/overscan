@@ -57,6 +57,8 @@ What to check when something goes wrong, by what you see. [guide.md](guide.md) s
 
 **A channel has disappeared from the boxes, and *Live TV* says *Hidden until it plays*.** Its stream failed to start, and it was hidden until it plays again, on *Overview* → *Channels that failed* or its panel. Show it again there, or give it a backup: it shows again by itself once its stream plays, as another channel's backup or a merged copy.
 
+**A channel stops on one player when another opens the same link.** A channel's link plays one stream at a time (D166): a request for it while it plays ends the one before, which is what a player that connects again needs. The log says `a stream's link was asked for again while it played, so the request before it ended`. A link copied from one player to another makes the two take the stream from each other. Every box, Stalker app and player gets links of its own from Overscan, and each then counts as a stream.
+
 **A channel stutters, skips or jumps back.** Set it to be repaired on *Live TV* (D57): its stream then goes through ffmpeg, which the log's start lines say it found.
 
 **A transcoded channel stutters, or the *Overview* says *Falls behind*.** This server's processor cannot make the stream as fast as it comes. The log says `ffmpeg transcodes a live stream more slowly than it comes`, with how fast it went. On *Settings* → *Transcoding*, a profile with a smaller size, at most 30 pictures a second, or H.264 rather than HEVC takes less of it; so do transcoding fewer channels at once, and the server's graphics (D148). A channel that a device plays as it is can be set never to be transcoded (D147).
