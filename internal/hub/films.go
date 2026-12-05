@@ -72,26 +72,20 @@ func (h *Hub) softwareEncodes(ctx context.Context, p streamprofile.Profile) bool
 
 // roomToEncode reports whether a transcode of a title to p could start now
 // for deviceID: on the graphics, or in software, each below its number at a
-// time, as the transcodes of other devices count.
+// time, as the take counts them (loadOf).
 func (h *Hub) roomToEncode(ctx context.Context, deviceID int64, p streamprofile.Profile) bool {
-	if h.gpuTranscodes(ctx, p) && h.gpuOthers(deviceID) < h.gpuCap(ctx) {
+	if h.gpuTranscodes(ctx, p) && h.gpuLoad(deviceID) < h.gpuCap(ctx) {
 		return true
 	}
-	return h.softwareEncodes(ctx, p) && h.encodesElsewhere(deviceID) < h.transcodeCap(ctx)
+	return h.softwareEncodes(ctx, p) && h.encodeLoad(deviceID) < h.transcodeCap(ctx)
 }
 
-// gpuOthers counts the transcodes on the graphics of devices other than
-// deviceID.
-func (h *Hub) gpuOthers(deviceID int64) int {
+// gpuLoad returns how many transcodes on the graphics a new one for
+// deviceID waits for, as loadOf says.
+func (h *Hub) gpuLoad(deviceID int64) int {
 	h.encodeMu.Lock()
 	defer h.encodeMu.Unlock()
-	n := 0
-	for id, c := range h.gpuEncodes {
-		if id != deviceID {
-			n += c
-		}
-	}
-	return n
+	return loadOf(h.gpuEncodes, deviceID)
 }
 
 // filmCodec names a file's video as the test of the graphics does, "-" for

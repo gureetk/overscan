@@ -318,8 +318,8 @@ func TestEncodeCount(t *testing.T) {
 	if h.hub.takeEncode(8, 2) {
 		t.Error("room for a third transcode with room for two")
 	}
-	if n := h.hub.encodesElsewhere(8); n != 2 {
-		t.Errorf("%d transcodes elsewhere", n)
+	if n := h.hub.encodeLoad(8); n != 2 {
+		t.Errorf("a device waits for %d transcodes", n)
 	}
 	h.hub.endEncode(7)
 	if !h.hub.takeEncode(8, 2) {

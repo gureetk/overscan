@@ -23,8 +23,9 @@ import (
 // of the file (D68), scaled down to 1080p and mapped from a high dynamic
 // range to the standard one. That takes a strong processor, so it starts
 // off, and the setting caps how many titles it transcodes at once. A
-// device's own transcodes do not count against the cap: a box plays one
-// title at a time, and the stream it starts ends the one before.
+// device's first transcode does not count against the cap, since a box
+// that changes title starts the next transcode before it has ended the
+// one before (D169); every other does.
 
 const (
 	// encodeJudgeAfter is how long ffmpeg works on a transcode before the
@@ -123,18 +124,15 @@ func (h *Hub) transcodeCap(ctx context.Context) int {
 	return n
 }
 
-// encodesElsewhere returns how many transcodes run for devices other than
-// deviceID.
-func (h *Hub) encodesElsewhere(deviceID int64) int {
-	h.encodeMu.Lock()
-	defer h.encodeMu.Unlock()
-	return h.otherEncodes(deviceID)
-}
-
-// otherEncodes is encodesElsewhere for a caller that holds h.encodeMu.
-func (h *Hub) otherEncodes(deviceID int64) int {
-	n := 0
-	for id, c := range h.encodes {
+// loadOf returns how many transcodes a new one for deviceID waits for, of
+// those that counts holds by device: the transcodes of the other devices,
+// and the device's own beyond its first. A device that changes channel
+// starts its next transcode before it has ended the one that it leaves, so
+// one of its own does not count; the rest do, so that the server never runs
+// more than its number and one (D169).
+func loadOf(counts map[int64]int, deviceID int64) int {
+	n := max(counts[deviceID]-1, 0)
+	for id, c := range counts {
 		if id != deviceID {
 			n += c
 		}
@@ -142,12 +140,20 @@ func (h *Hub) otherEncodes(deviceID int64) int {
 	return n
 }
 
-// takeEncode counts a transcode for deviceID, if fewer than limit run for
-// other devices, and reports whether it did; endEncode counts it out.
+// encodeLoad returns how many transcodes in software a new one for deviceID
+// waits for, as loadOf says.
+func (h *Hub) encodeLoad(deviceID int64) int {
+	h.encodeMu.Lock()
+	defer h.encodeMu.Unlock()
+	return loadOf(h.encodes, deviceID)
+}
+
+// takeEncode counts a transcode for deviceID, if fewer than limit wait for
+// it (loadOf), and reports whether it did; endEncode counts it out.
 func (h *Hub) takeEncode(deviceID int64, limit int) bool {
 	h.encodeMu.Lock()
 	defer h.encodeMu.Unlock()
-	if h.otherEncodes(deviceID) >= limit {
+	if loadOf(h.encodes, deviceID) >= limit {
 		return false
 	}
 	h.encodes[deviceID]++
