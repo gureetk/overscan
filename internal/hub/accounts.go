@@ -354,7 +354,7 @@ func (h *Hub) RoomForChannel(ctx context.Context, entry store.PlayableEntry, dev
 }
 
 // noPlace answers a request of an open session that could not begin, err
-// saying why as begin, beginTurn and linkTurn do: a stream that had
+// saying why as begin and beginTurn do: a stream that had
 // stopped finds its account or its source full, or the session has ended.
 // Its player asks again.
 func (h *Hub) noPlace(w http.ResponseWriter, s *session, err error) {
@@ -362,10 +362,6 @@ func (h *Hub) noPlace(w http.ResponseWriter, s *session, err error) {
 	switch {
 	case errors.Is(err, errNoTurn):
 		// Its player went away, or its session ended, while it waited.
-	case errors.Is(err, errPlays):
-		// A request for the headers alone of a link that plays: the
-		// stream is there, and the source is not asked again for it.
-		w.WriteHeader(http.StatusOK)
 	case errors.Is(err, errEnded):
 		http.Error(w, "this stream has ended", http.StatusNotFound)
 	case errors.Is(err, ErrAccountLimit):

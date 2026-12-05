@@ -500,6 +500,12 @@ func (h *Hub) CutLink(playerID int64, entry store.PlayableEntry) string {
 // /live/<token>/<n>.ts, its segments.
 func (h *Hub) serveCut(w http.ResponseWriter, r *http.Request, c claims, token, resource string, isResource bool) {
 	s := h.lookup(c.nonce)
+	if !isResource && r.Method == http.MethodHead {
+		// The headers alone start nothing, as for a live link's
+		// (headLive).
+		h.headLive(w, r, c, s, false)
+		return
+	}
 	if !isResource {
 		if s == nil {
 			h.mu.Lock()
