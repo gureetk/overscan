@@ -11,6 +11,7 @@ package stalkertest
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -67,6 +68,9 @@ type Portal struct {
 	// GuideWait, if set, holds itv/get_epg_info's answer until it is
 	// closed.
 	GuideWait chan struct{}
+	// GuideDescription, if set, is the description of every programme
+	// that itv/get_epg_info gives.
+	GuideDescription string
 	// OneUseLinks makes a channel's link play once: a second request for
 	// it is refused, as a link whose token has lapsed.
 	OneUseLinks bool
@@ -361,7 +365,7 @@ func (p *Portal) guide(w http.ResponseWriter, period string) {
 				archive = "1"
 			}
 			data[ch.id] = append(data[ch.id], map[string]any{"id": ch.id + strconv.Itoa(i), "ch_id": ch.id,
-				"name": fmt.Sprintf("%s %d", ch.title, i), "descr": "A fictional programme.", "category": ch.title,
+				"name": fmt.Sprintf("%s %d", ch.title, i), "descr": cmp.Or(p.GuideDescription, "A fictional programme."), "category": ch.title,
 				"start_timestamp": strconv.FormatInt(at.Unix(), 10), "stop_timestamp": strconv.FormatInt(at.Add(ch.length).Unix(), 10),
 				"mark_archive": archive})
 		}

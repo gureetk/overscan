@@ -314,8 +314,16 @@ func (g *Reader) fillStalker(ctx context.Context, src source.Settings, id int64,
 		if len(ours) == 0 {
 			return nil
 		}
-		return m.keep(ctx, xmltv.Programme{Channel: channelID, Start: p.Start, Stop: p.Stop, Title: p.Title,
-			Desc: p.Description, Category: p.Category}, ours, w)
+		// The portal's text is kept as a guide's XML is: on one line,
+		// and no longer.
+		prog := xmltv.Programme{Channel: channelID, Start: p.Start, Stop: p.Stop,
+			Title: xmltv.Clean(p.Title, xmltv.MaxNameLen), Desc: xmltv.Clean(p.Description, xmltv.MaxDescLen),
+			Category: xmltv.Clean(p.Category, xmltv.MaxNameLen)}
+		if prog.Title == "" {
+			m.skipped++
+			return nil
+		}
+		return m.keep(ctx, prog, ours, w)
 	})
 	programmes, matched := w.Count()
 	return Result{Channels: matched, Programmes: programmes, Skipped: skipped + m.skipped, Listed: len(listed)}, err

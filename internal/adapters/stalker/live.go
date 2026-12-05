@@ -23,6 +23,9 @@ const (
 	MaxChannels = 50_000
 	// MaxGuideBytes caps a guide read as it comes.
 	MaxGuideBytes = 1 << 30
+	// maxGuideValue caps a value of a guide, such as a programme, as it is
+	// read: the JSON reader holds a value whole while it reads it.
+	maxGuideValue = 1 << 20
 	// pageSize is how many items a page of a portal's list holds (section
 	// 1).
 	pageSize = 14
@@ -293,12 +296,68 @@ func (c *Client) openGuide(ctx context.Context, s session, hours int) (io.ReadCl
 	}{r, body}, nil
 }
 
+// errGuideValue is the error for a guide with a value longer than
+// maxGuideValue.
+var errGuideValue = fmt.Errorf("a value of the portal's guide is longer than %d MiB", maxGuideValue>>20)
+
+// guideDecoder reads a guide's JSON, with no value longer than
+// maxGuideValue.
+type guideDecoder struct {
+	*json.Decoder
+	in *valueReader
+}
+
+func newGuideDecoder(r io.Reader) guideDecoder {
+	in := &valueReader{r: r}
+	return guideDecoder{json.NewDecoder(in), in}
+}
+
+func (d guideDecoder) Token() (json.Token, error) {
+	tok, err := d.Decoder.Token()
+	d.in.n = 0
+	return tok, err
+}
+
+func (d guideDecoder) Decode(v any) error {
+	err := d.Decoder.Decode(v)
+	d.in.n = 0
+	return err
+}
+
+// valueReader is what a guide's JSON reader reads from. It counts the
+// bytes read since the reader last gave a token or a value, and fails past
+// maxGuideValue, so that no value is held whole beyond it. The reader
+// reads ahead into a buffer of its own, which a guide of short values
+// keeps small, so the count is a little short of the value's length.
+type valueReader struct {
+	r io.Reader
+	n int
+}
+
+func (v *valueReader) Read(p []byte) (int, error) {
+	if v.n >= maxGuideValue {
+		return 0, errGuideValue
+	}
+	n, err := v.r.Read(p[:min(len(p), maxGuideValue-v.n)])
+	v.n += n
+	return n, err
+}
+
+// guideError is the error for a guide that cannot be read on: one past a
+// cap says so, and any other is no JSON.
+func guideError(err error) error {
+	if errors.Is(err, errGuideValue) || errors.Is(err, ErrTooLarge) {
+		return fmt.Errorf("itv/get_epg_info: %w", err)
+	}
+	return fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+}
+
 // readGuide reads {"js":{"data":{"<channel>":[programme, ...], ...}}} a
 // programme at a time.
 func readGuide(r io.Reader, each func(string, Programme) error) (int, error) {
-	dec := json.NewDecoder(r)
+	dec := newGuideDecoder(r)
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return 0, fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+		return 0, guideError(err)
 	}
 	if err := enter(dec, "js"); err != nil {
 		return 0, err
@@ -310,12 +369,12 @@ func readGuide(r io.Reader, each func(string, Programme) error) (int, error) {
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
-			return skipped, fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+			return skipped, guideError(err)
 		}
 		channelID, _ := key.(string)
 		tok, err := dec.Token()
 		if err != nil {
-			return skipped, fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+			return skipped, guideError(err)
 		}
 		if d, ok := tok.(json.Delim); !ok || d != '[' {
 			if d == '{' {
@@ -328,7 +387,7 @@ func readGuide(r io.Reader, each func(string, Programme) error) (int, error) {
 		for dec.More() {
 			var p programmeJSON
 			if err := dec.Decode(&p); err != nil {
-				return skipped, fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+				return skipped, guideError(err)
 			}
 			name := strings.TrimSpace(string(p.Name))
 			if name == "" || p.Start <= 0 || p.Stop <= p.Start || p.Stop-p.Start > 7*24*3600 {
@@ -344,7 +403,7 @@ func readGuide(r io.Reader, each func(string, Programme) error) (int, error) {
 			}
 		}
 		if _, err := dec.Token(); err != nil { // the closing ]
-			return skipped, fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+			return skipped, guideError(err)
 		}
 	}
 	return skipped, nil
@@ -353,16 +412,16 @@ func readGuide(r io.Reader, each func(string, Programme) error) (int, error) {
 // enter moves dec, which is inside an object, into the object that is its
 // member name. A member that is not an object, such as an empty list or
 // false, or no such member, gives errEmptyGuide.
-func enter(dec *json.Decoder, name string) error {
+func enter(dec guideDecoder, name string) error {
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
-			return fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+			return guideError(err)
 		}
 		if key == name {
 			tok, err := dec.Token()
 			if err != nil {
-				return fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+				return guideError(err)
 			}
 			if d, ok := tok.(json.Delim); ok && d == '{' {
 				return nil
@@ -376,7 +435,7 @@ func enter(dec *json.Decoder, name string) error {
 		}
 		var skip json.RawMessage
 		if err := dec.Decode(&skip); err != nil {
-			return fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+			return guideError(err)
 		}
 	}
 	return errEmptyGuide
@@ -387,11 +446,11 @@ func enter(dec *json.Decoder, name string) error {
 var errEmptyGuide = errors.New("the portal's guide is empty")
 
 // skipRest reads the rest of the array or object that dec has entered.
-func skipRest(dec *json.Decoder) error {
+func skipRest(dec guideDecoder) error {
 	for depth := 1; depth > 0; {
 		tok, err := dec.Token()
 		if err != nil {
-			return fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+			return guideError(err)
 		}
 		if d, ok := tok.(json.Delim); ok {
 			if d == '[' || d == '{' {
