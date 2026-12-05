@@ -26,7 +26,7 @@ Version 0, in M1, covers what the first page needs: a session, the channel list,
 | `overlaps` | 409 | The channel records at that time already ([D101](../decisions.md)). |
 | `pin_required` | 403 | The channel, film or series is locked: send the parental PIN ([D55](../decisions.md), [D85](../decisions.md)). |
 | `pin_wrong` | 403 | The PIN is not the account's, or not the profile's. |
-| `pin_locked` | 429 | Five wrong PINs in 15 minutes: `Retry-After` says how many seconds the box must wait before it tries again. |
+| `pin_locked` | 429 | Five wrong PINs in 15 minutes, counting those that are still being checked: `Retry-After` says how many seconds the box must wait before it tries again. |
 | `limit` | 503 | The channel's, film's or episode's source has no free connection ([D36](../decisions.md)). |
 | `busy` | 503 | The film's or episode's video must be transcoded, and the server transcodes as many titles as it may at once ([D73](../decisions.md)). |
 | `source` | 502 | A Stalker portal could not be read for a part of its shelf, or gave no address for the film or episode ([D77](../decisions.md)). |
