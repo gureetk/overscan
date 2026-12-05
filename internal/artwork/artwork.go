@@ -350,7 +350,7 @@ func (c *Cache) get(address, userAgent string, publicOnly bool) ([]byte, error) 
 
 // write keeps data under name, whole or not at all.
 func (c *Cache) write(name string, data []byte) error {
-	tmp, err := os.CreateTemp(c.dir, ".artwork-*")
+	tmp, err := os.CreateTemp(c.dir, tempPrefix+"*")
 	if err != nil {
 		return err
 	}
