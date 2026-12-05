@@ -147,7 +147,7 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 			}
 		}
 		if c.shift && continuous {
-			opening.shift = h.openShift(r.Context(), c, entry.Name)
+			opening.shift = h.openShift(r.Context(), entry.Name)
 		}
 		s, err := h.admit(c, opening)
 		if s != opening {

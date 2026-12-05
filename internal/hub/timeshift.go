@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	mathrand "math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -580,7 +581,7 @@ func (h *Hub) UseTimeshift(dir string) error {
 		return err
 	}
 	for _, e := range entries {
-		// A buffer is a folder named by its session's nonce, in hex.
+		// A buffer is a folder named by a number, in hex.
 		if _, err := strconv.ParseUint(e.Name(), 16, 64); err == nil && e.IsDir() {
 			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
 		}
@@ -591,8 +592,11 @@ func (h *Hub) UseTimeshift(dir string) error {
 
 // openShift makes the timeshift buffer of a box's session that is about
 // to open, while timeshift is on; nil if it is off, or the buffer cannot
-// be made, and the channel then plays as it comes.
-func (h *Hub) openShift(ctx context.Context, c claims, name string) *shift {
+// be made, and the channel then plays as it comes. Each buffer has a
+// folder of its own: requests that open one link at the same moment each
+// make a buffer, and those that do not open the session close their own,
+// which must not be the folder of the one that plays.
+func (h *Hub) openShift(ctx context.Context, name string) *shift {
 	if h.shiftDir == "" {
 		return nil
 	}
@@ -604,7 +608,7 @@ func (h *Hub) openShift(ctx context.Context, c claims, name string) *shift {
 	if minutes == 0 {
 		return nil
 	}
-	b, err := newShift(filepath.Join(h.shiftDir, strconv.FormatUint(c.nonce, 16)), time.Duration(minutes)*time.Minute, h.now)
+	b, err := newShift(filepath.Join(h.shiftDir, strconv.FormatUint(mathrand.Uint64(), 16)), time.Duration(minutes)*time.Minute, h.now)
 	if err != nil {
 		h.log.Warn("cannot make a timeshift buffer, so the channel plays as it comes", "channel", name, "error", err)
 		return nil
