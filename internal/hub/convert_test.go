@@ -300,8 +300,9 @@ func TestPlaysAsItIs(t *testing.T) {
 	if err != nil || pb.Converted || !strings.HasSuffix(pb.Path, ".mkv") || pb.Duration < 11.9 {
 		t.Fatalf("Prepare = %+v, %v", pb, err)
 	}
-	// The probe opened the session, which the box's request goes on with.
-	if s := h.hub.Streams(); len(s) != 1 || s[0].Playing {
+	// The probe opened the session, which the box's request goes on with,
+	// and which keeps its place for that request.
+	if s := h.hub.Streams(); len(s) != 1 || !s[0].Playing {
 		t.Errorf("streams %+v", s)
 	}
 	resp := get(t, h.front.URL+pb.Path)
@@ -374,6 +375,90 @@ func TestPrepareAtTheLimit(t *testing.T) {
 	}
 	if _, err := h.hub.Prepare(context.Background(), 7, h.film, media.MAG322, nil); !errors.Is(err, ErrLimit) {
 		t.Errorf("Prepare at the limit: %v", err)
+	}
+}
+
+// A film whose file the server reads before its box asks for it keeps the
+// place that the read had, so that another device does not take it between
+// the two; for a moment, and no longer.
+func TestPreparedFilmKeepsItsPlace(t *testing.T) {
+	h := converting(t, 1, "aac")
+	ctx := context.Background()
+	pb, err := h.hub.Prepare(ctx, 7, h.film, media.MAG322, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := get(t, h.itemLink(8, h.episode))
+	if text := body(t, resp); resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(text, "no free connection") {
+		t.Fatalf("another device, between the read and the box's request: %s %q", resp.Status, text)
+	}
+	resp = get(t, h.front.URL+pb.Path)
+	if got := body(t, resp); resp.StatusCode != http.StatusOK || len(got) != len(h.files.content) {
+		t.Fatalf("the box's request: %s, %d bytes", resp.Status, len(got))
+	}
+	h.waitIdle()
+
+	// A box that does not ask keeps the place no longer than a new stream
+	// does.
+	if _, err := h.hub.Prepare(ctx, 8, h.episode, media.MAG322, nil); err != nil {
+		t.Fatal(err)
+	}
+	if resp := get(t, h.front.URL+pb.Path); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("the film, just after the read for another box: %s", resp.Status)
+	}
+	h.advance(openingGrace)
+	resp = get(t, h.front.URL+pb.Path)
+	if got := body(t, resp); resp.StatusCode != http.StatusOK || len(got) != len(h.files.content) {
+		t.Errorf("the film, once the other box did not ask: %s, %d bytes", resp.Status, len(got))
+	}
+	h.files.mu.Lock()
+	most := h.files.most
+	h.files.mu.Unlock()
+	if most != 1 {
+		t.Errorf("%d requests at once to a source that takes 1", most)
+	}
+}
+
+// A converted film that stopped takes a place again as one that plays as
+// it is does (D164): while another device has the source's one connection,
+// the source is asked neither for its stream nor for where its stream
+// starts from a time.
+func TestConvertedFilmWaitsForItsPlace(t *testing.T) {
+	h := converting(t, 1, "dca", "aac")
+	pb, err := h.hub.Prepare(context.Background(), 7, h.film, media.MAG322, nil)
+	if err != nil || !pb.Converted || pb.Transcoded {
+		t.Fatalf("Prepare = %+v, %v", pb, err)
+	}
+	h.stopThenAnotherPlays(pb)
+	for what, path := range map[string]string{"stream": pb.Path, "start from a time": pb.StartPath + "?t=5"} {
+		resp := get(t, h.front.URL+path)
+		if text := body(t, resp); resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(text, "no free connection") {
+			t.Errorf("the converted film's %s, while another device plays: %s %q", what, resp.Status, text)
+		}
+	}
+	h.files.mu.Lock()
+	most := h.files.most
+	h.files.mu.Unlock()
+	if most != 1 {
+		t.Errorf("%d requests at once to a source that takes 1", most)
+	}
+}
+
+// stopThenAnotherPlays starts the prepared film on its box and stops it,
+// and then has another device play an episode from the same source, which
+// it goes on playing until the test ends.
+func (h *itemHarness) stopThenAnotherPlays(pb Playback) {
+	h.t.Helper()
+	first := get(h.t, h.front.URL+pb.Path)
+	if _, err := io.ReadFull(first.Body, make([]byte, 188)); err != nil {
+		h.t.Fatalf("the film: %s, %v", first.Status, err)
+	}
+	first.Body.Close()
+	h.waitIdle()
+	other := get(h.t, h.itemLink(8, h.episode))
+	h.t.Cleanup(func() { other.Body.Close() })
+	if _, err := io.ReadFull(other.Body, make([]byte, 1000)); err != nil {
+		h.t.Fatalf("another device: %s, %v", other.Status, err)
 	}
 }
 
