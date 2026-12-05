@@ -29,6 +29,8 @@ export interface Session {
   mac: string;
   /** The code of the box's request to pair, while it waits. */
   code?: string;
+  /** Another asker's request to pair waits under the box's MAC address, so the box has no code yet (D165). */
+  held?: boolean;
   /** A new secret for the box to keep. */
   secret?: string;
   token?: string;

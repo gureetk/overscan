@@ -34,12 +34,14 @@ Version 0, in M1, covers what the first page needs: a session, the channel list,
 
 ## Identity and pairing
 
-A box is known by its MAC address and paired with a secret that it keeps, so that a copied MAC address alone is not enough ([D39](../decisions.md)). The page keeps the secret in a cookie, which the browser sends only with the page's own files, and in a file in the box's own storage, and either restores the other ([D38](../decisions.md)). It sends the MAC address and the secret to start a session:
+A box is known by its MAC address and paired with a secret that it keeps, so that a copied MAC address alone is not enough ([D39](../decisions.md)). It is paired only by the code that it shows, which the administrator approves ([D165](../decisions.md)). The page keeps the secret in a cookie, which the browser sends only with the page's own files, and in a file in the box's own storage, and either restores the other ([D38](../decisions.md)). It sends the MAC address and the secret to start a session:
 
-- A box without the right secret asks to be paired. The answer gives it a new secret to keep and a six-digit code to show, and the box is recorded as pending. The administrator approves it with `overscan devices approve <code>`, or with its MAC address if the box has never been paired. While it waits, the box asks again every few seconds with its new secret, and gets the same code.
-- Once approved, the box is paired with that secret, and its next session gets a token.
-- A box that was approved by its MAC address before it first loaded the page, for instance before version 0.0.5, is paired at its first session, whose answer gives it a secret to keep.
+- A box without the right secret asks to be paired. The answer gives it a new secret to keep and a six-digit code to show, and a box that is not known yet is recorded as pending. The administrator approves the code, on the *Devices* page or with `overscan devices approve <code>`. While it waits, the box asks again every few seconds with its new secret, and gets the same code.
+- Once its code is approved, the box is paired with that secret, and its next session gets a token.
+- Approving a MAC address pairs nothing. A box whose device was approved by its MAC address before it first loaded the page asks to be paired as any other does, and shows its code.
+- A request to pair is kept for five minutes against askers that do not hold its secret, so that the code on the box and the code that the administrator sees stay the same one. Such an asker is told to wait, with `"held": true` and no code, and asks again. After the five minutes, an asker's request takes the place of the one that waited.
 - A paired box that has lost its secret, or another box with the same MAC address, asks to be paired again, and the paired box carries on meanwhile. Approving the new request by its code replaces the pairing and ends the old box's sessions.
+- Unpairing, on the *Devices* page or with `overscan devices unpair <mac>`, forgets a box's secret: its sessions end, and it asks to be paired again.
 - The Stalker API refuses the MAC address of a paired box: a Stalker client needs a MAC address of its own.
 
 A session gives the box a token, which every other call sends as `Authorization: Bearer <token>`. A token lasts 24 hours, and ends sooner if the box is paired again. The server signs tokens with a key that it holds in memory, so a restart ends every session. On `unauthorized`, the page starts a new session and repeats the call.
@@ -69,13 +71,15 @@ The answer says whether the box may use Overscan. For an approved box with its s
 }
 ```
 
-`expires` is when the token stops working, in Unix seconds. `label` is the name that the administrator gave the box, if any, and `version` is the server's. A box paired at this session also gets `"secret"`, to keep. `ends`, when the box's account has an end date, is that end, in Unix seconds ([D95](../decisions.md)).
+`expires` is when the token stops working, in Unix seconds. `label` is the name that the administrator gave the box, if any, and `version` is the server's. `ends`, when the box's account has an end date, is that end, in Unix seconds ([D95](../decisions.md)).
 
 A box that asks to be paired, or waits for approval, gets `"state": "pending"` with the `code` to show, and a new `secret` to keep if it has just asked:
 
 ```json
 {"state": "pending", "mac": "00:1A:79:12:34:56", "code": "481930", "secret": "<secret>", "version": "v0.0.5"}
 ```
+
+A box that asks while another asker's request to pair waits under its MAC address gets `"state": "pending"` with `"held": true` and neither a code nor a secret; so does one that asks while too many devices wait for approval, without `held`. The page says so, and asks again.
 
 A blocked box gets `"state": "blocked"`. An approved box whose account has passed its end date gets `"state": "expired"` with `ends`; the page says that the account has ended and asks again now and then, and the box's other calls answer `expired` until the account has a later end date, or none. None of these gets a token.
 

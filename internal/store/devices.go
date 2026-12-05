@@ -206,12 +206,12 @@ func (s *Store) SeeDevice(ctx context.Context, mac, model string, at time.Time) 
 }
 
 // ApproveDevice approves the device with the given MAC address for an
-// account, adding the device if it is not known yet, so a box can be approved
-// before it first connects. A non-empty label replaces the device's label.
-// An unpaired device with a request to pair is paired with that request's
-// secret at the given time; a paired device keeps its secret, and a request
-// to pair it again waits for ApprovePairing.
-func (s *Store) ApproveDevice(ctx context.Context, mac string, accountID int64, label string, at time.Time) (Device, error) {
+// account, adding the device if it is not known yet, so a Stalker client
+// can be approved before it first connects. A non-empty label replaces the
+// device's label. It pairs nothing (D165): a paired device keeps its
+// secret, and a request to pair that waits under the address goes on
+// waiting for ApprovePairing, whether the device is paired or not.
+func (s *Store) ApproveDevice(ctx context.Context, mac string, accountID int64, label string) (Device, error) {
 	m, err := ParseMAC(mac)
 	if err != nil {
 		return Device{}, err
@@ -219,21 +219,14 @@ func (s *Store) ApproveDevice(ctx context.Context, mac string, accountID int64, 
 	if err := s.checkAccount(ctx, accountID); err != nil {
 		return Device{}, err
 	}
-	// The right-hand sides all see the row as it was.
 	return s.queryDevice(ctx, m, `
 		INSERT INTO devices (mac, state, account_id, label) VALUES (?1, 'approved', ?2, ?3)
 		ON CONFLICT (mac) DO UPDATE SET
 			state = 'approved',
 			account_id = excluded.account_id,
-			label = CASE WHEN excluded.label <> '' THEN excluded.label ELSE devices.label END,
-			secret_hash = COALESCE(devices.secret_hash, devices.pairing_hash),
-			paired_at = CASE WHEN devices.secret_hash IS NULL AND devices.pairing_hash IS NOT NULL
-				THEN ?4 ELSE devices.paired_at END,
-			pairing_code = CASE WHEN devices.secret_hash IS NULL THEN NULL ELSE devices.pairing_code END,
-			pairing_hash = CASE WHEN devices.secret_hash IS NULL THEN NULL ELSE devices.pairing_hash END,
-			pairing_at = CASE WHEN devices.secret_hash IS NULL THEN NULL ELSE devices.pairing_at END
+			label = CASE WHEN excluded.label <> '' THEN excluded.label ELSE devices.label END
 		RETURNING `+deviceColumns,
-		m, accountID, label, formatTime(at))
+		m, accountID, label)
 }
 
 // ApprovePairing approves, for an account, the device whose request to pair
@@ -297,22 +290,21 @@ func (s *Store) RequestPairing(ctx context.Context, mac, model, code, secretHash
 	return d, err
 }
 
-// AdoptSecret pairs an approved device that has no secret yet, such as a box
-// approved by its MAC address before it first ran the MAG page, with the
-// secret whose hash is secretHash, at the given time. It returns ErrNotFound
-// unless the device is approved and unpaired.
-func (s *Store) AdoptSecret(ctx context.Context, mac, secretHash string, at time.Time) (Device, error) {
+// UnpairDevice forgets the secret of the device with the given MAC address,
+// so that the box that holds it is let in no more and asks to be paired
+// again, as any other asker under the address does (D165). The device
+// keeps its state, its account and what else was set for it. It returns
+// ErrNotFound for an unknown device, or one that is not paired.
+func (s *Store) UnpairDevice(ctx context.Context, mac string) (Device, error) {
 	m, err := ParseMAC(mac)
 	if err != nil {
 		return Device{}, err
 	}
 	return s.queryDevice(ctx, m, `
-		UPDATE devices SET
-			secret_hash = ?2, paired_at = ?3,
-			pairing_code = NULL, pairing_hash = NULL, pairing_at = NULL
-		WHERE mac = ?1 AND state = 'approved' AND secret_hash IS NULL
+		UPDATE devices SET secret_hash = NULL, paired_at = NULL
+		WHERE mac = ?1 AND secret_hash IS NOT NULL
 		RETURNING `+deviceColumns,
-		m, secretHash, formatTime(at))
+		m)
 }
 
 // BlockDevice blocks the device with the given MAC address, adding the

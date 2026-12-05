@@ -173,6 +173,7 @@ type sessionResponse struct {
 	MAC     string            `json:"mac"`
 	Code    string            `json:"code,omitempty"`   // the code of the box's request to pair
 	Secret  string            `json:"secret,omitempty"` // a new secret for the box to keep
+	Held    bool              `json:"held,omitempty"`   // another asker's request to pair waits under the address
 	Token   string            `json:"token,omitempty"`
 	Expires int64             `json:"expires,omitempty"` // Unix seconds
 	Label   string            `json:"label,omitempty"`
@@ -182,14 +183,21 @@ type sessionResponse struct {
 	Version string `json:"version"`
 }
 
-// session answers POST session (D39). A paired box that sends its secret
-// gets a token. An approved box that was never paired, such as one approved
-// by its MAC address before it first loaded the page, is paired at once with
-// a new secret. A box that waits for its request to pair to be approved gets
-// its code again. Any other box asks to be paired: it gets a new secret to
-// keep and a code to show, and its request replaces any earlier one for the
-// same MAC address. A blocked box is told so, and so is an approved box
-// whose account has ended (D95).
+// pairingHold is how long a request to pair is kept against askers that do
+// not hold its secret, so that the code on the box that made it and the
+// code on the Devices page stay the same one while the administrator
+// compares them (D165).
+const pairingHold = 5 * time.Minute
+
+// session answers POST session (D39, D165). A paired box that sends its
+// secret gets a token. A box that waits for its request to pair to be
+// approved gets its code again. Any other box asks to be paired, whether
+// its device is approved or not: it gets a new secret to keep and a code to
+// show, and its request replaces an earlier one for the same MAC address
+// that is older than pairingHold; while a newer one waits, it is told to
+// wait, and gets no code. A box is paired only when the administrator
+// approves the code that it shows. A blocked box is told so, and so is an
+// approved box whose account has ended (D95).
 func (a *API) session(w http.ResponseWriter, r *http.Request) {
 	// A JSON body cannot come from another site's page without a CORS
 	// preflight, which the API never grants, so a page elsewhere cannot
@@ -228,22 +236,15 @@ func (a *API) session(w http.ResponseWriter, r *http.Request) {
 			a.internalError(w, "look up account", err)
 			return
 		}
-	case !d.Paired() && d.State == store.DeviceApproved:
-		secret := newSecret()
-		paired, err := a.store.AdoptSecret(ctx, d.MAC, store.HashSecret(secret), a.now())
-		if err != nil {
-			a.internalError(w, "pair device", err)
-			return
-		}
-		a.log.Info("device paired", "mac", d.MAC, "label", d.Label)
-		resp.Secret = secret
-		if err := a.startSession(ctx, &resp, paired); err != nil {
-			a.internalError(w, "look up account", err)
-			return
-		}
 	case d.PairingHash != "" && secretMatches(req.Secret, d.PairingHash):
 		resp.Code = d.PairingCode
 		a.log.Debug("device waiting for approval", "mac", d.MAC, "code", d.PairingCode)
+	case d.PairingHash != "" && a.now().Sub(d.PairingAt) < pairingHold:
+		// Another asker's request waits under the address. An asker
+		// that could replace it at once could change the code between
+		// the administrator's look at the box and their approval.
+		resp.Held = true
+		a.log.Debug("device asks to be paired while another request under its address waits", "mac", d.MAC)
 	default:
 		secret := newSecret()
 		requested, err := a.requestPairing(ctx, d.MAC, model, store.HashSecret(secret))

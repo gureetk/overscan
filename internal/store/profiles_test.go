@@ -161,7 +161,7 @@ func TestProfiles(t *testing.T) {
 	if err := s.SetDeviceProfile(ctx, d.ID, alex.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a pending device given a profile: %v", err)
 	}
-	if d, err = s.ApproveDevice(ctx, d.MAC, householdID, "", at); err != nil || d.ProfileID != first.ID {
+	if d, err = s.ApproveDevice(ctx, d.MAC, householdID, ""); err != nil || d.ProfileID != first.ID {
 		t.Fatalf("approved: %+v, %v", d, err)
 	}
 	if err := s.SetDeviceProfile(ctx, d.ID, alex.ID); err != nil {
@@ -236,12 +236,11 @@ func TestNewAccountProfile(t *testing.T) {
 	}
 
 	// A device moved to another account leaves its profile behind.
-	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	alex, err := s.AddProfile(ctx, householdID, "Alex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:03", householdID, "", at)
+	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:03", householdID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +250,7 @@ func TestNewAccountProfile(t *testing.T) {
 	if err := s.SetDeviceProfile(ctx, d.ID, profiles[0].ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a profile of another account: %v", err)
 	}
-	if d, err = s.ApproveDevice(ctx, d.MAC, id, "", at); err != nil || d.ProfileID != profiles[0].ID {
+	if d, err = s.ApproveDevice(ctx, d.MAC, id, ""); err != nil || d.ProfileID != profiles[0].ID {
 		t.Errorf("moved to Guests, it plays as %d (%v), want %d", d.ProfileID, err, profiles[0].ID)
 	}
 	if p, _ := s.Profile(ctx, alex.ID); p.Devices != 0 {

@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -371,7 +372,7 @@ func TestStalkerCallsNeedAToken(t *testing.T) {
 			t.Errorf("%s from a device that waits for approval: %d, want 401", action, code)
 		}
 	}
-	if _, err := h.st.ApproveDevice(ctx, mac, 1, "", time.Now()); err != nil {
+	if _, err := h.st.ApproveDevice(ctx, mac, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, action := range actions {
@@ -381,6 +382,111 @@ func TestStalkerCallsNeedAToken(t *testing.T) {
 	}
 	if code := ask("stb/handshake"); code != http.StatusOK {
 		t.Errorf("the approved device's handshake: %d", code)
+	}
+}
+
+// A request for a box's session that names the MAC address of a Stalker
+// client takes nothing from it (D165): it waits with a code for the
+// administrator, the secret that it was handed opens nothing, and the
+// Stalker client goes on. Only approving the code pairs a box under the
+// address, and unpairing gives the address back.
+func TestStalkerClientKeepsItsAddress(t *testing.T) {
+	h := newRouteHarness(t)
+	const mac = "00:1A:79:00:00:32"
+	adminCall := func(path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/admin/v1/"+path, nil)
+		r.AddCookie(h.cookie)
+		r.Header.Set("X-CSRF-Token", h.csrf)
+		return h.serve(r)
+	}
+	handshake := func() int {
+		r := httptest.NewRequest("GET", "/stalker_portal/server/load.php?type=stb&action=handshake&JsHttpRequest=1-xml", nil)
+		r.AddCookie(&http.Cookie{Name: "mac", Value: url.QueryEscape(mac)})
+		return h.serve(r).Code
+	}
+	var session struct{ State, Code, Secret, Token string }
+	ask := func(secret string) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/device/v1/session", strings.NewReader(`{"mac":"`+mac+`","model":"MAG322","secret":"`+secret+`"}`))
+		r.Header.Set("Content-Type", "application/json")
+		rec := h.serve(r)
+		session.State, session.Code, session.Secret, session.Token = "", "", "", ""
+		if err := json.Unmarshal(rec.Body.Bytes(), &session); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("a request for a session: %d %s: %v", rec.Code, rec.Body, err)
+		}
+	}
+
+	if rec := adminCall("devices/" + mac + "/approve"); rec.Code != http.StatusOK {
+		t.Fatalf("approving the Stalker client: %d %s", rec.Code, rec.Body)
+	}
+	if code := handshake(); code != http.StatusOK {
+		t.Fatalf("the Stalker client's handshake: %d", code)
+	}
+
+	ask("")
+	if session.State != "pending" || session.Token != "" || len(session.Code) != 6 || session.Secret == "" {
+		t.Fatalf("a request for a session that names the address: %+v", session)
+	}
+	code, secret := session.Code, session.Secret
+	if ask(secret); session.State != "pending" || session.Token != "" || session.Code != code {
+		t.Errorf("with the secret that it was handed: %+v", session)
+	}
+	if code := handshake(); code != http.StatusOK {
+		t.Errorf("the Stalker client's handshake, after the request: %d", code)
+	}
+	// Approving the address again pairs nothing, and says that a box
+	// waits.
+	var device struct {
+		Paired      bool    `json:"paired"`
+		PairingCode *string `json:"pairing_code"`
+	}
+	rec := adminCall("devices/" + mac + "/approve")
+	if err := json.Unmarshal(rec.Body.Bytes(), &device); err != nil || rec.Code != http.StatusOK ||
+		device.Paired || device.PairingCode == nil || *device.PairingCode != code {
+		t.Errorf("approving the address again: %d %s: %v", rec.Code, rec.Body, err)
+	}
+	if ask(secret); session.Token != "" {
+		t.Errorf("after approval of the address: %+v", session)
+	}
+	if code := handshake(); code != http.StatusOK {
+		t.Errorf("the Stalker client's handshake, after approval of the address: %d", code)
+	}
+
+	// The administrator pairs a box by its code: the address is the
+	// box's from then on, until it is unpaired.
+	if rec := adminCall("pairings/" + code + "/approve"); rec.Code != http.StatusOK {
+		t.Fatalf("approving the code: %d %s", rec.Code, rec.Body)
+	}
+	if ask(secret); session.State != "approved" || session.Token == "" {
+		t.Errorf("the box, once its code is approved: %+v", session)
+	}
+	token := session.Token
+	if code := handshake(); code != http.StatusUnauthorized {
+		t.Errorf("the Stalker client's handshake, under a paired box's address: %d", code)
+	}
+	channels := func() int {
+		r := httptest.NewRequest("GET", "/api/device/v1/channels", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		return h.serve(r).Code
+	}
+	if code := channels(); code != http.StatusOK {
+		t.Errorf("the box's session: %d", code)
+	}
+	rec = adminCall("devices/" + mac + "/unpair")
+	if err := json.Unmarshal(rec.Body.Bytes(), &device); err != nil || rec.Code != http.StatusOK || device.Paired {
+		t.Fatalf("unpairing: %d %s: %v", rec.Code, rec.Body, err)
+	}
+	if code := channels(); code != http.StatusUnauthorized {
+		t.Errorf("the box's session, after it was unpaired: %d", code)
+	}
+	if ask(secret); session.State != "pending" || session.Token != "" || len(session.Code) != 6 {
+		t.Errorf("the box, after it was unpaired: %+v", session)
+	}
+	if code := handshake(); code != http.StatusOK {
+		t.Errorf("the Stalker client's handshake, after the box was unpaired: %d", code)
+	}
+	if rec := adminCall("devices/" + mac + "/unpair"); rec.Code != http.StatusConflict {
+		t.Errorf("unpairing a device that is not paired: %d %s", rec.Code, rec.Body)
 	}
 }
 

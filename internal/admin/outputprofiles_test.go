@@ -24,7 +24,7 @@ func TestOutputProfiles(t *testing.T) {
 	csrf := h[1]
 	hx := []string{"HX-Request", "true"}
 	ctx := context.Background()
-	if _, err := ta.st.ApproveDevice(ctx, "00:1A:79:00:00:01", store.HouseholdAccount, "Lounge", ta.clock); err != nil {
+	if _, err := ta.st.ApproveDevice(ctx, "00:1A:79:00:00:01", store.HouseholdAccount, "Lounge"); err != nil {
 		t.Fatal(err)
 	}
 

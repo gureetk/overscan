@@ -12,7 +12,7 @@ import (
 func TestStalkerToken(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
-	d, err := s.ApproveDevice(ctx, macA, 1, "", time.Unix(0, 0))
+	d, err := s.ApproveDevice(ctx, macA, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestCountDevices(t *testing.T) {
 	if _, err := s.SeeDevice(ctx, macA, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ApproveDevice(ctx, macB, 1, "", time.Unix(0, 0)); err != nil {
+	if _, err := s.ApproveDevice(ctx, macB, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.CountDevices(ctx, DevicePending); err != nil || n != 1 {
@@ -56,7 +56,7 @@ func TestCountDevices(t *testing.T) {
 func TestCaptureRequest(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
-	d, err := s.ApproveDevice(ctx, macA, 1, "", time.Unix(0, 0))
+	d, err := s.ApproveDevice(ctx, macA, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}

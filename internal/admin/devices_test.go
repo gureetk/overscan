@@ -207,6 +207,93 @@ func TestReplacingAPairing(t *testing.T) {
 	}
 }
 
+// Approving a MAC address pairs nothing (D165). Where a box waits with a
+// code under the address, the page offers both, says what each does, and
+// the box goes on waiting until its code is approved.
+func TestApprovingAMACAddressPairsNothing(t *testing.T) {
+	ta := newTestAdmin(t)
+	ta.setPassword("correct horse")
+	c, csrf := ta.signIn("correct horse")
+	ta.waitingDevices()
+	hx := []string{"HX-Request", "true"}
+
+	body := ta.do("GET", "/admin/devices", nil, c).Body.String()
+	for _, want := range []string{"Approve it if the box in front of you shows this code.", "Approve without pairing",
+		"This pairs nothing: a box running Overscan's page is paired by its code."} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+
+	rec := ta.do("POST", "/admin/devices/"+boxMAC+"/approve", url.Values{"csrf": {csrf}, "label": {"Phone"}}, c, hx...)
+	body = rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "Approved Phone ("+boxMAC+"). A box under this address waits with the code 246 810") {
+		t.Errorf("approving the address: status %d", rec.Code)
+	}
+	d := ta.device(boxMAC)
+	if d.State != store.DeviceApproved || d.Paired() || d.PairingCode != boxCode || d.PairingHash != store.HashSecret("box secret") {
+		t.Errorf("after approving the address: %+v", d)
+	}
+	// The row still waits, with words of its own.
+	for _, want := range []string{"Approved as Phone, and not paired. A box asks to be paired under its address: approve only if the box in front of you shows this code.",
+		"A Stalker client under this address stops working once a box is paired.", `<span class="code">246 810</span>`, ">Pair</button>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q for an approved device that a box asks to be paired as", want)
+		}
+	}
+	if strings.Contains(body, `action="/admin/devices/`+boxMAC+`/approve" hx-post="/admin/devices/`+boxMAC+`/approve" hx-target="#device-sections" hx-select="#device-sections" hx-swap="outerHTML">
+          <input type="hidden" name="csrf" value="`+csrf+`">
+          <button type="submit" title=`) {
+		t.Error("the page offers approval without pairing for a device that is approved already")
+	}
+	home := ta.do("GET", "/admin/", nil, c).Body.String()
+	if !strings.Contains(home, "A box asks to be paired under the address of Phone") || !strings.Contains(home, ">Pair</button>") {
+		t.Error("the overview does not say that a box asks to be paired under an approved device's address")
+	}
+
+	rec = ta.do("POST", "/admin/devices/pair", url.Values{"csrf": {csrf}, "code": {boxCode}}, c, hx...)
+	if d := ta.device(boxMAC); rec.Code != http.StatusOK || !d.Paired() || d.SecretHash != store.HashSecret("box secret") || d.Label != "Phone" {
+		t.Errorf("after approving the code: status %d, %+v", rec.Code, d)
+	}
+}
+
+// Unpairing mends a pairing without removing the device: the box's secret
+// is forgotten, and the device keeps the rest.
+func TestUnpairABox(t *testing.T) {
+	ta := newTestAdmin(t)
+	ta.setPassword("correct horse")
+	c, csrf := ta.signIn("correct horse")
+	ctx := context.Background()
+	ta.waitingDevices()
+	hx := []string{"HX-Request", "true"}
+	if _, err := ta.approveCode(ctx, boxCode, householdAccount, "Living room"); err != nil {
+		t.Fatal(err)
+	}
+	body := ta.do("GET", "/admin/devices", nil, c).Body.String()
+	if !strings.Contains(body, `action="/admin/devices/`+boxMAC+`/unpair"`) || !strings.Contains(body, "Its box shows a code again, and plays once you approve that code.") {
+		t.Error("the page offers no Unpair for a paired box")
+	}
+	if strings.Contains(body, `action="/admin/devices/`+clientMAC+`/unpair"`) {
+		t.Error("the page offers Unpair for a device that is not paired")
+	}
+
+	rec := ta.do("POST", "/admin/devices/"+boxMAC+"/unpair", url.Values{"csrf": {csrf}}, c, hx...)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Unpaired Living room ("+boxMAC+"). Its box shows a code again.") {
+		t.Errorf("unpair: status %d", rec.Code)
+	}
+	if d := ta.device(boxMAC); d.Paired() || d.State != store.DeviceApproved || d.Label != "Living room" || d.AccountID != householdAccount {
+		t.Errorf("after unpairing: %+v", d)
+	}
+	rec = ta.do("POST", "/admin/devices/"+boxMAC+"/unpair", url.Values{"csrf": {csrf}}, c, hx...)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Living room ("+boxMAC+") is not paired.") {
+		t.Errorf("unpairing it again: status %d", rec.Code)
+	}
+	rec = ta.do("POST", "/admin/devices/00:1A:79:00:00:55/unpair", url.Values{"csrf": {csrf}}, c, hx...)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("unpairing a device that is not known: status %d", rec.Code)
+	}
+}
+
 func TestAgo(t *testing.T) {
 	now := time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
 	for d, want := range map[time.Duration]string{
@@ -296,7 +383,7 @@ func (ta *testAdmin) checkedBoxes() (box, other store.Device) {
 	if err != nil {
 		ta.t.Fatal(err)
 	}
-	if other, err = ta.st.ApproveDevice(ctx, other.MAC, householdAccount, "Bedroom", ta.clock); err != nil {
+	if other, err = ta.st.ApproveDevice(ctx, other.MAC, householdAccount, "Bedroom"); err != nil {
 		ta.t.Fatal(err)
 	}
 	if err := ta.st.SetPlaybackCheck(ctx, store.PlaybackCheck{DeviceID: box.ID, Model: "MAG322", Firmware: "2.20.16-322",

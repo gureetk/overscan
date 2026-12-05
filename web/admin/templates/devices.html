@@ -29,7 +29,7 @@
   <div class="pair-mac">
     <div>
       <h3>Or approve a MAC address</h3>
-      <p class="hint">For a Stalker client, which a portal knows by its MAC address. It can be approved before it first connects.</p>
+      <p class="hint">For a Stalker client, which a portal knows by its MAC address. It can be approved before it first connects. This pairs nothing: a box running Overscan's page is paired by its code.</p>
     </div>
     <form method="post" action="/admin/devices/approve" hx-post="/admin/devices/approve" hx-target="#device-sections" hx-select="#device-sections" hx-swap="outerHTML" class="row-form">
       <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
@@ -70,7 +70,9 @@
       <div class="todo-text">
         <strong>{{if .Model}}{{.Model}}{{else}}A device of unknown model{{end}}</strong>
         <span><span class="mac">{{.MAC}}</span> · seen {{ago .LastSeen $.Data.Now}}</span>
-        {{- if eq (print .State) "approved"}}<span>Already paired{{with .Label}} as {{.}}{{end}}. A box without its secret asks to take its place.</span>{{end}}
+        {{- if eq .Asks "replace"}}<span>Already paired{{with .Label}} as {{.}}{{end}}. A box without its secret asks to take its place.</span>
+        {{- else if eq .Asks "pair"}}<span>Approved{{with .Label}} as {{.}}{{end}}, and not paired. A box asks to be paired under its address: approve only if the box in front of you shows this code. A Stalker client under this address stops working once a box is paired.</span>
+        {{- else if eq .Asks "new"}}<span>Approve it if the box in front of you shows this code.</span>{{end}}
       </div>
       {{- if .PairingCode}}
       <div class="todo-code"><small>Code on its screen</small><span class="code">{{.Code}}</span></div>
@@ -80,8 +82,14 @@
         <form method="post" action="/admin/devices/pair" hx-post="/admin/devices/pair" hx-target="#device-sections" hx-select="#device-sections" hx-swap="outerHTML">
           <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
           <input type="hidden" name="code" value="{{.PairingCode}}">
-          <button class="primary" type="submit">{{if eq (print .State) "approved"}}Replace the pairing{{else}}Approve{{end}}</button>
+          <button class="primary" type="submit">{{if eq .Asks "replace"}}Replace the pairing{{else if eq .Asks "pair"}}Pair{{else}}Approve{{end}}</button>
         </form>
+        {{- if eq .Asks "new"}}
+        <form method="post" action="/admin/devices/{{.MAC}}/approve" hx-post="/admin/devices/{{.MAC}}/approve" hx-target="#device-sections" hx-select="#device-sections" hx-swap="outerHTML">
+          <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
+          <button type="submit" title="For a Stalker client, which shows no code. A box goes on waiting with its code.">Approve without pairing</button>
+        </form>
+        {{- end}}
         {{- else}}
         <form method="post" action="/admin/devices/{{.MAC}}/approve" hx-post="/admin/devices/{{.MAC}}/approve" hx-target="#device-sections" hx-select="#device-sections" hx-swap="outerHTML">
           <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
@@ -145,12 +153,15 @@
         <td>{{ago .LastSeen $.Data.Now}}</td>
         <td class="actions">
           <details class="popover">
-            <summary class="button quiet icon small" aria-label="{{if eq (print .State) "approved"}}Block{{else}}Approve{{end}} or remove {{.MAC}}" title="{{if eq (print .State) "approved"}}Block{{else}}Approve{{end}}, remove">{{template "i-more"}}</summary>
+            <summary class="button quiet icon small" aria-label="{{if eq (print .State) "approved"}}Block{{else}}Approve{{end}}{{if .Paired}}, unpair{{end}} or remove {{.MAC}}" title="{{if eq (print .State) "approved"}}Block{{else}}Approve{{end}}{{if .Paired}}, unpair{{end}}, remove">{{template "i-more"}}</summary>
             <div class="menu">
               {{- if eq (print .State) "approved"}}
               {{template "action" (dict "MAC" .MAC "Action" "block" "Label" "Block" "CSRF" $.Session.CSRFToken)}}
               {{- else}}
               {{template "action" (dict "MAC" .MAC "Action" "approve" "Label" "Approve" "CSRF" $.Session.CSRFToken)}}
+              {{- end}}
+              {{- if .Paired}}
+              {{template "action" (dict "MAC" .MAC "Action" "unpair" "Label" "Unpair" "CSRF" $.Session.CSRFToken "Confirm" (print "Unpair " .MAC "? Its box shows a code again, and plays once you approve that code."))}}
               {{- end}}
               {{template "action" (dict "MAC" .MAC "Action" "remove" "Label" "Remove" "Danger" true "CSRF" $.Session.CSRFToken "Confirm" (print "Remove " .MAC "? If it connects again, it waits for approval again."))}}
             </div>

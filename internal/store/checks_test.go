@@ -15,11 +15,11 @@ func TestPlaybackChecks(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
 	at := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
-	a, err := s.ApproveDevice(ctx, macA, 1, "Living room", at)
+	a, err := s.ApproveDevice(ctx, macA, 1, "Living room")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.ApproveDevice(ctx, macB, 1, "Bedroom", at)
+	b, err := s.ApproveDevice(ctx, macB, 1, "Bedroom")
 	if err != nil {
 		t.Fatal(err)
 	}

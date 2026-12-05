@@ -95,8 +95,7 @@ func TestRemoveAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
-	if _, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", sam.ID, "Den", at); err != nil {
+	if _, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", sam.ID, "Den"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RemoveAccount(ctx, HouseholdAccount); !errors.Is(err, ErrHousehold) {
@@ -287,7 +286,7 @@ func TestDeviceAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:02", HouseholdAccount, "", at)
+	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:02", HouseholdAccount, "")
 	if err != nil {
 		t.Fatal(err)
 	}

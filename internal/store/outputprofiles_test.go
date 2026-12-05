@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"overscan.gureet.ca/internal/streamprofile"
 )
@@ -16,8 +15,7 @@ import (
 func TestOutputProfiles(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
-	at := time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC)
-	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", HouseholdAccount, "", at)
+	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", HouseholdAccount, "")
 	if err != nil {
 		t.Fatal(err)
 	}

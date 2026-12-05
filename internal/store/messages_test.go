@@ -11,15 +11,16 @@ import (
 	"time"
 )
 
-// pairedBox approves a box by its MAC address and pairs it, as Overscan's
-// page is.
+// pairedBox pairs a box by the code that it shows, as Overscan's page is
+// paired. The code is made from the end of the MAC address.
 func pairedBox(t *testing.T, s *Store, mac, label string, at time.Time) Device {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := s.ApproveDevice(ctx, mac, householdID, label, at); err != nil {
+	code := "9999" + mac[len(mac)-2:]
+	if _, err := s.RequestPairing(ctx, mac, "", code, HashSecret("secret of "+mac), at); err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.AdoptSecret(ctx, mac, HashSecret("secret of "+mac), at)
+	d, err := s.ApprovePairing(ctx, code, householdID, label, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +38,7 @@ func TestMessages(t *testing.T) {
 	one := pairedBox(t, s, "00:1A:79:00:00:01", "Living room", at)
 	two := pairedBox(t, s, "00:1A:79:00:00:02", "Kitchen", at)
 	// A Stalker client is approved but not paired: it gets no messages.
-	client, err := s.ApproveDevice(ctx, "00:1A:79:00:00:03", householdID, "Phone", at)
+	client, err := s.ApproveDevice(ctx, "00:1A:79:00:00:03", householdID, "Phone")
 	if err != nil {
 		t.Fatal(err)
 	}

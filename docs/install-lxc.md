@@ -80,7 +80,7 @@ The log then says `graphics tested for ffmpeg to transcode on`, with what they c
 Run Overscan's commands as its user. Debian containers may not have `sudo`; `runuser` is always there:
 
     runuser -u overscan -- overscan devices list
-    runuser -u overscan -- overscan devices approve -label "Living room" 00:1A:79:XX:XX:XX
+    runuser -u overscan -- overscan devices approve -label "Living room" 123456
     runuser -u overscan -- overscan debug playlist
 
 `overscan help` lists the commands, and `overscan help devices`, or any command with `-h`, says more about one.

@@ -28,7 +28,7 @@ func (h *harness) accountDevices(name string, limit int, macs ...string) (int64,
 	}
 	var ids []int64
 	for _, mac := range macs {
-		d, err := h.hub.store.ApproveDevice(ctx, mac, acct.ID, "", time.Now())
+		d, err := h.hub.store.ApproveDevice(ctx, mac, acct.ID, "")
 		if err != nil {
 			h.t.Fatal(err)
 		}
@@ -44,7 +44,7 @@ func TestAccountLimit(t *testing.T) {
 	h := newHarness(t, 0)
 	ctx := context.Background()
 	sam, devs := h.accountDevices("Sam", 1, "00:1A:79:00:00:01", "00:1A:79:00:00:02")
-	household, err := h.hub.store.ApproveDevice(ctx, "00:1A:79:00:00:03", store.HouseholdAccount, "", time.Now())
+	household, err := h.hub.store.ApproveDevice(ctx, "00:1A:79:00:00:03", store.HouseholdAccount, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,15 +26,18 @@ import (
 const devicesUsage = `Usage:
   overscan devices list
   overscan devices approve [-account ID] [-label TEXT] MAC|CODE
+  overscan devices unpair MAC
   overscan devices block MAC
   overscan devices remove MAC
 
 A device appears as pending when it first contacts the server. Approving or
 blocking a device that has not connected yet adds it. A box running the MAG
-page shows a six-digit code while it waits: approve it by the code or by its
-MAC address. Approving by the code also pairs a box again after it has lost
-its secret. Run these commands as the user the server runs as, since the
-database belongs to that user.
+page shows a six-digit code while it waits, and is paired only by that code:
+approve the code that its screen shows. Approving by the code also pairs a
+box again after it has lost its secret. Approving a MAC address pairs
+nothing: it is for a Stalker client, which shows no code. Unpairing forgets
+a box's secret, so that the box shows a code again. Run these commands as
+the user the server runs as, since the database belongs to that user.
 `
 
 // pairingCode matches the code a box shows while it waits to be paired.
@@ -54,7 +57,7 @@ func devicesCommand(ctx context.Context, cfg config.Config, log *slog.Logger, ar
 	case "-h", "-help", "--help", "help":
 		fmt.Fprint(stdout, devicesUsage)
 		return 0
-	case "list", "approve", "block", "remove":
+	case "list", "approve", "unpair", "block", "remove":
 	default:
 		fmt.Fprintf(stderr, "overscan: unknown devices command %q\n\n%s", sub, devicesUsage)
 		return 2
@@ -97,6 +100,13 @@ func devicesCommand(ctx context.Context, cfg config.Config, log *slog.Logger, ar
 		err = listDevices(ctx, st, stdout)
 	case "approve":
 		err = approveDevice(ctx, st, mac, *account, *label, stdout)
+	case "unpair":
+		var d store.Device
+		if d, err = st.UnpairDevice(ctx, mac); err == nil {
+			fmt.Fprintf(stdout, "unpaired %s; its box shows a code again\n", d.MAC)
+		} else if errors.Is(err, store.ErrNotFound) {
+			err = fmt.Errorf("no paired device %s", mac)
+		}
 	case "block":
 		var d store.Device
 		if d, err = st.BlockDevice(ctx, mac); err == nil {
@@ -126,7 +136,7 @@ func approveDevice(ctx context.Context, st *store.Store, arg string, account int
 	if byCode {
 		d, err = st.ApprovePairing(ctx, arg, account, label, time.Now())
 	} else {
-		d, err = st.ApproveDevice(ctx, arg, account, label, time.Now())
+		d, err = st.ApproveDevice(ctx, arg, account, label)
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		if _, aerr := st.Account(ctx, account); errors.Is(aerr, store.ErrNotFound) {
@@ -148,9 +158,14 @@ func approveDevice(ctx context.Context, st *store.Store, arg string, account int
 		paired = ", paired with its secret"
 	}
 	fmt.Fprintf(stdout, "approved %s for account %q%s\n", d.MAC, a.Name, paired)
-	if d.PairingCode != "" {
+	switch {
+	case d.PairingCode == "":
+	case d.Paired():
 		fmt.Fprintf(stdout, "a box with this MAC address but without its secret asks to be paired with the code %s;\n"+
 			"approve that code instead if it should replace the paired box\n", d.PairingCode)
+	default:
+		fmt.Fprintf(stdout, "a box under this MAC address waits to be paired with the code %s;\n"+
+			"if the box in front of you shows that code, pair it with: overscan devices approve %s\n", d.PairingCode, d.PairingCode)
 	}
 	return nil
 }

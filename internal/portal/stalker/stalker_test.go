@@ -103,7 +103,7 @@ func (h *harness) handshake(mac string) string {
 
 func (h *harness) approve(mac string) {
 	h.t.Helper()
-	if _, err := h.store.ApproveDevice(context.Background(), mac, 1, "", h.now); err != nil {
+	if _, err := h.store.ApproveDevice(context.Background(), mac, 1, ""); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -407,7 +407,11 @@ func TestReportedModel(t *testing.T) {
 func TestPairedBoxIsRefused(t *testing.T) {
 	h := newHarness(t)
 	h.approve(macA)
-	if _, err := h.store.AdoptSecret(context.Background(), macA, store.HashSecret("the box's secret"), h.now); err != nil {
+	ctx := context.Background()
+	if _, err := h.store.RequestPairing(ctx, macA, "", "123456", store.HashSecret("the box's secret"), h.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.ApprovePairing(ctx, "123456", 1, "", h.now); err != nil {
 		t.Fatal(err)
 	}
 	wantAuthFailed(t, h.call("type=stb&action=handshake&token=", macA, ""))

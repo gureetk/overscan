@@ -36,7 +36,11 @@ What to check when something goes wrong, by what you see. [guide.md](guide.md) s
 
 ## Boxes and Stalker apps
 
-**A box shows *Waiting for approval* with a code.** Approve it on *Devices*, or with `overscan devices approve <code>`. A new box that does not appear there may be behind a full list: at most 100 devices wait at a time, so approve it by its MAC address, or remove those that should not wait.
+**A box shows *Waiting for approval* with a code.** Approve it on *Devices*, or with `overscan devices approve <code>`. A new box that does not appear there may be behind a full list: at most 100 devices wait at a time, and the box then says so in place of a code. Remove or block those that should not wait, or approve the box's MAC address, and the box shows its code to approve.
+
+**A box shows *Waiting for approval* without a code, and says that another box asked under its MAC address.** A request to pair under the same MAC address waits, and is kept for five minutes. If *Devices* shows a code that no box of yours shows, do not approve it; the box gets a code of its own within a few minutes.
+
+**A box that was approved by its MAC address shows a code.** Approving a MAC address is for Stalker clients, and pairs nothing. Approve the code that the box shows. A box that was paired by mistake, or in place of a Stalker client, is unpaired on *Devices*, or with `overscan devices unpair <MAC>`.
 
 **A box shows *This box is blocked*.** It was blocked on *Devices*: approve it again there.
 
