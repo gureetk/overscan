@@ -4,6 +4,7 @@ package hub
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -147,6 +148,11 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 			h.log.Warn("cannot relay an HLS stream; the player gets its playlist",
 				s.what(), s.channel, "source", src, "reason", "it has "+unsupported)
 		}
+		if n := playlistAddresses(data); n > hls.MaxSegments {
+			h.log.Warn("an HLS playlist lists too many addresses", s.what(), s.channel, "source", src, "addresses", n)
+			http.Error(w, "the playlist lists too many addresses", http.StatusBadGateway)
+			return
+		}
 		h.writePlaylist(w, s, resp.Request.URL, data)
 		return
 	}
@@ -273,6 +279,24 @@ func readPlaylist(body io.Reader) ([]byte, error) {
 		return nil, errPlaylistTooLarge
 	}
 	return data, nil
+}
+
+// playlistAddresses counts the addresses that a playlist lists, as
+// writePlaylist finds them: its lines that are not tags, and the URI
+// attributes of its tags. Each costs writePlaylist a resource, under the
+// hub's lock, and a line of its own in what it writes.
+func playlistAddresses(data []byte) int {
+	n := 0
+	for line := range bytes.Lines(data) {
+		switch line = bytes.TrimSpace(line); {
+		case len(line) == 0:
+		case line[0] == '#':
+			n += bytes.Count(line, []byte(`URI="`))
+		default:
+			n++
+		}
+	}
+	return n
 }
 
 // uriAttr matches the URI attribute of an HLS tag, such as #EXT-X-KEY.

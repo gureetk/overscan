@@ -159,15 +159,15 @@ func describePlaylist(data []byte, base *url.URL) (string, []string) {
 	}
 	pl := hls.ParseMedia(data, base)
 	if pl.Target == 0 {
-		return fmt.Sprintf("an M3U list of %d streams, not live HLS", len(pl.Segments)), nil
+		return fmt.Sprintf("an M3U list of %d streams, not live HLS", pl.Listed), nil
 	}
 	kind := "a live HLS playlist"
 	if pl.Ended {
 		kind = "an HLS playlist that has ended"
 	}
-	notes := []string{fmt.Sprintf("%d segments, target duration %s", len(pl.Segments), seconds(pl.Target))}
+	notes := []string{fmt.Sprintf("%d segments, target duration %s", pl.Listed, seconds(pl.Target))}
 	if len(pl.Segments) > 0 {
-		notes[0] += fmt.Sprintf(", numbered from %d", pl.Segments[0].Seq)
+		notes[0] += fmt.Sprintf(", numbered from %d", pl.Segments[0].Seq-int64(pl.Listed-len(pl.Segments)))
 		if pl.Segments[0].Key != nil {
 			notes = append(notes, "Its segments are encrypted with AES-128.")
 		}
