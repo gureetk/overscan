@@ -55,6 +55,13 @@ func setup(t *testing.T, p *stalkertest.Portal, limit int) (*store.Store, *stalk
 	}
 	st.UseKey(secrets.NewRandomBox())
 	t.Cleanup(func() { _ = st.Close() })
+	// The hub streams for no box that is not approved: the tests' links
+	// are for the box numbered 7.
+	for i := range 7 {
+		if _, err := st.ApproveDevice(ctx, "00:1A:79:00:02:0"+strconv.Itoa(i+1), store.HouseholdAccount, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
 	settings := source.Settings{Name: "main", Type: source.TypeStalker, URL: p.URL + "/stalker_portal/c/",
 		Device: source.Device{MAC: stalkertest.MAC}, Refresh: time.Hour, MaxConnections: limit,
 		Numbers: source.NumbersPlaylist}

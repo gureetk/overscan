@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -469,4 +470,79 @@ func TestDevicesAPIChecks(t *testing.T) {
 	apiErrorOf(t, ta.apiDo("DELETE", "devices/"+boxMAC+"/playback-check", "", c, h...), http.StatusNotFound, "no_check")
 	apiErrorOf(t, ta.apiDo("DELETE", "devices/00:1A:79:00:00:77/playback-check", "", c, h...), http.StatusNotFound, "no_such_device")
 	apiErrorOf(t, ta.apiDo("DELETE", "devices/"+boxMAC+"/playback-check", "", c), http.StatusForbidden, "csrf")
+}
+
+// deviceStopper is a hub that records which boxes the admin stops, and why.
+type deviceStopper struct {
+	fakeStreams
+	stopped []string // each call: the device's ID and the reason
+}
+
+func (s *deviceStopper) StopDevice(id int64, reason string) int {
+	s.stopped = append(s.stopped, fmt.Sprintf("%d: %s", id, reason))
+	return 1
+}
+
+// What a box plays stops when the administrator blocks, unpairs or removes
+// it, or moves it to another account.
+func TestDevicesThatAreTakenAwayStopPlaying(t *testing.T) {
+	ta := newTestAdmin(t)
+	stopper := &deviceStopper{}
+	ta.UseStreams(stopper)
+	ta.setPassword("correct horse")
+	c, csrf := ta.signIn("correct horse")
+	h := []string{csrfHeader, csrf}
+	ctx := context.Background()
+	sam, err := ta.st.AddAccount(ctx, "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	approve := func(mac string) store.Device {
+		t.Helper()
+		d, err := ta.st.ApproveDevice(ctx, mac, store.HouseholdAccount, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	blocked, removed, moved := approve("00:1A:79:00:00:11"), approve("00:1A:79:00:00:12"), approve("00:1A:79:00:00:13")
+	if rec := ta.apiDo("PATCH", "devices/"+moved.MAC, fmt.Sprintf(`{"account_id": %d}`, store.HouseholdAccount), c, h...); rec.Code != http.StatusOK {
+		t.Fatalf("a move to the account that it has: status %d, %s", rec.Code, rec.Body)
+	}
+	if len(stopper.stopped) != 0 {
+		t.Errorf("a box that stays where it is was stopped: %v", stopper.stopped)
+	}
+
+	if rec := ta.apiDo("POST", "devices/"+blocked.MAC+"/block", "", c, h...); rec.Code != http.StatusOK {
+		t.Fatalf("block: status %d, %s", rec.Code, rec.Body)
+	}
+	if rec := ta.apiDo("DELETE", "devices/"+removed.MAC, "", c, h...); rec.Code != http.StatusNoContent {
+		t.Fatalf("remove: status %d, %s", rec.Code, rec.Body)
+	}
+	if rec := ta.apiDo("PATCH", "devices/"+moved.MAC, fmt.Sprintf(`{"account_id": %d}`, sam.ID), c, h...); rec.Code != http.StatusOK {
+		t.Fatalf("move: status %d, %s", rec.Code, rec.Body)
+	}
+	// A box that waits with a code and is paired is unpaired.
+	if _, err := ta.st.RequestPairing(ctx, boxMAC, "MAG322", boxCode, store.HashSecret("box secret"), ta.clock); err != nil {
+		t.Fatal(err)
+	}
+	paired, err := ta.approveCode(ctx, boxCode, store.HouseholdAccount, "Den")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := ta.apiDo("POST", "devices/"+boxMAC+"/unpair", "", c, h...); rec.Code != http.StatusOK {
+		t.Fatalf("unpair: status %d, %s", rec.Code, rec.Body)
+	}
+	// A device that is not known stops nothing.
+	ta.apiDo("DELETE", "devices/00:1A:79:00:00:77", "", c, h...)
+
+	want := []string{
+		fmt.Sprintf("%d: the device was blocked", blocked.ID),
+		fmt.Sprintf("%d: the device was removed", removed.ID),
+		fmt.Sprintf("%d: the device moved to another account", moved.ID),
+		fmt.Sprintf("%d: the device was unpaired", paired.ID),
+	}
+	if !slices.Equal(stopper.stopped, want) {
+		t.Errorf("the admin stopped %q, want %q", stopper.stopped, want)
+	}
 }

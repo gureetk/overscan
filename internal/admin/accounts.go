@@ -515,6 +515,7 @@ func (a *Admin) moveDevice(ctx context.Context, mac string, accountID int64) (st
 	if err != nil {
 		return store.Device{}, store.Account{}, deviceStoreError(err, mac)
 	}
+	a.stopDevice(moved.ID, "the device moved to another account")
 	a.log.Info("a device moved to another account in the admin", "mac", moved.MAC, "label", moved.Label,
 		"account", acct.Name, "from", d.AccountID)
 	return moved, acct, nil

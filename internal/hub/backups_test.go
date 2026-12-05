@@ -35,6 +35,7 @@ func backupHarness(t *testing.T) *harness {
 	}
 	st.UseKey(secrets.NewRandomBox())
 	t.Cleanup(func() { _ = st.Close() })
+	approveDevices(t, st)
 	sources := map[int64]Source{}
 	for name, paths := range map[string][]string{"one": {"/live/1", "/live/3", "/missing"}, "two": {"/live/2", "/missing2"}} {
 		id, err := st.AddSource(ctx, source.Settings{Name: name, URL: "http://" + name + ".example/list.m3u", MaxConnections: 1})

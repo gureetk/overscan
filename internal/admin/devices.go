@@ -112,6 +112,7 @@ func (a *Admin) unpairDevice(ctx context.Context, mac string) (store.Device, err
 	if err != nil {
 		return store.Device{}, deviceStoreError(err, mac)
 	}
+	a.stopDevice(d.ID, "the device was unpaired")
 	a.log.Info("device unpaired in the admin", "mac", d.MAC, "label", d.Label)
 	return d, nil
 }
@@ -145,8 +146,17 @@ func (a *Admin) blockDevice(ctx context.Context, mac string) (store.Device, erro
 	if err != nil {
 		return store.Device{}, deviceStoreError(err, mac)
 	}
+	a.stopDevice(d.ID, "the device was blocked")
 	a.log.Info("device blocked in the admin", "mac", d.MAC)
 	return d, nil
+}
+
+// stopDevice ends what a box plays when the administrator takes it away
+// from the household or from its account, so that it does not play on.
+func (a *Admin) stopDevice(id int64, reason string) {
+	if a.streams != nil && id > 0 {
+		a.streams.StopDevice(id, reason)
+	}
 }
 
 // labelDevice sets a device's label; an empty one clears it.
@@ -163,8 +173,12 @@ func (a *Admin) labelDevice(ctx context.Context, mac, label string) (store.Devic
 
 // removeDevice forgets a device; if it connects again, it waits again.
 func (a *Admin) removeDevice(ctx context.Context, mac string) error {
+	d, lookErr := a.store.Device(ctx, mac)
 	if err := a.store.RemoveDevice(ctx, mac); err != nil {
 		return deviceStoreError(err, mac)
+	}
+	if lookErr == nil {
+		a.stopDevice(d.ID, "the device was removed")
 	}
 	m, _ := store.ParseMAC(mac)
 	a.log.Info("device removed in the admin", "mac", m)

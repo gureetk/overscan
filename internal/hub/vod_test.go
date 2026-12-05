@@ -156,6 +156,7 @@ func newItemHarness(t *testing.T, limit int) *itemHarness {
 	}
 	st.UseKey(secrets.NewRandomBox())
 	t.Cleanup(func() { _ = st.Close() })
+	approveDevices(t, st)
 	srcID, err := st.AddSource(ctx, source.Settings{Name: "main", Type: source.TypeXtream, URL: srv.URL,
 		Username: "viewer", Password: secret, MaxConnections: limit})
 	if err != nil {
@@ -739,6 +740,7 @@ func TestFolderVideoPlays(t *testing.T) {
 	}
 	st.UseKey(secrets.NewRandomBox())
 	t.Cleanup(func() { _ = st.Close() })
+	approveDevices(t, st)
 	srcID, err := st.AddSource(ctx, source.Settings{Name: "films", Type: source.TypeFolder, URL: dir})
 	if err != nil {
 		t.Fatal(err)

@@ -256,6 +256,7 @@ func TestResolvedFilms(t *testing.T) {
 	}
 	st.UseKey(secrets.NewRandomBox())
 	t.Cleanup(func() { _ = st.Close() })
+	approveDevices(t, st)
 	src, err := st.AddSource(ctx, source.Settings{Name: "portal", Type: source.TypeStalker, URL: "http://portal.example/c/",
 		Device: source.Device{MAC: "00:1A:79:00:00:51"}})
 	if err != nil {
