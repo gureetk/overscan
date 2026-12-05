@@ -601,6 +601,63 @@ func TestTimeshiftOff(t *testing.T) {
 	}
 }
 
+// Requests that open a box's link at the same moment each make a buffer,
+// and those that do not open the session close their own. Every buffer has
+// a folder of its own, so that closing one leaves the others' files.
+func TestTimeshiftBuffersHaveFoldersOfTheirOwn(t *testing.T) {
+	h, _ := shiftHarness(t, 1)
+	ctx := context.Background()
+	plays, closes := h.hub.openShift(ctx, "tv/1"), h.hub.openShift(ctx, "tv/1")
+	if plays == nil || closes == nil {
+		t.Fatal("no buffer")
+	}
+	defer plays.close()
+	closes.close()
+	if plays.dir == closes.dir {
+		t.Errorf("two buffers share the folder %s", filepath.Base(plays.dir))
+	}
+	if _, err := os.Stat(plays.dir); err != nil {
+		t.Errorf("closing one buffer removed another's folder: %v", err)
+	}
+}
+
+// A box's link that several requests ask for at the same moment, before
+// its session is open, plays from its buffer for the request that is
+// left, with one connection to its source.
+func TestTimeshiftLinkAskedForAtOnce(t *testing.T) {
+	h, u := shiftHarness(t, 1)
+	link := h.shiftLink(7, "tv/1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var requests [6]*asking
+	for i := range requests {
+		requests[i] = askFor(ctx, link)
+	}
+	// Every request has come to the session once all but one are over.
+	var left *asking
+	waitFor(t, "all but one request to end", func() bool {
+		n := 0
+		for _, a := range requests {
+			if !a.over.Load() {
+				n, left = n+1, a
+			}
+		}
+		return n == 1 && h.running() == 1
+	})
+	s := h.hub.lookup(h.nonceOf(link))
+	if s == nil || s.shift == nil {
+		t.Fatal("no session with a buffer")
+	}
+	u.bursts <- tsBurst(1, 9)
+	waitFor(t, "the request that is left to play", func() bool { return left.read.Load() > 0 })
+	if _, err := os.Stat(s.shift.dir); err != nil {
+		t.Errorf("the buffer's folder: %v", err)
+	}
+	if asked, open := u.counts(); asked != 1 || open != 1 {
+		t.Errorf("the source was asked %d times and has %d open, want 1 and 1", asked, open)
+	}
+}
+
 // UseTimeshift removes the buffers that a stop left, and nothing else.
 func TestUseTimeshiftCleans(t *testing.T) {
 	dir := t.TempDir()
