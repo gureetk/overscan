@@ -57,6 +57,8 @@ Recordings (D89), once turned on in the admin's *Settings*, go in `/var/lib/over
 
 At its start, the server points the `recordings` source at the new folder. Recordings made before stay where they were: move their files into the new folder to keep them on the box's shelf. The admin still deletes them, from either folder.
 
+In a container with little memory, set a limit on the server's own memory, so that it collects its garbage before it nears the container's (D167). Half of what is left for the server once ffmpeg's transcodes have theirs is a good start: `memory_limit: 256MiB` in a container of 512 MB that does not transcode, and 512MiB in one of 1 GB. A transcode in software of 720p pictures took up to about 150 MB in the soak tests ([testing.md](testing.md)), outside the limit. The log says `memory limit set` as the server starts.
+
 ### Graphics
 
 For ffmpeg to transcode on the server's graphics (D148), the container needs the host's render device, and the service needs to reach it:

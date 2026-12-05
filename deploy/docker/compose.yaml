@@ -32,6 +32,8 @@ services:
       # own channels keep (docs/channels.md):
       # TZ: Europe/London
       # OVERSCAN_ADMIN_LISTEN: "127.0.0.1:8081"
+      # A soft limit on the server's own memory (overscan.example.yaml):
+      # OVERSCAN_MEMORY_LIMIT: 256MiB
     # The server's graphics, for ffmpeg to transcode on them (D148): the
     # render devices, and the ID of the group that owns them on this
     # machine, which `getent group render | cut -d: -f3` prints.

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"syscall"
@@ -195,10 +196,21 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 // holds.
 const recentLogLines = 1000
 
+// limitMemory sets the runtime's soft limit on memory, if the
+// configuration gives one (D167): the runtime then collects its garbage
+// sooner as it nears it. Without one, Go's own GOMEMLIMIT stays.
+func limitMemory(cfg config.Config, log *slog.Logger) {
+	if limit := cfg.MemoryLimitBytes(); limit > 0 {
+		debug.SetMemoryLimit(limit)
+		log.Info("memory limit set", "mib", limit>>20)
+	}
+}
+
 // serve runs the server until ctx is done. recent keeps the log's last
 // lines, for the support bundle.
 func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *logging.Recent) int {
 	log.Info("starting", "version", version)
+	limitMemory(cfg, log)
 
 	// The data directory holds the database and, later, keys and caches, so
 	// a new one is private to the service's user.

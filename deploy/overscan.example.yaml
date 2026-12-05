@@ -7,7 +7,8 @@
 # this file: OVERSCAN_LISTEN, OVERSCAN_ADMIN_LISTEN, OVERSCAN_DATA_DIR,
 # OVERSCAN_KEY_FILE, OVERSCAN_RECORDINGS_DIR, OVERSCAN_LOG_LEVEL,
 # OVERSCAN_LOG_FORMAT, OVERSCAN_FFMPEG, OVERSCAN_TRUSTED_PROXIES (a list
-# split by commas or spaces) and OVERSCAN_PROBE_REPORTS.
+# split by commas or spaces), OVERSCAN_PROBE_REPORTS and
+# OVERSCAN_MEMORY_LIMIT.
 
 # Address of the device-facing HTTP server, which boxes and players use.
 listen: ":8080"
@@ -33,6 +34,14 @@ listen: ":8080"
 # from the server's own networks, at most 100 of them (D120). Turn it on
 # only while you probe a box.
 # probe_reports: false
+
+# A soft limit on the memory that the server takes (D167), such as 384MiB
+# or 1GiB, at least 64MiB: as the server nears it, it collects its garbage
+# sooner and gives memory back to the system. It counts the server's own
+# memory, not that of ffmpeg's transcodes. On a server with little memory,
+# set it to about half of what is left once the transcodes have theirs:
+# 256MiB in a container of 512 MB that does not transcode.
+# memory_limit: "off"
 
 # Where Overscan keeps its database and the other files it writes.
 data_dir: /var/lib/overscan
