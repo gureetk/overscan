@@ -185,6 +185,8 @@ func TestLoginsSentAtOnceAreSlowedDown(t *testing.T) {
 // They share the one check, and count as the one try.
 func TestALoginSentAtOnceIsCheckedOnce(t *testing.T) {
 	l := testLogins(t)
+	var waiting atomic.Int32
+	l.waiting = func() { waiting.Add(1) }
 	const addr = "192.0.2.20"
 	for _, tc := range []struct {
 		password string
@@ -196,22 +198,21 @@ func TestALoginSentAtOnceIsCheckedOnce(t *testing.T) {
 	} {
 		release := holdChecks(t)
 		const sent = 12
+		waiting.Store(0)
 		errs := make(chan error, sent)
-		var started atomic.Int32
 		for range sent {
 			go func() {
-				started.Add(1)
 				_, err := l.Check(context.Background(), "alex", tc.password, addr)
 				errs <- err
 			}()
 		}
-		for started.Load() < sent {
-			time.Sleep(time.Millisecond)
-		}
-		time.Sleep(50 * time.Millisecond)
-		if n := len(errs); n != 0 {
-			release()
-			t.Fatalf("%d of %d requests with the login %q were answered before it was checked: %v", n, sent, tc.password, <-errs)
+		// One request checks the login, and the others wait for it.
+		for deadline := time.Now().Add(10 * time.Second); waiting.Load() < sent-1; time.Sleep(time.Millisecond) {
+			if len(errs) != 0 || time.Now().After(deadline) {
+				release()
+				t.Fatalf("of %d requests with the login %q, %d wait for the one check and %d were answered before it was made",
+					sent, tc.password, waiting.Load(), len(errs))
+			}
 		}
 		release()
 		for range sent {
@@ -232,6 +233,8 @@ func TestALoginSentAtOnceIsCheckedOnce(t *testing.T) {
 // that made it went away, makes its own.
 func TestALoginIsCheckedAgainWhenItsCheckWasNotMade(t *testing.T) {
 	l := testLogins(t)
+	var waiting atomic.Int32
+	l.waiting = func() { waiting.Add(1) }
 	const addr = "192.0.2.20"
 	release := holdChecks(t)
 	first, leave := context.WithCancel(context.Background())
@@ -254,7 +257,9 @@ func TestALoginIsCheckedAgainWhenItsCheckWasNotMade(t *testing.T) {
 		_, err := l.Check(context.Background(), "alex", "correct-horse", addr)
 		second <- err
 	}()
-	time.Sleep(20 * time.Millisecond)
+	for waiting.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
 	leave()
 	if err := <-errs; !errors.Is(err, context.Canceled) {
 		t.Errorf("the request that went away: %v", err)

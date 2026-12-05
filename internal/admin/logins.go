@@ -37,6 +37,10 @@ type Logins struct {
 	mu       sync.Mutex
 	known    map[[sha256.Size]byte]knownLogin
 	checking map[[sha256.Size]byte]*loginCheck
+
+	// waiting, if it is set, is called when a request starts to wait for
+	// another request's check of the same login. Tests set it.
+	waiting func()
 }
 
 // loginCheck is the check of a login that is under way. A player sends
@@ -144,6 +148,9 @@ func (l *Logins) Check(ctx context.Context, username, password, addr string) (st
 			break
 		}
 		l.mu.Unlock()
+		if l.waiting != nil {
+			l.waiting()
+		}
 		select {
 		case <-other.done:
 		case <-ctx.Done():
