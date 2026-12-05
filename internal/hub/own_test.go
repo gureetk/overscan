@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -248,6 +249,62 @@ func TestOwnChannelFull(t *testing.T) {
 		t.Errorf("the log does not say why\n%s", h.logs.String())
 	}
 	h.hub.endEncode(99)
+}
+
+// Screens that ask at once for a channel of the household's own that does
+// not play yet share its one playout, where the server may run only that
+// one transcode: neither is refused for the other's.
+func TestOwnChannelStartsOnceForScreensAtOnce(t *testing.T) {
+	h := newOwnHarness(t, 1)
+	// A request that is about to start the channel waits for the other
+	// to come as far, if it can.
+	var starting atomic.Int32
+	both := make(chan struct{})
+	h.hub.ownStarts = func() {
+		if starting.Add(1) == 2 {
+			close(both)
+		}
+		select {
+		case <-both:
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	devices := []int64{5, 7}
+	statuses := make([]int, len(devices))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var answered, done sync.WaitGroup
+	for i, device := range devices {
+		answered.Add(1)
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.front.URL+h.hub.Link(device, h.entry), nil)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				answered.Done()
+				return
+			}
+			defer resp.Body.Close()
+			statuses[i] = resp.StatusCode
+			answered.Done()
+			_, _ = io.Copy(io.Discard, resp.Body)
+		}()
+	}
+	answered.Wait()
+	for i, status := range statuses {
+		if status != http.StatusOK {
+			t.Errorf("the screen of device %d was answered %d, want 200", devices[i], status)
+		}
+	}
+	if !t.Failed() {
+		h.waitScreens(devices...)
+	}
+	if n := starting.Load(); n != 1 {
+		t.Errorf("%d requests started the channel, want 1", n)
+	}
+	cancel()
+	done.Wait()
 }
 
 // jellyfinFile serves one file at every address, as a Jellyfin server's
