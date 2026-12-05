@@ -131,6 +131,9 @@ type Hub struct {
 	userAgent  string
 	sources    atomic.Pointer[map[int64]Source]
 	now        func() time.Time
+	// cutFeedGap, when a test sets it, is called by cutFeed while it holds
+	// no lock, between looking at what to make and making it.
+	cutFeedGap func()
 	sleep      func(context.Context, time.Duration) error // waits, or fails when the context is done
 
 	ffmpeg         string // repairs streams (D57), and converts films and episodes (D68); "" if none

@@ -145,10 +145,10 @@ const hlsFeedDeviceBase int64 = -(1 << 41)
 // it has played, or, the first time, the feed of its profile on its
 // tuner, which it starts if none runs. A profile that this server cannot
 // transcode with now gives the channel as its source sends it, as the log
-// says (D155).
+// says (D155). It returns nil if the session, or its tuner, has ended.
 func (h *Hub) cutFeed(ctx context.Context, s *session) *hlsFeed {
 	h.mu.Lock()
-	t := s.tuner
+	t, gap := s.tuner, h.cutFeedGap
 	if f := s.cutTo; f != nil {
 		h.mu.Unlock()
 		return f
@@ -185,8 +185,20 @@ func (h *Hub) cutFeed(ctx context.Context, s *session) *hlsFeed {
 		}
 	}
 
+	if gap != nil {
+		gap()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if s.ended || t.ended {
+		// The screen, or its tuner, ended while the lock was let go: no
+		// one would play what it made, and nothing would end it before its
+		// tuner does.
+		if b != nil {
+			b.close()
+		}
+		return nil
+	}
 	if s.cutTo != nil {
 		// Another request of the session found it meanwhile.
 		if b != nil {
@@ -528,6 +540,10 @@ func (h *Hub) serveCut(w http.ResponseWriter, r *http.Request, c claims, token, 
 			}
 		}
 		f := h.cutFeed(r.Context(), s)
+		if f == nil {
+			http.Error(w, "this stream has ended", http.StatusNotFound)
+			return
+		}
 		if err := h.begin(s); err != nil {
 			h.noPlace(w, s, err)
 			return
@@ -545,6 +561,10 @@ func (h *Hub) serveCut(w http.ResponseWriter, r *http.Request, c claims, token, 
 		return
 	}
 	f := h.cutFeed(r.Context(), s)
+	if f == nil {
+		http.Error(w, "this stream has ended", http.StatusNotFound)
+		return
+	}
 	if err := h.begin(s); err != nil {
 		h.noPlace(w, s, err)
 		return
@@ -585,11 +605,19 @@ func (h *Hub) serveCut(w http.ResponseWriter, r *http.Request, c claims, token, 
 }
 
 // cutReady waits until the feed lists its first segments, and reports
-// whether it does; if not, it answers why.
+// whether it does; if not, it answers why. It stops waiting when the
+// request ends, and when the session does.
 func (h *Hub) cutReady(w http.ResponseWriter, r *http.Request, s *session, f *hlsFeed) bool {
-	ok, status := f.ready(r.Context())
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer context.AfterFunc(s.ctx, cancel)()
+	ok, status := f.ready(ctx)
 	if ok || r.Context().Err() != nil {
 		return ok
+	}
+	if s.ctx.Err() != nil {
+		http.Error(w, "this stream has ended", http.StatusNotFound)
+		return false
 	}
 	h.log.Warn("a channel's HLS has no segments for a player", "channel", s.channel, "source",
 		h.source(s.sourceID).Name, "device", s.deviceID, "status", status)
