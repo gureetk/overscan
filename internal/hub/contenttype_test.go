@@ -39,6 +39,8 @@ func TestContentType(t *testing.T) {
 		"application/javascript":                 "application/octet-stream",
 		"application/pdf":                        "application/octet-stream",
 		"image/svg+xml":                          "application/octet-stream",
+		"video/svg+xml":                          "application/octet-stream",
+		"audio/xml":                              "application/octet-stream",
 		"image/png":                              "application/octet-stream",
 		"multipart/x-mixed-replace; boundary=xx": "application/octet-stream",
 		"video":                                  "application/octet-stream",
@@ -62,8 +64,8 @@ func notAPage(t *testing.T, what string, resp *http.Response, want string) {
 	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("%s: X-Content-Type-Options is %q, want nosniff", what, got)
 	}
-	if got := resp.Header.Get("Content-Security-Policy"); got != "sandbox; default-src 'none'" {
-		t.Errorf("%s: the content security policy is %q, want a sandbox that loads nothing", what, got)
+	if got := resp.Header.Get("Content-Security-Policy"); got != "default-src 'none'; media-src 'self'; form-action 'none'" {
+		t.Errorf("%s: the content security policy is %q, want one that runs nothing", what, got)
 	}
 }
 
@@ -168,8 +170,8 @@ func TestTimeshiftIsNeverAPage(t *testing.T) {
 	u.named = "text/html"
 	u.mu.Unlock()
 	u.bursts <- tsBurst(1, 9)
-	resp := get(t, h.shiftLink(7, "tv/1"))
-	defer resp.Body.Close()
+	link := h.shiftLink(7, "tv/1")
+	resp := get(t, link)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %s", resp.Status)
 	}
@@ -177,6 +179,20 @@ func TestTimeshiftIsNeverAPage(t *testing.T) {
 		t.Errorf("first packets %x", p[:8])
 	}
 	notAPage(t, "a stream from a timeshift buffer", resp, "application/octet-stream")
+	resp.Body.Close()
+
+	// The buffer keeps the headers of its tuner's answer. Whatever they
+	// say, what plays from it is named as the hub names a source's answer.
+	b := h.hub.lookup(h.nonceOf(link)).shift
+	b.mu.Lock()
+	b.ok.Set("Content-Type", "text/html")
+	b.mu.Unlock()
+	resp = get(t, link)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %s", resp.Status)
+	}
+	notAPage(t, "a buffer that kept a page's content type", resp, "application/octet-stream")
 }
 
 // The headers of a file's answer that a player gets never name a page.

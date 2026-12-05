@@ -15,8 +15,8 @@ import (
 // would take a source's answer that calls itself a web page for a page of
 // Overscan's. The hub therefore passes a source's content type on only
 // when it names video, sound or what streams are made of, and tells a
-// browser on every answer to take it for what it says it is, and for
-// nothing that may run or load anything.
+// browser on every answer to take it for what it says it is, and to run
+// nothing in it.
 
 // unnamedType is the content type of an answer whose source named none,
 // or one that the hub does not pass on: bytes, which a player looks into
@@ -49,19 +49,30 @@ func contentType(named string) string {
 	if !ok || sub == "" || !(kind == "video" || kind == "audio" || passedTypes[mt]) {
 		return unnamedType
 	}
+	// A type that says it is XML could be shown as a document, whatever
+	// it is filed under.
+	if strings.HasSuffix(sub, "+xml") || sub == "xml" {
+		return unnamedType
+	}
 	if err != nil {
 		return mt // without the parameters that could not be read
 	}
 	return named
 }
 
+// answerPolicy is the content security policy of the hub's answers: what a
+// browser shows of one runs no script and loads nothing but video and
+// sound from Overscan itself, which a browser's own page for a film that
+// is opened in a tab does. A sandbox would be stricter, and keeps that page
+// from loading its film.
+const answerPolicy = "default-src 'none'; media-src 'self'; form-action 'none'"
+
 // guard sets the headers that keep a browser from taking an answer of the
 // hub's for a page of Overscan's: it is to go by the content type alone,
-// and what it shows of the answer may run and load nothing. Players do not
-// read either header.
+// and answerPolicy holds for what it shows. Players read neither header.
 func guard(h http.Header) {
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("Content-Security-Policy", answerPolicy)
 }
 
 // passFileHeaders gives a player the headers of a source's answer with a
