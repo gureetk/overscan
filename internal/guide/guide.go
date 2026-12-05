@@ -13,6 +13,7 @@
 package guide
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -45,7 +46,7 @@ const (
 	// day, or the channel's catch-up days where it has more.
 	Behind = 24 * time.Hour
 
-	maxGuideBytes = 1 << 30   // of XML, after any gzip
+	maxGuideBytes = 1 << 30   // of XML, after any gzip, and of what the guide's server sends
 	maxProgrammes = 2_000_000 // stored from one read
 	fetchTimeout  = 15 * time.Minute
 
@@ -102,7 +103,7 @@ func (g *Reader) UseStalker(pool *stalker.Pool) { g.stalker = pool }
 type Result struct {
 	Channels   int // the source's channels it found programmes for
 	Programmes int
-	Skipped    int // programmes it could not read, or that were too many
+	Skipped    int // programmes it could not read, or that were too many, and channels past maxListed
 	Listed     int // the channels that the guide describes
 	ByName     int // the source's channels that it matched by name
 }
@@ -331,7 +332,8 @@ func (g *Reader) open(ctx context.Context, src source.Settings, address string) 
 
 // fetch fetches a guide at an http or https address, as userAgent, or as
 // Overscan if it is "", and if publicOnly is true, only from public
-// addresses (D121).
+// addresses (D121). It reads at most maxBytes of what the server sends, as
+// it comes, and unpacks it if the server packed it with gzip.
 func (g *Reader) fetch(ctx context.Context, address, userAgent string, publicOnly bool) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
@@ -341,6 +343,11 @@ func (g *Reader) fetch(ctx context.Context, address, userAgent string, publicOnl
 		userAgent = g.userAgent
 	}
 	req.Header.Set("User-Agent", userAgent)
+	// Go's client unpacks gzip by itself only if it asked for it itself.
+	// Asked for here, it is left packed, so that what the server sends is
+	// counted before it is unpacked: gzip that unpacks to next to nothing
+	// would otherwise keep a read going until the fetch's timeout.
+	req.Header.Set("Accept-Encoding", "gzip")
 	resp, err := netguard.Client(g.client, publicOnly).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch: %w", withoutAddress(err))
@@ -349,7 +356,38 @@ func (g *Reader) fetch(ctx context.Context, address, userAgent string, publicOnl
 		resp.Body.Close()
 		return nil, fmt.Errorf("the guide's server answered %s", xmltv.Clean(resp.Status, 60))
 	}
-	return resp.Body, nil
+	body, err := g.counted(resp.Body, resp.Header.Get("Content-Encoding"))
+	if err != nil {
+		resp.Body.Close()
+		return nil, err
+	}
+	return readCloser{body, resp.Body}, nil
+}
+
+// counted reads at most maxBytes of what r gives, and unpacks it if
+// encoding, a Content-Encoding, says that it is gzip.
+func (g *Reader) counted(r io.Reader, encoding string) (io.Reader, error) {
+	body := io.Reader(&capReader{r: r, left: g.maxBytes})
+	if !strings.EqualFold(strings.TrimSpace(encoding), "gzip") {
+		return body, nil
+	}
+	zr, err := gzip.NewReader(body)
+	switch {
+	case errors.Is(err, io.EOF):
+		// Nothing was sent: what reads it finds no guide.
+		return strings.NewReader(""), nil
+	case err != nil:
+		return nil, fmt.Errorf("the guide's gzip is not valid: %w", err)
+	}
+	// What it unpacks to is counted too, since it may be a gzip file that
+	// is unpacked again.
+	return &capReader{r: zr, left: g.maxBytes}, nil
+}
+
+// readCloser reads from one reader and closes another.
+type readCloser struct {
+	io.Reader
+	io.Closer
 }
 
 // withoutAddress drops the address that a url.Error quotes.
@@ -398,11 +436,19 @@ type matcher struct {
 	byID    map[string][]store.GuideChannel // by guide ID, folded to lower case
 	byName  map[string][]store.GuideChannel // by name key
 	named   []xmltv.Channel                 // the guide's channels, until the first programme
-	targets map[string][]store.GuideChannel // the source's channels for each of the guide's
+	targets map[string][]store.GuideChannel // the source's channels for each of the guide's that it lists
 	matched bool                            // targets is complete
-	pending map[string]xmltv.Programme      // per guide channel, a programme waiting for its stop
+	// pending holds, per guide channel, a programme waiting for its stop,
+	// with the channels that it goes to: by its ID for a channel that the
+	// guide lists, and by its ID folded to lower case, as byID is, for one
+	// that it does not. So it holds at most one for each channel listed and
+	// one for each of the source's channels that a guide ID matches,
+	// however many IDs a guide makes up.
+	pending map[pendingKey]waiting
 	skipped int
 	stored  int
+	// namedBytes is about how much memory named holds.
+	namedBytes int
 	// For the log: the guide's channels, and the source's that names matched.
 	listed      int
 	byNameCount int
@@ -411,9 +457,41 @@ type matcher struct {
 	icons map[int64]string
 }
 
+// pendingKey is the guide channel that a programme waits on: its ID, and
+// whether the guide lists it.
+type pendingKey struct {
+	id     string
+	listed bool
+}
+
+// waiting is a programme waiting for its stop, and the channels that it
+// goes to.
+type waiting struct {
+	p    xmltv.Programme
+	ours []store.GuideChannel
+}
+
+// Bounds on the guide's channels that a read keeps until its first
+// programme: maxListed of them (own.go), and of their text about
+// maxListedBytes. maxListed channels, each with an ID of 20 bytes, and a
+// name and an icon's address of 100 bytes, come to about 29 MiB of it.
+// A guide's channels past either are not listed, and do not match by
+// name; their programmes still go to channels with their guide IDs.
+const maxListedBytes = 32 << 20
+
+// listedSize is about how much memory a guide's channel takes while a read
+// keeps it.
+func listedSize(id string, names []string, icon string) int {
+	n := 64 + len(id) + len(icon)
+	for _, name := range names {
+		n += 16 + len(name)
+	}
+	return n
+}
+
 func newMatcher(channels []store.GuideChannel, now time.Time) *matcher {
 	m := &matcher{now: now, byID: map[string][]store.GuideChannel{}, byName: map[string][]store.GuideChannel{},
-		targets: map[string][]store.GuideChannel{}, pending: map[string]xmltv.Programme{}}
+		targets: map[string][]store.GuideChannel{}, pending: map[pendingKey]waiting{}}
 	for _, c := range channels {
 		if id := strings.ToLower(strings.TrimSpace(c.XMLTVID)); id != "" {
 			m.byID[id] = append(m.byID[id], c)
@@ -426,9 +504,16 @@ func newMatcher(channels []store.GuideChannel, now time.Time) *matcher {
 }
 
 func (m *matcher) channel(c xmltv.Channel) error {
-	if !m.matched {
-		m.named = append(m.named, c)
+	if m.matched {
+		return nil
 	}
+	size := listedSize(c.ID, c.Names, c.Icon)
+	if len(m.named) >= maxListed || m.namedBytes+size > maxListedBytes {
+		m.skipped++
+		return nil
+	}
+	m.namedBytes += size
+	m.named = append(m.named, c)
 	return nil
 }
 
@@ -484,20 +569,23 @@ func (m *matcher) programme(ctx context.Context, p xmltv.Programme, w adder) err
 	if !m.matched {
 		m.match()
 	}
+	key := pendingKey{p.Channel, true}
 	ours, ok := m.targets[p.Channel]
 	if !ok {
-		// A programme of a channel that the guide did not describe.
-		ours = m.byID[strings.ToLower(p.Channel)]
-		m.targets[p.Channel] = ours
+		// A programme of a channel that the guide did not list. It is
+		// looked up each time and not remembered, so that a guide cannot
+		// make the matcher keep an entry for every ID that it makes up.
+		key = pendingKey{strings.ToLower(p.Channel), false}
+		ours = m.byID[key.id]
 	}
 	if len(ours) == 0 {
 		return nil
 	}
-	if prev, ok := m.pending[p.Channel]; ok {
-		delete(m.pending, p.Channel)
-		if p.Start.After(prev.Start) {
-			prev.Stop = p.Start
-			if err := m.keep(ctx, prev, ours, w); err != nil {
+	if prev, ok := m.pending[key]; ok {
+		delete(m.pending, key)
+		if p.Start.After(prev.p.Start) {
+			prev.p.Stop = p.Start
+			if err := m.keep(ctx, prev.p, prev.ours, w); err != nil {
 				return err
 			}
 		} else {
@@ -505,7 +593,7 @@ func (m *matcher) programme(ctx context.Context, p xmltv.Programme, w adder) err
 		}
 	}
 	if p.Stop.IsZero() {
-		m.pending[p.Channel] = p
+		m.pending[key] = waiting{p, ours}
 		return nil
 	}
 	return m.keep(ctx, p, ours, w)

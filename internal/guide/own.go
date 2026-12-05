@@ -404,6 +404,7 @@ func (o *Own) fill(ctx context.Context, settings store.GuideSettings, w *store.G
 	}
 	now := o.now()
 	var listed []store.GuideListing
+	listedBytes := 0
 	seen := map[string]bool{}
 	extra := 0
 	var m *matcher
@@ -426,10 +427,12 @@ func (o *Own) fill(ctx context.Context, settings store.GuideSettings, w *store.G
 			if m != nil || seen[c.ID] {
 				return nil
 			}
-			if len(listed) >= maxListed {
+			size := listedSize(c.ID, c.Names, c.Icon)
+			if len(listed) >= maxListed || listedBytes+size > maxListedBytes {
 				extra++
 				return nil
 			}
+			listedBytes += size
 			seen[c.ID] = true
 			listed = append(listed, store.GuideListing{XMLTVID: c.ID, Names: c.Names, Icon: c.Icon})
 			return nil
@@ -514,7 +517,7 @@ func targets(ids map[string]int64, archive map[int64]int, matches []store.GuideM
 		}
 		days[mt.GuideChannelID] = max(days[mt.GuideChannelID], archive[mt.ChannelID])
 	}
-	m = &matcher{now: now, targets: map[string][]store.GuideChannel{}, matched: true, pending: map[string]xmltv.Programme{}}
+	m = &matcher{now: now, targets: map[string][]store.GuideChannel{}, matched: true, pending: map[pendingKey]waiting{}}
 	for id, d := range days {
 		m.targets[xmltvID[id]] = []store.GuideChannel{{ID: id, ArchiveDays: d}}
 	}
@@ -525,7 +528,12 @@ func targets(ids map[string]int64, archive map[int64]int, matches []store.GuideM
 // or an address, fetched as its settings say.
 func (o *Own) open(ctx context.Context, g store.GuideSettings) (io.ReadCloser, error) {
 	if g.IsFile() {
-		return openGuideFile(g.Address)
+		f, err := openGuideFile(g.Address)
+		if err != nil {
+			return nil, err
+		}
+		body, _ := o.reader.counted(f, "")
+		return readCloser{body, f}, nil
 	}
 	return o.reader.fetch(ctx, g.Address, g.UserAgent, g.PublicOnly)
 }
