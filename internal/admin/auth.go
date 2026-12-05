@@ -217,12 +217,16 @@ func (a *Admin) startSession(r *http.Request, username, password string) (string
 	now := a.now()
 	broken := &signInFailure{http.StatusInternalServerError, "internal", "Something went wrong; the server's log says what.", 0}
 
-	if wait := a.limit.wait(addr, now); wait > 0 {
+	// The try is counted before it is checked, so that tries sent at once
+	// meet one another's count.
+	try, wait := a.limit.begin(addr, now)
+	if try == nil {
 		minutes := int(math.Ceil(wait.Minutes()))
 		a.log.Warn("admin sign-in refused after too many failures", "address", addr)
 		return "", store.AdminSession{}, &signInFailure{http.StatusTooManyRequests, "too_many_failures",
 			fmt.Sprintf("Too many failed sign-ins. Try again in %d %s.", minutes, plural(minutes, "minute")), wait}
 	}
+	defer try.drop() // unless its outcome is told below
 	user, err := a.store.AdminUser(ctx)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", store.AdminSession{}, &signInFailure{http.StatusForbidden, "no_administrator", "", 0}
@@ -241,11 +245,11 @@ func (a *Admin) startSession(r *http.Request, username, password string) (string
 		return "", store.AdminSession{}, broken
 	}
 	if !ok || subtle.ConstantTimeCompare([]byte(username), []byte(user.Username)) != 1 {
-		a.limit.fail(addr, now)
+		try.wrong(now)
 		a.log.Warn("admin sign-in failed", "address", addr)
 		return "", store.AdminSession{}, &signInFailure{http.StatusUnauthorized, "wrong_credentials", "The username or password is wrong.", 0}
 	}
-	a.limit.succeed(addr)
+	try.right()
 
 	if _, err := a.store.EndExpiredAdminSessions(ctx, now.Add(-sessionMax), now.Add(-sessionIdle)); err != nil {
 		a.log.Warn("cannot end expired admin sessions", "error", err)
@@ -312,12 +316,14 @@ func (a *Admin) changePassword(w http.ResponseWriter, r *http.Request, s store.A
 	failed := func(status int, text string) {
 		a.render(w, r, status, "password", view{Title: "Password", Section: "settings", Session: &s, Error: text})
 	}
-	if wait := a.limit.wait(addr, now); wait > 0 {
+	try, wait := a.limit.begin(addr, now)
+	if try == nil {
 		minutes := int(math.Ceil(wait.Minutes()))
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		failed(http.StatusTooManyRequests, fmt.Sprintf("Too many wrong passwords. Try again in %d %s.", minutes, plural(minutes, "minute")))
 		return
 	}
+	defer try.drop() // unless its outcome is told below
 	user, err := a.store.AdminUser(ctx)
 	if err != nil {
 		a.log.Error("cannot read the administrator", "error", err)
@@ -333,11 +339,14 @@ func (a *Admin) changePassword(w http.ResponseWriter, r *http.Request, s store.A
 		return
 	}
 	if !ok {
-		a.limit.fail(addr, now)
+		try.wrong(now)
 		a.log.Warn("admin password change refused: wrong current password", "address", addr)
 		failed(http.StatusBadRequest, "The current password is wrong.")
 		return
 	}
+	// The password was right: the try counts for nothing, and the
+	// address's failures stay as the sign-in left them.
+	try.drop()
 	next := r.PostFormValue("new")
 	if err := CheckNewPassword(next); err != nil {
 		failed(http.StatusBadRequest, sentence(err.Error()))

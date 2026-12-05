@@ -279,27 +279,37 @@ func (a *API) pinOK(w http.ResponseWriter, r *http.Request, d store.Device, acct
 // (D94), as pinOK does, logging wrong when it is wrong. Wrong PINs of
 // either kind count together.
 func (a *API) pinMatches(w http.ResponseWriter, r *http.Request, d store.Device, hash, pin, wrong string) bool {
-	if wait := a.pins.wait(d.ID, a.now()); wait > 0 {
+	locked := func(wait time.Duration) bool {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeError(w, http.StatusTooManyRequests, errPINLocked)
 		return false
+	}
+	if wait := a.pins.wait(d.ID, a.now()); wait > 0 {
+		return locked(wait)
 	}
 	if pin == "" {
 		writeError(w, http.StatusForbidden, errPINRequired)
 		return false
 	}
+	// The try is counted before it is checked, so that tries sent at once
+	// meet one another's count.
+	try, wait := a.pins.begin(d.ID, a.now())
+	if try == nil {
+		return locked(wait)
+	}
 	ok, err := admin.CheckPassword(r.Context(), hash, pin)
 	if err != nil {
+		try.drop()
 		a.internalError(w, "check the PIN", err)
 		return false
 	}
 	if !ok {
-		a.pins.fail(d.ID, a.now())
+		try.wrong(a.now())
 		a.log.Warn(wrong, "mac", d.MAC, "label", d.Label)
 		writeError(w, http.StatusForbidden, errPINWrong)
 		return false
 	}
-	a.pins.reset(d.ID)
+	try.right()
 	return true
 }
 

@@ -34,8 +34,20 @@ type Logins struct {
 	now   func() time.Time
 	key   []byte // keys the remembered logins
 
-	mu    sync.Mutex
-	known map[[sha256.Size]byte]knownLogin
+	mu       sync.Mutex
+	known    map[[sha256.Size]byte]knownLogin
+	checking map[[sha256.Size]byte]*loginCheck
+}
+
+// loginCheck is the check of a login that is under way. A player sends
+// several requests at once when it starts, each with its login, and they
+// share the one check: the same login asked for meanwhile is the same try.
+type loginCheck struct {
+	account int64  // the account that it is checked for, 0 if none has the username
+	hash    string // the password hash that it is checked against
+	done    chan struct{}
+	right   bool  // set before done closes
+	err     error // why it could not be checked, if it could not
 }
 
 // knownLogin is a login that was checked lately and was right.
@@ -81,12 +93,18 @@ func makeDummy() {
 func NewLogins(st *store.Store) *Logins {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	return &Logins{store: st, limit: newLimiter(), now: time.Now, key: key, known: map[[sha256.Size]byte]knownLogin{}}
+	return &Logins{store: st, limit: newLimiter(), now: time.Now, key: key,
+		known: map[[sha256.Size]byte]knownLogin{}, checking: map[[sha256.Size]byte]*loginCheck{}}
 }
 
 // Check returns the account whose login is username and password, asked
 // for from addr. It fails with *LoginWait while addr must wait, ErrLogin
 // for a login that no account has, or the store's error.
+//
+// A login that is not remembered counts as a try from before it is
+// checked, so that tries sent at once meet one another's count. A login
+// that is being checked already is not checked twice: the requests that
+// carry it wait for the one check, and count as the one try.
 func (l *Logins) Check(ctx context.Context, username, password, addr string) (store.Account, error) {
 	now := l.now()
 	if wait := l.limit.wait(addr, now); wait > 0 {
@@ -99,31 +117,76 @@ func (l *Logins) Check(ctx context.Context, username, password, addr string) (st
 	case err != nil:
 		return store.Account{}, err
 	}
-	if acct.ID != 0 && acct.PasswordHash != "" {
-		k := l.keyOf(username, password)
+	has := acct.ID != 0 && acct.PasswordHash != ""
+	k := l.keyOf(username, password)
+	var c *loginCheck
+	for c == nil {
 		l.mu.Lock()
-		kl, ok := l.known[k]
+		if kl, ok := l.known[k]; has && ok && kl.account == acct.ID && kl.hash == acct.PasswordHash && now.Sub(kl.at) < loginKnownFor {
+			l.mu.Unlock()
+			return acct, nil
+		}
+		other := l.checking[k]
+		if other == nil {
+			try, wait := l.limit.begin(addr, now)
+			if try == nil {
+				l.mu.Unlock()
+				return store.Account{}, &LoginWait{For: wait}
+			}
+			c = &loginCheck{account: acct.ID, hash: acct.PasswordHash, done: make(chan struct{})}
+			l.checking[k] = c
+			l.mu.Unlock()
+			c.right, c.err = l.check(ctx, k, acct, has, password, try, now)
+			l.mu.Lock()
+			delete(l.checking, k)
+			l.mu.Unlock()
+			close(c.done)
+			break
+		}
 		l.mu.Unlock()
-		if ok && kl.account == acct.ID && kl.hash == acct.PasswordHash && now.Sub(kl.at) < loginKnownFor {
-			return acct, nil
+		select {
+		case <-other.done:
+		case <-ctx.Done():
+			return store.Account{}, ctx.Err()
 		}
-		right, err := CheckPassword(ctx, acct.PasswordHash, password)
-		if err != nil && !errors.Is(err, ErrBadHash) {
-			return store.Account{}, err
+		if other.err == nil && other.account == acct.ID && other.hash == acct.PasswordHash {
+			c = other
 		}
-		if right {
-			l.remember(k, knownLogin{account: acct.ID, hash: acct.PasswordHash, at: now})
-			l.limit.succeed(addr)
-			return acct, nil
-		}
-	} else {
-		dummyOnce.Do(makeDummy)
-		if _, err := CheckPassword(ctx, dummy, password); err != nil && !errors.Is(err, ErrBadHash) {
-			return store.Account{}, err
-		}
+		// Otherwise the check that this request waited for was not
+		// made, as when its player went away, or was made against a
+		// password that has changed since: it looks again, and makes
+		// its own.
 	}
-	l.limit.fail(addr, now)
+	switch {
+	case c.err != nil:
+		return store.Account{}, c.err
+	case c.right:
+		return acct, nil
+	}
 	return store.Account{}, ErrLogin
+}
+
+// check checks a login that is counted as try, and tells try its outcome.
+// A wrong username takes as long as a wrong password. A right login is
+// remembered under k.
+func (l *Logins) check(ctx context.Context, k [sha256.Size]byte, acct store.Account, has bool, password string, try *try, now time.Time) (bool, error) {
+	hash := acct.PasswordHash
+	if !has {
+		dummyOnce.Do(makeDummy)
+		hash = dummy
+	}
+	right, err := CheckPassword(ctx, hash, password)
+	if err != nil && !errors.Is(err, ErrBadHash) {
+		try.drop()
+		return false, err
+	}
+	if right && has {
+		l.remember(k, knownLogin{account: acct.ID, hash: acct.PasswordHash, at: now})
+		try.right()
+		return true, nil
+	}
+	try.wrong(now)
+	return false, nil
 }
 
 // Token returns the account whose playlist token is token. It fails with
