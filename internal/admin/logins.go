@@ -70,11 +70,21 @@ const (
 // ErrLogin is why a login or a token is refused: no account has it.
 var ErrLogin = errors.New("admin: no account has this login")
 
+// errNotChecked is the outcome of a login's check until it is made.
+var errNotChecked = errors.New("admin: the login was not checked")
+
 // LoginWait is why a login is refused before it is checked: its address
-// has failed too often, and must wait For.
-type LoginWait struct{ For time.Duration }
+// has failed too often, and must wait For. AtOnce says that nothing need
+// have been wrong: as many logins as may be are being checked.
+type LoginWait struct {
+	For    time.Duration
+	AtOnce bool
+}
 
 func (e *LoginWait) Error() string {
+	if e.AtOnce {
+		return fmt.Sprintf("admin: too many logins are being checked at once; wait %s", e.For.Round(time.Second))
+	}
 	return fmt.Sprintf("admin: too many wrong logins from this address; wait %s", e.For.Round(time.Second))
 }
 
@@ -132,19 +142,28 @@ func (l *Logins) Check(ctx context.Context, username, password, addr string) (st
 		}
 		other := l.checking[k]
 		if other == nil {
-			try, wait := l.limit.begin(addr, now)
+			try, wait, atOnce := l.limit.begin(addr, now)
 			if try == nil {
 				l.mu.Unlock()
-				return store.Account{}, &LoginWait{For: wait}
+				return store.Account{}, &LoginWait{For: wait, AtOnce: atOnce}
 			}
-			c = &loginCheck{account: acct.ID, hash: acct.PasswordHash, done: make(chan struct{})}
+			c = &loginCheck{account: acct.ID, hash: acct.PasswordHash, done: make(chan struct{}), err: errNotChecked}
 			l.checking[k] = c
 			l.mu.Unlock()
-			c.right, c.err = l.check(ctx, k, acct, has, password, try, now)
-			l.mu.Lock()
-			delete(l.checking, k)
-			l.mu.Unlock()
-			close(c.done)
+			func() {
+				defer func() {
+					// Whatever happened, a panic included, no
+					// request goes on waiting for the check, and a
+					// try whose outcome was not told counts for
+					// nothing.
+					try.drop()
+					l.mu.Lock()
+					delete(l.checking, k)
+					l.mu.Unlock()
+					close(c.done)
+				}()
+				c.right, c.err = l.check(ctx, k, acct, has, password, try, now)
+			}()
 			break
 		}
 		l.mu.Unlock()

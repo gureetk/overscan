@@ -80,21 +80,22 @@ type try struct {
 // try as one that is being checked and returns it, for its outcome to be
 // told. A try waits for the failures on record as wait says, and for a
 // moment when those together with the tries still being checked reach a
-// limit.
-func (l *limiter) begin(addr string, now time.Time) (*try, time.Duration) {
+// limit; atOnce tells the second from the first, since nothing need have
+// been wrong then.
+func (l *limiter) begin(addr string, now time.Time) (t *try, wait time.Duration, atOnce bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.forget(now)
 	if d := l.waitFor(addr, now); d > 0 {
-		return nil, d
+		return nil, d, false
 	}
 	if len(l.failures[addr])+l.checking[addr] >= maxFailures ||
 		len(l.all)+l.checkingAll >= maxAllFailures || l.checkingAll >= maxChecking {
-		return nil, checkingWait
+		return nil, checkingWait, true
 	}
 	l.checking[addr]++
 	l.checkingAll++
-	return &try{l: l, addr: addr}, 0
+	return &try{l: l, addr: addr}, 0, false
 }
 
 // end takes t out of the tries that are being checked, and reports whether
