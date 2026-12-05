@@ -194,6 +194,11 @@ func FuzzParse(f *testing.F) {
 	f.Add(`<tv><programme start="20261204180000 +0100" channel="a"><title>x</title></programme></tv>`)
 	f.Add(`<tv><channel id="a"><display-name>x</display-name></channel></tv>`)
 	f.Add("<?xml version=\"1.0\" encoding=\"latin1\"?><tv><programme start=\"202612041800\" channel=\"\xe9\"><title>\xe9</title></programme></tv>")
+	// Past the limits on a guide's XML: elements nested too deep, and an
+	// element with too many attributes.
+	f.Add("<tv>" + strings.Repeat("<x>", maxDepth) + "</tv>")
+	f.Add(`<tv><channel id="a"` + strings.Repeat(` xmlns:p="urn:example"`, maxAttrs+1) + `/></tv>`)
+	f.Add(`<tv><!-- <a><b> --><programme start="20261204180000" channel="a"><title><![CDATA[<x>]]></title></programme></tv>`)
 	f.Fuzz(func(t *testing.T, input string) {
 		r, err := Open(strings.NewReader(input))
 		if err != nil {

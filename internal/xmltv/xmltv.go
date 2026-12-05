@@ -33,6 +33,23 @@ const (
 	maxElements = 64   // nested elements skipped inside one programme
 )
 
+// Limits on a guide's XML as a whole. The XML reader holds each token whole
+// while it reads it, and remembers every element that is open, with the
+// name spaces that its attributes declare, so these keep what a read holds
+// small, whatever a guide sends. A guide past one of them is not read.
+const (
+	MaxTokenLen = 1 << 20 // bytes of a run of text, a tag, a comment or any other token
+	maxDepth    = 64      // elements open at once
+	maxAttrs    = 64      // attributes of one element
+)
+
+// Why a guide past the limits is not read.
+var (
+	errTokenTooLong = fmt.Errorf("the guide holds a text or a tag longer than %d MiB", MaxTokenLen>>20)
+	errTooDeep      = fmt.Errorf("the guide's elements nest more than %d deep", maxDepth)
+	errTooManyAttrs = fmt.Errorf("an element of the guide has more than %d attributes", maxAttrs)
+)
+
 // Channel is a channel of the guide.
 type Channel struct {
 	ID    string
@@ -86,14 +103,16 @@ var ErrNotXMLTV = errors.New("the guide is not XMLTV")
 // so it passes Stop as the zero time and the caller decides. It returns how
 // many programmes it skipped because they could not be read.
 func Parse(r io.Reader, h Handler) (skipped int, err error) {
-	d := xml.NewDecoder(r)
+	in := &counter{r: bufio.NewReaderSize(r, 32<<10)}
+	d := xml.NewDecoder(in)
 	d.Strict = false
 	d.AutoClose = xml.HTMLAutoClose
 	d.Entity = xml.HTMLEntity
 	d.CharsetReader = charsetReader
+	p := &parser{d: d, in: in}
 	sawTV := false
 	for {
-		tok, err := d.Token()
+		tok, err := p.token()
 		if errors.Is(err, io.EOF) {
 			if !sawTV {
 				return skipped, ErrNotXMLTV
@@ -101,10 +120,13 @@ func Parse(r io.Reader, h Handler) (skipped int, err error) {
 			return skipped, nil
 		}
 		if err != nil {
-			if !sawTV {
+			// Before the guide's tv element, what cannot be read is no
+			// guide, unless what the guide is read from failed, as one
+			// that runs past a cap does.
+			if !sawTV && (p.in.err == nil || !errors.Is(err, p.in.err)) {
 				return skipped, ErrNotXMLTV
 			}
-			return skipped, fmt.Errorf("the guide's XML breaks off: %w", err)
+			return skipped, broken(err)
 		}
 		start, ok := tok.(xml.StartElement)
 		if !ok {
@@ -117,7 +139,7 @@ func Parse(r io.Reader, h Handler) (skipped int, err error) {
 			if !sawTV {
 				return skipped, ErrNotXMLTV
 			}
-			c, err := readChannel(d, start)
+			c, err := p.readChannel(start)
 			if err != nil {
 				return skipped, err
 			}
@@ -130,7 +152,7 @@ func Parse(r io.Reader, h Handler) (skipped int, err error) {
 			if !sawTV {
 				return skipped, ErrNotXMLTV
 			}
-			p, ok, err := readProgramme(d, start)
+			prog, ok, err := p.readProgramme(start)
 			if err != nil {
 				return skipped, err
 			}
@@ -139,7 +161,7 @@ func Parse(r io.Reader, h Handler) (skipped int, err error) {
 				continue
 			}
 			if h.Programme != nil {
-				if err := h.Programme(p); err != nil {
+				if err := h.Programme(prog); err != nil {
 					return skipped, err
 				}
 			}
@@ -147,11 +169,108 @@ func Parse(r io.Reader, h Handler) (skipped int, err error) {
 			if !sawTV {
 				return skipped, ErrNotXMLTV
 			}
-			if err := d.Skip(); err != nil {
-				return skipped, fmt.Errorf("the guide's XML breaks off: %w", err)
+			if err := p.skip(); err != nil {
+				return skipped, broken(err)
 			}
 		}
 	}
+}
+
+// parser reads a guide's tokens, within the limits on a guide's XML.
+type parser struct {
+	d     *xml.Decoder
+	in    *counter
+	depth int // elements open
+}
+
+// token returns the guide's next token.
+func (p *parser) token() (xml.Token, error) {
+	tok, err := p.d.Token()
+	p.in.n = 0
+	if err != nil {
+		return nil, err
+	}
+	switch t := tok.(type) {
+	case xml.StartElement:
+		if p.depth++; p.depth > maxDepth {
+			return nil, errTooDeep
+		}
+		if len(t.Attr) > maxAttrs {
+			return nil, errTooManyAttrs
+		}
+	case xml.EndElement:
+		p.depth--
+	}
+	return tok, nil
+}
+
+// skip reads past the rest of the element just started.
+func (p *parser) skip() error {
+	for depth := 1; depth > 0; {
+		tok, err := p.token()
+		if err != nil {
+			return err
+		}
+		switch tok.(type) {
+		case xml.StartElement:
+			depth++
+		case xml.EndElement:
+			depth--
+		}
+	}
+	return nil
+}
+
+// broken is the error for a guide whose XML cannot be read on: one past a
+// limit says so, any other breaks off.
+func broken(err error) error {
+	if isLimit(err) {
+		return err
+	}
+	return fmt.Errorf("the guide's XML breaks off: %w", err)
+}
+
+// isLimit reports whether err is that a guide is past a limit on its XML.
+func isLimit(err error) bool {
+	return errors.Is(err, errTokenTooLong) || errors.Is(err, errTooDeep) || errors.Is(err, errTooManyAttrs)
+}
+
+// counter is what the XML reader reads from. It counts the bytes read since
+// the reader last gave a token, and fails past MaxTokenLen, so that no token
+// is held whole beyond it. It reads by the byte, so the XML reader keeps no
+// buffer of its own, and what it counts is what the token holds, to within
+// a byte; a guide in ISO-8859-1 is read through a buffer of a few KiB more.
+type counter struct {
+	r   *bufio.Reader
+	n   int
+	err error // what reading from r failed with, other than its end
+}
+
+func (c *counter) ReadByte() (byte, error) {
+	if c.n >= MaxTokenLen {
+		return 0, errTokenTooLong
+	}
+	b, err := c.r.ReadByte()
+	if err == nil {
+		c.n++
+	}
+	return b, c.failed(err)
+}
+
+func (c *counter) Read(b []byte) (int, error) {
+	if c.n >= MaxTokenLen {
+		return 0, errTokenTooLong
+	}
+	n, err := c.r.Read(b[:min(len(b), MaxTokenLen-c.n)])
+	c.n += n
+	return n, c.failed(err)
+}
+
+func (c *counter) failed(err error) error {
+	if err != nil && !errors.Is(err, io.EOF) {
+		c.err = err
+	}
+	return err
 }
 
 func attr(e xml.StartElement, name string) string {
@@ -163,19 +282,19 @@ func attr(e xml.StartElement, name string) string {
 	return ""
 }
 
-func readChannel(d *xml.Decoder, start xml.StartElement) (Channel, error) {
+func (p *parser) readChannel(start xml.StartElement) (Channel, error) {
 	c := Channel{ID: Clean(attr(start, "id"), MaxIDLen)}
-	err := children(d, func(e xml.StartElement) error {
+	err := p.children(func(e xml.StartElement) error {
 		if e.Name.Local == "icon" {
 			if c.Icon == "" {
 				c.Icon = iconAddress(attr(e, "src"))
 			}
-			return d.Skip()
+			return p.skip()
 		}
 		if e.Name.Local != "display-name" {
-			return d.Skip()
+			return p.skip()
 		}
-		text, err := elementText(d)
+		text, err := p.elementText()
 		if err != nil {
 			return err
 		}
@@ -205,34 +324,34 @@ func iconAddress(src string) string {
 
 // readProgramme reads a programme, and reports whether it has what a guide
 // needs: a channel, a start and a title.
-func readProgramme(d *xml.Decoder, start xml.StartElement) (Programme, bool, error) {
-	p := Programme{Channel: Clean(attr(start, "channel"), MaxIDLen)}
+func (p *parser) readProgramme(start xml.StartElement) (Programme, bool, error) {
+	prog := Programme{Channel: Clean(attr(start, "channel"), MaxIDLen)}
 	startAt, okStart := ParseTime(attr(start, "start"))
 	stopAt, okStop := ParseTime(attr(start, "stop"))
-	p.Start = startAt
+	prog.Start = startAt
 	if okStop && stopAt.After(startAt) {
-		p.Stop = stopAt
+		prog.Stop = stopAt
 	}
 	elements := 0
-	err := children(d, func(e xml.StartElement) error {
+	err := p.children(func(e xml.StartElement) error {
 		if elements++; elements > maxElements {
-			return d.Skip()
+			return p.skip()
 		}
 		var dst *string
 		limit := MaxNameLen
 		switch e.Name.Local {
 		case "title":
-			dst = &p.Title
+			dst = &prog.Title
 		case "sub-title":
-			dst = &p.SubTitle
+			dst = &prog.SubTitle
 		case "desc":
-			dst, limit = &p.Desc, MaxDescLen
+			dst, limit = &prog.Desc, MaxDescLen
 		case "category":
-			dst = &p.Category
+			dst = &prog.Category
 		default:
-			return d.Skip()
+			return p.skip()
 		}
-		text, err := elementText(d)
+		text, err := p.elementText()
 		if err != nil {
 			return err
 		}
@@ -242,18 +361,18 @@ func readProgramme(d *xml.Decoder, start xml.StartElement) (Programme, bool, err
 		return nil
 	})
 	if err != nil {
-		return p, false, err
+		return prog, false, err
 	}
-	return p, p.Channel != "" && okStart && p.Title != "", nil
+	return prog, prog.Channel != "" && okStart && prog.Title != "", nil
 }
 
 // children calls fn for each child element of the element just started,
 // until its end. fn must consume the child, by reading it or skipping it.
-func children(d *xml.Decoder, fn func(xml.StartElement) error) error {
+func (p *parser) children(fn func(xml.StartElement) error) error {
 	for {
-		tok, err := d.Token()
+		tok, err := p.token()
 		if err != nil {
-			return fmt.Errorf("the guide's XML breaks off: %w", err)
+			return broken(err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -267,19 +386,20 @@ func children(d *xml.Decoder, fn func(xml.StartElement) error) error {
 }
 
 // elementText returns the text of the element just started, its children's
-// included, up to its end.
-func elementText(d *xml.Decoder) (string, error) {
+// included, up to its end, and at most 4*MaxDescLen bytes of it, which is
+// more than Clean keeps.
+func (p *parser) elementText() (string, error) {
 	var b strings.Builder
 	depth := 1
 	for depth > 0 {
-		tok, err := d.Token()
+		tok, err := p.token()
 		if err != nil {
-			return "", fmt.Errorf("the guide's XML breaks off: %w", err)
+			return "", broken(err)
 		}
 		switch t := tok.(type) {
 		case xml.CharData:
-			if b.Len() < 4*MaxDescLen {
-				b.Write(t)
+			if room := 4*MaxDescLen - b.Len(); room > 0 {
+				b.Write(t[:min(len(t), room)])
 			}
 		case xml.StartElement:
 			depth++
