@@ -741,7 +741,7 @@ A household makes channels of its own from its libraries: each plays the films a
 - Idle: under about 60 MB RSS.
 - Large catalog (tens of thousands of channels and titles): under about 150 MB RSS.
 - Proxying a few streams: a few percent of one core.
-- Setting `GOMEMLIMIT` as a guard.
+- Setting `GOMEMLIMIT` as a guard. **In place:** `memory_limit` in the configuration file (D167), off by default.
 - Transcoding: each transcode is an ffmpeg process beside the server, outside its own budget but on the household's machine. M10 measures the memory, processor and speed of each kind, in software and on a GPU, and writes them in [`testing.md`](testing.md) (D146).
 - HLS output: segments are stretches of a channel's buffer on disk, not copies in memory, so the server's own memory grows only by a short list of segments for each channel. M11 measures that memory and the disk that segments take, and writes them in [`testing.md`](testing.md) (D153).
 - MAG UI: see section 9.

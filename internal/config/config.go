@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -68,6 +69,12 @@ type Config struct {
 	// ProbeReports lets the probe page save its reports in DataDir/probe,
 	// from the server's own networks (D120); off if not set.
 	ProbeReports bool `yaml:"probe_reports"`
+	// MemoryLimit is a soft limit on the memory that Go's runtime manages
+	// for the server, as a size such as 512MiB (D167): as the server nears
+	// it, it collects its garbage sooner and gives memory back to the
+	// system. "" or "off" for none, which leaves Go's own GOMEMLIMIT, if
+	// the environment sets it.
+	MemoryLimit string `yaml:"memory_limit"`
 	// Sources are imported into the database at start, each once (D46).
 	Sources []Source `yaml:"sources"`
 }
@@ -253,6 +260,7 @@ var envVars = []struct {
 		c.TrustedProxies = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 		return nil
 	}},
+	{"OVERSCAN_MEMORY_LIMIT", func(c *Config, v string) error { c.MemoryLimit = v; return nil }},
 	{"OVERSCAN_PROBE_REPORTS", func(c *Config, v string) error {
 		on, err := strconv.ParseBool(v)
 		if err != nil {
@@ -352,6 +360,9 @@ func (c Config) validate() error {
 	if _, err := clientaddr.Parse(c.TrustedProxies); err != nil {
 		return fmt.Errorf("trusted_proxies: %w", err)
 	}
+	if _, err := parseMemoryLimit(c.MemoryLimit); err != nil {
+		return err
+	}
 	names := map[string]bool{}
 	for i, src := range c.Sources {
 		if err := src.validate(); err != nil {
@@ -366,6 +377,42 @@ func (c Config) validate() error {
 		names[src.Name] = true
 	}
 	return nil
+}
+
+// MinMemoryLimit is the least memory_limit: about what the server takes
+// at its busiest, such as while it checks the administrator's password.
+const MinMemoryLimit = 128 << 20
+
+// MemoryLimitBytes returns MemoryLimit in bytes, 0 for none.
+func (c Config) MemoryLimitBytes() int64 {
+	n, _ := parseMemoryLimit(c.MemoryLimit)
+	return n
+}
+
+// sizeUnits are the units of a size, as Go's GOMEMLIMIT takes them.
+var sizeUnits = map[string]int64{"": 1, "B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40}
+
+// parseMemoryLimit reads memory_limit: a whole number followed by a unit,
+// B, KiB, MiB, GiB or TiB, as Go's GOMEMLIMIT takes it; 0 for "" and
+// "off".
+func parseMemoryLimit(s string) (int64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "off" {
+		return 0, nil
+	}
+	i := strings.IndexFunc(s, func(r rune) bool { return r < '0' || r > '9' })
+	if i < 0 {
+		i = len(s)
+	}
+	n, err := strconv.ParseInt(s[:i], 10, 64)
+	unit, ok := sizeUnits[strings.TrimSpace(s[i:])]
+	if err != nil || !ok || n > math.MaxInt64/unit {
+		return 0, errors.New(`memory_limit takes a size such as 512MiB or 1GiB, or "off" for none`)
+	}
+	if n*unit < MinMemoryLimit {
+		return 0, fmt.Errorf("memory_limit must be at least %dMiB", MinMemoryLimit>>20)
+	}
+	return n * unit, nil
 }
 
 // checkListen checks an address to listen on, the setting key's value: a

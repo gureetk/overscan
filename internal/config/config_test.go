@@ -529,3 +529,45 @@ func TestDistance(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryLimit(t *testing.T) {
+	absent := filepath.Join(t.TempDir(), "absent.yaml")
+	for value, want := range map[string]int64{
+		"":           0,
+		"off":        0,
+		"512MiB":     512 << 20,
+		" 1GiB ":     1 << 30,
+		"1 GiB":      1 << 30,
+		"131072KiB":  128 << 20,
+		"268435456":  256 << 20,
+		"300000000B": 300000000,
+	} {
+		cfg, _, err := Load(absent, false, env(map[string]string{"OVERSCAN_MEMORY_LIMIT": value}))
+		if err != nil || cfg.MemoryLimitBytes() != want {
+			t.Errorf("%q: %d, %v; want %d", value, cfg.MemoryLimitBytes(), err, want)
+		}
+	}
+	for _, value := range []string{"512MB", "lots", "-1GiB", "1.5GiB", "KiB", "127MiB", "9999999999TiB"} {
+		_, _, err := Load(absent, false, env(map[string]string{"OVERSCAN_MEMORY_LIMIT": value}))
+		if err == nil || !strings.Contains(err.Error(), "memory_limit") || strings.Contains(err.Error(), value) {
+			t.Errorf("%q: %v", value, err)
+		}
+	}
+
+	// In the file, as text or as a number of bytes, which the environment
+	// overrides.
+	for content, want := range map[string]int64{
+		"memory_limit: 384MiB\n":    384 << 20,
+		"memory_limit: 134217728\n": 128 << 20,
+		"memory_limit: off\n":       0,
+	} {
+		cfg, _, err := Load(writeFile(t, content), true, env(nil))
+		if err != nil || cfg.MemoryLimitBytes() != want {
+			t.Errorf("%q: %d, %v; want %d", content, cfg.MemoryLimitBytes(), err, want)
+		}
+	}
+	cfg, _, err := Load(writeFile(t, "memory_limit: 384MiB\n"), true, env(map[string]string{"OVERSCAN_MEMORY_LIMIT": "1GiB"}))
+	if err != nil || cfg.MemoryLimitBytes() != 1<<30 {
+		t.Errorf("the environment over the file: %d, %v", cfg.MemoryLimitBytes(), err)
+	}
+}
