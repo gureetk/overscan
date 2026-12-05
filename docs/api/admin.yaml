@@ -7612,7 +7612,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     TooManyFailures:
-      description: Too many failed sign-ins (`too_many_failures`); try again after `Retry-After` seconds.
+      description: Too many failed sign-ins, or too many being checked at once (`too_many_failures`); try again after `Retry-After` seconds.
       headers:
         Retry-After:
           description: Seconds until a sign-in may be tried again.

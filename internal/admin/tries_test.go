@@ -70,6 +70,12 @@ func TestSignInsSentAtOnceAreSlowedDown(t *testing.T) {
 		go func() { codes <- ta.signInFrom("192.0.2.10", "wrong horse").Code }()
 	}
 	refusedAtOnce(t, release, codes, sent, maxFailures, func(code int) bool { return code == http.StatusTooManyRequests })
+	// A try that is refused while others are being checked is not told
+	// that sign-ins failed: none has, yet.
+	if rec := ta.signInFrom("192.0.2.10", "wrong horse"); rec.Code != http.StatusTooManyRequests ||
+		!strings.Contains(rec.Body.String(), "Too many sign-ins at once. Try again in a moment.") || strings.Contains(rec.Body.String(), "failed") {
+		t.Errorf("a sign-in while five are being checked: status %d, %q", rec.Code, between(rec.Body.String(), "Too many", "."))
+	}
 	other := make(chan int, 1)
 	go func() { other <- ta.signInFrom("192.0.2.11", "correct horse").Code }()
 	release()
@@ -82,9 +88,24 @@ func TestSignInsSentAtOnceAreSlowedDown(t *testing.T) {
 		t.Errorf("a right sign-in from another address, meanwhile: status %d", code)
 	}
 	rec := ta.signInFrom("192.0.2.10", "correct horse")
-	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "900" {
-		t.Errorf("the address, after its five wrong sign-ins: status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "900" ||
+		!strings.Contains(rec.Body.String(), "Too many failed sign-ins. Try again in 15 minutes.") {
+		t.Errorf("the address, after its five wrong sign-ins: status %d, Retry-After %q, %q", rec.Code, rec.Header().Get("Retry-After"),
+			between(rec.Body.String(), "Too many", "."))
 	}
+}
+
+// between returns the part of s from the first from to the next to, for a
+// test's message.
+func between(s, from, to string) string {
+	i := strings.Index(s, from)
+	if i < 0 {
+		return ""
+	}
+	if j := strings.Index(s[i:], to); j >= 0 {
+		return s[i : i+j+len(to)]
+	}
+	return s[i:]
 }
 
 // So are wrong current passwords, where the password is changed.
@@ -158,8 +179,9 @@ func TestLoginsSentAtOnceAreSlowedDown(t *testing.T) {
 		}()
 	}
 	refusedAtOnce(t, release, errs, sent, maxFailures, func(err error) bool {
+		// Refused for coming at once, and told so: none was wrong yet.
 		var wait *LoginWait
-		return errors.As(err, &wait) && wait.For > 0
+		return errors.As(err, &wait) && wait.For > 0 && wait.AtOnce && strings.Contains(err.Error(), "at once")
 	})
 	other := make(chan error, 1)
 	go func() {
@@ -176,7 +198,7 @@ func TestLoginsSentAtOnceAreSlowedDown(t *testing.T) {
 		t.Errorf("a right login from another address, meanwhile: %v", err)
 	}
 	var wait *LoginWait
-	if _, err := l.Check(ctx, "alex", "correct-horse", addr); !errors.As(err, &wait) || wait.For < failWindow-time.Second {
+	if _, err := l.Check(ctx, "alex", "correct-horse", addr); !errors.As(err, &wait) || wait.For < failWindow-time.Second || wait.AtOnce {
 		t.Errorf("the address, after its five wrong logins: %v", err)
 	}
 }

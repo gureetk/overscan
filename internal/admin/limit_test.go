@@ -36,7 +36,7 @@ func TestLimiterSlowsAnAddress(t *testing.T) {
 	}
 
 	l.fail("192.0.2.12", now)
-	try, wait := l.begin("192.0.2.12", now)
+	try, wait, _ := l.begin("192.0.2.12", now)
 	if try == nil {
 		t.Fatalf("an address with one failure waits %v", wait)
 	}
@@ -55,19 +55,19 @@ func TestLimiterCountsATryBeforeItIsChecked(t *testing.T) {
 	const addr = "192.0.2.10"
 	var tries []*try
 	for i := range maxFailures {
-		try, wait := l.begin(addr, now)
+		try, wait, _ := l.begin(addr, now)
 		if try == nil {
 			t.Fatalf("try %d waits %v", i, wait)
 		}
 		tries = append(tries, try)
 	}
-	if try, wait := l.begin(addr, now); try != nil || wait != checkingWait {
-		t.Errorf("a try while %d are being checked: %v, wait %v, want none and %v", maxFailures, try, wait, checkingWait)
+	if try, wait, atOnce := l.begin(addr, now); try != nil || wait != checkingWait || !atOnce {
+		t.Errorf("a try while %d are being checked: %v, wait %v, at once %v; want none, %v and true", maxFailures, try, wait, atOnce, checkingWait)
 	}
 	if w := l.wait(addr, now); w != 0 {
 		t.Errorf("by the failures on record alone, the address waits %v", w)
 	}
-	if try, wait := l.begin("192.0.2.11", now); try == nil {
+	if try, wait, _ := l.begin("192.0.2.11", now); try == nil {
 		t.Errorf("another address waits %v", wait)
 	} else {
 		try.drop()
@@ -82,7 +82,7 @@ func TestLimiterCountsATryBeforeItIsChecked(t *testing.T) {
 	if got := len(l.failures[addr]); got != 1 {
 		t.Errorf("after one wrong try: %d failures on record", got)
 	}
-	try, wait := l.begin(addr, now)
+	try, wait, _ := l.begin(addr, now)
 	if try == nil {
 		t.Fatalf("after one try was dropped: wait %v", wait)
 	}
@@ -97,14 +97,14 @@ func TestLimiterCountsATryBeforeItIsChecked(t *testing.T) {
 		try.wrong(now)
 	}
 	for range 2 {
-		try, wait := l.begin(addr, now)
+		try, wait, _ := l.begin(addr, now)
 		if try == nil {
 			t.Fatalf("with three failures: wait %v", wait)
 		}
 		try.wrong(now)
 	}
-	if try, wait := l.begin(addr, now); try != nil || wait != failWindow {
-		t.Errorf("after %d wrong tries: %v, wait %v, want none and %v", maxFailures, try, wait, failWindow)
+	if try, wait, atOnce := l.begin(addr, now); try != nil || wait != failWindow || atOnce {
+		t.Errorf("after %d wrong tries: %v, wait %v, at once %v; want none, %v and false", maxFailures, try, wait, atOnce, failWindow)
 	}
 	if len(l.checking) != 0 || l.checkingAll != 0 {
 		t.Errorf("tries still counted as being checked: %v, %d", l.checking, l.checkingAll)
@@ -119,17 +119,17 @@ func TestLimiterChecksAFewAtATime(t *testing.T) {
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	var tries []*try
 	for i := range maxChecking {
-		try, wait := l.begin(fmt.Sprintf("192.0.2.%d", i), now)
+		try, wait, _ := l.begin(fmt.Sprintf("192.0.2.%d", i), now)
 		if try == nil {
 			t.Fatalf("try %d waits %v", i, wait)
 		}
 		tries = append(tries, try)
 	}
-	if try, wait := l.begin("198.51.100.1", now); try != nil || wait != checkingWait {
+	if try, wait, _ := l.begin("198.51.100.1", now); try != nil || wait != checkingWait {
 		t.Errorf("a try while %d are being checked: %v, wait %v, want none and %v", maxChecking, try, wait, checkingWait)
 	}
 	tries[0].drop()
-	if try, wait := l.begin("198.51.100.1", now); try == nil {
+	if try, wait, _ := l.begin("198.51.100.1", now); try == nil {
 		t.Errorf("once one is done, a try waits %v", wait)
 	}
 }
@@ -142,15 +142,15 @@ func TestLimiterCountsTriesOfEveryone(t *testing.T) {
 	for i := range maxAllFailures - 1 {
 		l.fail(fmt.Sprintf("192.0.2.%d", i), now)
 	}
-	try, wait := l.begin("198.51.100.1", now)
+	try, wait, _ := l.begin("198.51.100.1", now)
 	if try == nil {
 		t.Fatalf("with %d failures in all: wait %v", maxAllFailures-1, wait)
 	}
-	if try, wait := l.begin("198.51.100.2", now); try != nil || wait != checkingWait {
+	if try, wait, _ := l.begin("198.51.100.2", now); try != nil || wait != checkingWait {
 		t.Errorf("a try that would be the one past the limit of all: %v, wait %v", try, wait)
 	}
 	try.wrong(now)
-	if try, wait := l.begin("198.51.100.2", now); try != nil || wait != failWindow {
+	if try, wait, _ := l.begin("198.51.100.2", now); try != nil || wait != failWindow {
 		t.Errorf("after %d failures in all: %v, wait %v, want none and %v", maxAllFailures, try, wait, failWindow)
 	}
 }

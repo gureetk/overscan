@@ -128,7 +128,11 @@ func (o *Output) refuse(w http.ResponseWriter, refusal *output.Refusal, err erro
 		refusal.Refuse(w)
 	case errors.As(err, &wait):
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.For.Seconds())+1))
-		(&output.Refusal{Status: http.StatusTooManyRequests, Text: "Too many wrong logins from this address; wait a while."}).Refuse(w)
+		text := "Too many wrong logins from this address; wait a while."
+		if wait.AtOnce {
+			text = "Too many logins at once; try again in a moment."
+		}
+		(&output.Refusal{Status: http.StatusTooManyRequests, Text: text}).Refuse(w)
 	case errors.Is(err, errNoLogin):
 		(&output.Refusal{Status: http.StatusForbidden, Text: "Wrong username or password."}).Refuse(w)
 	case errors.Is(err, errNotXtream):

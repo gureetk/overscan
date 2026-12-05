@@ -292,24 +292,22 @@ func (a *API) pinMatches(w http.ResponseWriter, r *http.Request, d store.Device,
 		return false
 	}
 	// The try is counted before it is checked, so that tries sent at once
-	// meet one another's count.
-	try, wait := a.pins.begin(d.ID, a.now())
-	if try == nil {
-		return locked(wait)
-	}
-	ok, err := admin.CheckPassword(r.Context(), hash, pin)
-	if err != nil {
-		try.drop()
+	// meet one another's count; requests that carry the same PIN at once
+	// share the one check, and are the one try.
+	ok, wait, err := a.pins.check(r.Context(), d.ID, hash, pin, a.now, func() (bool, error) {
+		return admin.CheckPassword(r.Context(), hash, pin)
+	})
+	switch {
+	case err != nil:
 		a.internalError(w, "check the PIN", err)
 		return false
-	}
-	if !ok {
-		try.wrong(a.now())
+	case wait > 0:
+		return locked(wait)
+	case !ok:
 		a.log.Warn(wrong, "mac", d.MAC, "label", d.Label)
 		writeError(w, http.StatusForbidden, errPINWrong)
 		return false
 	}
-	try.right()
 	return true
 }
 

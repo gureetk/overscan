@@ -3,6 +3,8 @@
 package device
 
 import (
+	"context"
+	"crypto/sha256"
 	"sync"
 	"time"
 )
@@ -26,6 +28,24 @@ type pinGuard struct {
 	mu       sync.Mutex
 	failures map[int64][]time.Time // by device
 	checking map[int64]int         // tries that are being checked, by device
+	checks   map[pinKey]*pinCheck  // the checks that are being made
+	waiting  func()                // called by a request that waits for another's check, in tests
+}
+
+// pinKey names a check: a device, and a PIN with the hash that it is
+// checked against, digested so that no PIN is kept as a key.
+type pinKey struct {
+	deviceID int64
+	sum      [sha256.Size]byte
+}
+
+// pinCheck is one check of a PIN, which a box's requests that carry the
+// same PIN share. done closes once it is over; made says whether it was
+// made at all, and right what it found.
+type pinCheck struct {
+	done  chan struct{}
+	made  bool
+	right bool
 }
 
 // recent returns a device's wrong PINs within the window before now.
@@ -75,6 +95,11 @@ type pinTry struct {
 func (g *pinGuard) begin(deviceID int64, now time.Time) (*pinTry, time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	return g.beginLocked(deviceID, now)
+}
+
+// beginLocked is begin, for a caller that holds g.mu.
+func (g *pinGuard) beginLocked(deviceID int64, now time.Time) (*pinTry, time.Duration) {
 	if d := g.waitFor(deviceID, now); d > 0 {
 		return nil, d
 	}
@@ -131,4 +156,77 @@ func (t *pinTry) drop() {
 	t.g.mu.Lock()
 	defer t.g.mu.Unlock()
 	t.end()
+}
+
+// check checks the PIN that a device gives against hash, with verify,
+// which takes a moment. It returns whether the PIN is right; or how long
+// the device must wait before it may try one; or verify's error, or ctx's
+// when the request went away while it waited.
+//
+// The try counts from before it is checked, as begin says. A PIN that is
+// being checked for the device already is not checked twice: the requests
+// that carry it wait for the one check, and are the one try. A box keeps a
+// right PIN and sends it with every request for something locked, several
+// at once when its viewer steps through channels, and those are not
+// guesses.
+func (g *pinGuard) check(ctx context.Context, deviceID int64, hash, pin string, now func() time.Time, verify func() (bool, error)) (right bool, wait time.Duration, err error) {
+	key := pinKey{deviceID, sha256.Sum256([]byte(hash + "\x00" + pin))}
+	for {
+		g.mu.Lock()
+		other := g.checks[key]
+		if other == nil {
+			try, wait := g.beginLocked(deviceID, now())
+			if try == nil {
+				g.mu.Unlock()
+				return false, wait, nil
+			}
+			c := &pinCheck{done: make(chan struct{})}
+			if g.checks == nil {
+				g.checks = map[pinKey]*pinCheck{}
+			}
+			g.checks[key] = c
+			g.mu.Unlock()
+			return g.lead(key, c, try, now, verify)
+		}
+		g.mu.Unlock()
+		if g.waiting != nil {
+			g.waiting()
+		}
+		select {
+		case <-other.done:
+		case <-ctx.Done():
+			return false, 0, ctx.Err()
+		}
+		if other.made {
+			return other.right, 0, nil
+		}
+		// The check that this request waited for was not made, as when
+		// its request went away: it looks again, and makes its own.
+	}
+}
+
+// lead makes the check c, which is counted as try, and tells its outcome
+// to try and then to the requests that wait for c.
+func (g *pinGuard) lead(key pinKey, c *pinCheck, try *pinTry, now func() time.Time, verify func() (bool, error)) (bool, time.Duration, error) {
+	defer func() {
+		// Whatever happened, verify's panic included, no request goes
+		// on waiting, and a try whose outcome was not told counts for
+		// nothing.
+		try.drop()
+		g.mu.Lock()
+		delete(g.checks, key)
+		g.mu.Unlock()
+		close(c.done)
+	}()
+	right, err := verify()
+	if err != nil {
+		return false, 0, err
+	}
+	if right {
+		try.right()
+	} else {
+		try.wrong(now())
+	}
+	c.made, c.right = true, right
+	return right, 0, nil
 }

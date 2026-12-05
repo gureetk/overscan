@@ -219,7 +219,14 @@ func (a *Admin) startSession(r *http.Request, username, password string) (string
 
 	// The try is counted before it is checked, so that tries sent at once
 	// meet one another's count.
-	try, wait := a.limit.begin(addr, now)
+	try, wait, atOnce := a.limit.begin(addr, now)
+	if try == nil && atOnce {
+		// Nothing need have been wrong: as many sign-ins as may be are
+		// being checked.
+		a.log.Warn("admin sign-in refused while as many as may be are being checked", "address", addr)
+		return "", store.AdminSession{}, &signInFailure{http.StatusTooManyRequests, "too_many_failures",
+			"Too many sign-ins at once. Try again in a moment.", wait}
+	}
 	if try == nil {
 		minutes := int(math.Ceil(wait.Minutes()))
 		a.log.Warn("admin sign-in refused after too many failures", "address", addr)
@@ -316,11 +323,15 @@ func (a *Admin) changePassword(w http.ResponseWriter, r *http.Request, s store.A
 	failed := func(status int, text string) {
 		a.render(w, r, status, "password", view{Title: "Password", Section: "settings", Session: &s, Error: text})
 	}
-	try, wait := a.limit.begin(addr, now)
+	try, wait, atOnce := a.limit.begin(addr, now)
 	if try == nil {
 		minutes := int(math.Ceil(wait.Minutes()))
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		failed(http.StatusTooManyRequests, fmt.Sprintf("Too many wrong passwords. Try again in %d %s.", minutes, plural(minutes, "minute")))
+		text := fmt.Sprintf("Too many wrong passwords. Try again in %d %s.", minutes, plural(minutes, "minute"))
+		if atOnce {
+			text = "Too many tries at once. Try again in a moment."
+		}
+		failed(http.StatusTooManyRequests, text)
 		return
 	}
 	defer try.drop() // unless its outcome is told below
