@@ -335,6 +335,7 @@ func TestOwnChannelsDoneWhen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	answered := time.Now()
 	var stream bytes.Buffer
 	read := make(chan error, 1)
 	go func() {
@@ -389,7 +390,13 @@ func TestOwnChannelsDoneWhen(t *testing.T) {
 		`form="1024x576 at 25"`, "profile=small", "on=software")
 
 	// The first programme is the one that the schedule names for the
-	// moment the first player tuned in, at the place it had reached.
+	// moment the first player tuned in, at the place it had reached. The
+	// playout starts at some moment between the player's request and its
+	// answer, and passes over a programme that has less than a second
+	// left. So the first programme is one that the schedule names between
+	// the request and a second after the answer: measured from the request
+	// alone, a programme that ended a second and a few milliseconds later
+	// was still expected after the playout had passed over it.
 	var plays []string
 	for line := range strings.Lines(text) {
 		if strings.Contains(line, "a channel of the household's own plays a programme") {
@@ -399,9 +406,14 @@ func TestOwnChannelsDoneWhen(t *testing.T) {
 	if len(plays) < 4 {
 		t.Fatalf("%d programmes played in twelve seconds, want four or more", len(plays))
 	}
-	if want, next := at(tunedIn), at(tunedIn.Add(time.Second)); !strings.Contains(plays[0], fmt.Sprintf("title=%q", want)) &&
-		!strings.Contains(plays[0], fmt.Sprintf("title=%q", next)) {
-		t.Errorf("the first programme played: %s; the schedule names %q", plays[0], want)
+	fits := false
+	for _, p := range slices.Concat(progs, now) {
+		fits = fits || p.Stop.After(tunedIn) && p.Start.Before(answered.Add(time.Second+100*time.Millisecond)) &&
+			strings.Contains(plays[0], fmt.Sprintf("title=%q", p.Name))
+	}
+	if !fits {
+		t.Errorf("the first programme played: %s; the schedule names %q for the request and %q for a second after the answer",
+			plays[0], at(tunedIn), at(answered.Add(time.Second)))
 	}
 
 	// One stream in one form, whose clock never goes back, through every
