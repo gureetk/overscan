@@ -1120,13 +1120,30 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.openChannel(w, r, c, token, entry, continuous)
 		return
 	}
-	// The request goes on with a session that is open. It takes the
-	// session's turn, which ends the request before it, and its place,
-	// before a source that resolves is asked for anything.
+	h.playOn(w, r, c, s, continuous)
+}
+
+// playOn plays an open session's link to a request that goes on with it:
+// a player's that connects again, or one that found the session opened a
+// moment before by another request for the link. If the session's source
+// fails the request, the link may start over, as startOver says.
+func (h *Hub) playOn(w http.ResponseWriter, r *http.Request, c claims, s *session, continuous bool) {
+	// The session ends only once the request has given its turn back, so
+	// that the request's answer still reaches its player.
+	if !h.goOn(w, r, s, continuous) {
+		h.startOver(s, c)
+	}
+}
+
+// goOn is playOn for one request. It takes the session's turn, which ends
+// the request before it, and its place, before a source that resolves is
+// asked for anything. It returns false if the session's source failed the
+// request, which its player has been told.
+func (h *Hub) goOn(w http.ResponseWriter, r *http.Request, s *session, continuous bool) bool {
 	ctx, done, err := h.linkTurn(w, r, s)
 	if err != nil {
 		h.noPlace(w, s, err)
-		return
+		return true
 	}
 	defer done()
 	target := s.streamURL
@@ -1145,15 +1162,48 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			res, err := h.resolve(ctx, s.sourceID, PlaysChannel, s.ref)
 			if err != nil {
 				// A request that a newer one ended has no one to tell.
-				if ctx.Err() == nil {
-					h.resolveFailed(w, r, "channel", s.channel, s.sourceID, s.deviceID, err)
+				if ctx.Err() != nil {
+					return true
 				}
-				return
+				h.resolveFailed(w, r, "channel", s.channel, s.sourceID, s.deviceID, err)
+				return false
 			}
 			target = res.Address
 		}
 	}
-	h.copyIn(ctx, w, s, target, continuous)
+	// The turn's context ends with the request, with the session, and
+	// when a newer request takes the turn.
+	resp, err := h.get(ctx, s, target)
+	if err != nil {
+		if ctx.Err() != nil {
+			return true
+		}
+		h.getFailed(w, s, err)
+		return false
+	}
+	h.serve(ctx, w, s, target, continuous, resp)
+	return true
+}
+
+// startOver ends a session whose player has had nothing yet, once its
+// source has failed a request that went on with it, while its link can
+// still start a session. The player's next request then opens the channel
+// anew, and plays the first of its streams that starts, the one that
+// failed after its backups (D109). Only the request that opens a session
+// tries the channel's other streams, and a request that took its turn
+// before its source answered would otherwise leave the link with the
+// stream that failed. A session that has played stays, and so does one
+// whose link can start no other: its player asks again and goes on with it.
+func (h *Hub) startOver(s *session, c claims) {
+	if s.kind != kindEntry || s.played.Load() {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s.hls || h.now().Unix() > c.expires {
+		return
+	}
+	h.end(s, "its source did not send it, so its link starts again")
 }
 
 // linkTurn begins a request for a live channel's link itself, as beginTurn
@@ -1164,10 +1214,17 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // that connects again has given up the connection that it had, whether or
 // not it has closed it. The parts of an HLS stream are not links
 // themselves, and are fetched side by side.
+//
+// A request for the link's headers alone plays nothing. While the link
+// plays it takes no turn, and fails with errPlays: noPlace then answers it
+// without asking the source.
 func (h *Hub) linkTurn(w http.ResponseWriter, r *http.Request, s *session) (ctx context.Context, done func(), err error) {
 	h.mu.Lock()
 	playing := s.turn != nil
 	h.mu.Unlock()
+	if playing && r.Method == http.MethodHead {
+		return nil, nil, errPlays
+	}
 	if ctx, done, err = h.beginTurn(r.Context(), s, w); err == nil && playing {
 		h.log.Info("a stream's link was asked for again while it played, so the request before it ended",
 			s.what(), s.channel, "source", h.source(s.sourceID).Name, "device", s.deviceID)
@@ -1211,6 +1268,10 @@ func resourceIndex(s string) (int, bool) {
 
 // errEnded says that a request came for a session that has ended.
 var errEnded = errors.New("hub: the stream has ended")
+
+// errPlays says that a request for a live link's headers alone came while
+// the link played (D166).
+var errPlays = errors.New("hub: the link plays")
 
 // begin and finish bracket a request of s to upstream. A session that
 // has stopped holds none of its source's connections and is none of its

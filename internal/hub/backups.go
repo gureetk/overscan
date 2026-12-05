@@ -177,14 +177,8 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 		}
 		if s != opening {
 			// Another request of the same link opened it first, and this
-			// one takes its turn after it.
-			ctx, done, err := h.linkTurn(w, r, s)
-			if err != nil {
-				h.noPlace(w, s, err)
-				return
-			}
-			defer done()
-			h.copyIn(ctx, w, s, s.streamURL, continuous)
+			// one goes on with it, in its turn.
+			h.playOn(w, r, c, s, continuous)
 			return
 		}
 		if h.proxyFirst(w, r, s, s.streamURL, continuous, !more, playing) {
