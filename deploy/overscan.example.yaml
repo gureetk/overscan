@@ -36,11 +36,12 @@ listen: ":8080"
 # probe_reports: false
 
 # A soft limit on the memory that the server takes (D167), such as 384MiB
-# or 1GiB, at least 64MiB: as the server nears it, it collects its garbage
-# sooner and gives memory back to the system. It counts the server's own
-# memory, not that of ffmpeg's transcodes. On a server with little memory,
-# set it to about half of what is left once the transcodes have theirs:
-# 256MiB in a container of 512 MB that does not transcode.
+# or 1GiB, at least 128MiB: as the server nears it, it collects its garbage
+# sooner and gives memory back to the system. It counts the memory that
+# Go's runtime manages, which is most of the server's: not the database's
+# own, nor ffmpeg's transcodes. On a server with little memory, set it to
+# about half of what is left once the transcodes have theirs: 256MiB in a
+# container of 512 MB that does not transcode.
 # memory_limit: "off"
 
 # Where Overscan keeps its database and the other files it writes.

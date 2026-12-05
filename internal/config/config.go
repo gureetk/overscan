@@ -69,10 +69,11 @@ type Config struct {
 	// ProbeReports lets the probe page save its reports in DataDir/probe,
 	// from the server's own networks (D120); off if not set.
 	ProbeReports bool `yaml:"probe_reports"`
-	// MemoryLimit is a soft limit on the memory that the server takes, as
-	// a size such as 512MiB (D167): as the server nears it, it collects its
-	// garbage sooner and gives memory back to the system. "" or "off" for
-	// none, which leaves Go's own GOMEMLIMIT, if the environment sets it.
+	// MemoryLimit is a soft limit on the memory that Go's runtime manages
+	// for the server, as a size such as 512MiB (D167): as the server nears
+	// it, it collects its garbage sooner and gives memory back to the
+	// system. "" or "off" for none, which leaves Go's own GOMEMLIMIT, if
+	// the environment sets it.
 	MemoryLimit string `yaml:"memory_limit"`
 	// Sources are imported into the database at start, each once (D46).
 	Sources []Source `yaml:"sources"`
@@ -378,9 +379,9 @@ func (c Config) validate() error {
 	return nil
 }
 
-// MinMemoryLimit is the least memory_limit: the server takes about half
-// of it while it idles.
-const MinMemoryLimit = 64 << 20
+// MinMemoryLimit is the least memory_limit: about what the server takes
+// at its busiest, such as while it checks the administrator's password.
+const MinMemoryLimit = 128 << 20
 
 // MemoryLimitBytes returns MemoryLimit in bytes, 0 for none.
 func (c Config) MemoryLimitBytes() int64 {

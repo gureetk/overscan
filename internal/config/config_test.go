@@ -538,7 +538,7 @@ func TestMemoryLimit(t *testing.T) {
 		"512MiB":     512 << 20,
 		" 1GiB ":     1 << 30,
 		"1 GiB":      1 << 30,
-		"65536KiB":   64 << 20,
+		"131072KiB":  128 << 20,
 		"268435456":  256 << 20,
 		"300000000B": 300000000,
 	} {
@@ -547,7 +547,7 @@ func TestMemoryLimit(t *testing.T) {
 			t.Errorf("%q: %d, %v; want %d", value, cfg.MemoryLimitBytes(), err, want)
 		}
 	}
-	for _, value := range []string{"512MB", "lots", "-1GiB", "1.5GiB", "KiB", "32MiB", "9999999999TiB"} {
+	for _, value := range []string{"512MB", "lots", "-1GiB", "1.5GiB", "KiB", "127MiB", "9999999999TiB"} {
 		_, _, err := Load(absent, false, env(map[string]string{"OVERSCAN_MEMORY_LIMIT": value}))
 		if err == nil || !strings.Contains(err.Error(), "memory_limit") || strings.Contains(err.Error(), value) {
 			t.Errorf("%q: %v", value, err)
