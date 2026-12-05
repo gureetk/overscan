@@ -29,6 +29,10 @@ func TestGuideValuesPastTheLimit(t *testing.T) {
 		"beside js":          `{"other":["` + long + `"],"js":{"data":{}}}`,
 		"a channel's object": `{"js":{"data":{"1":{"a":"` + long + `"}}}}`,
 		"a key":              `{"js":{"data":{"` + long + `":[]}}}`,
+		// The reader may have read ahead into a value before its count
+		// starts, but never more than the value before took.
+		"after one just within": `{"js":{"data":{"1":[` + programmeWith(maxGuideValue-200) + `,` + programmeWith(2*maxGuideValue) + `]}}}`,
+		"space between two":     `{"js":{"data":{"1":[` + programmeWith(10) + strings.Repeat(" ", maxGuideValue+4096) + `]}}}`,
 	} {
 		_, err := readGuide(strings.NewReader(body), func(string, Programme) error { return nil })
 		if !errors.Is(err, errGuideValue) {

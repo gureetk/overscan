@@ -24,7 +24,8 @@ const (
 	// MaxGuideBytes caps a guide read as it comes.
 	MaxGuideBytes = 1 << 30
 	// maxGuideValue caps a value of a guide, such as a programme, as it is
-	// read: the JSON reader holds a value whole while it reads it.
+	// read: the JSON reader holds a value whole while it reads it. The cap
+	// is about 1 MiB, and never more than 2 (valueReader).
 	maxGuideValue = 1 << 20
 	// pageSize is how many items a page of a portal's list holds (section
 	// 1).
@@ -298,7 +299,7 @@ func (c *Client) openGuide(ctx context.Context, s session, hours int) (io.ReadCl
 
 // errGuideValue is the error for a guide with a value longer than
 // maxGuideValue.
-var errGuideValue = fmt.Errorf("a value of the portal's guide is longer than %d MiB", maxGuideValue>>20)
+var errGuideValue = fmt.Errorf("a value of the portal's guide, or the space between two, is longer than %d MiB", maxGuideValue>>20)
 
 // guideDecoder reads a guide's JSON, with no value longer than
 // maxGuideValue.
@@ -327,8 +328,11 @@ func (d guideDecoder) Decode(v any) error {
 // valueReader is what a guide's JSON reader reads from. It counts the
 // bytes read since the reader last gave a token or a value, and fails past
 // maxGuideValue, so that no value is held whole beyond it. The reader
-// reads ahead into a buffer of its own, which a guide of short values
-// keeps small, so the count is a little short of the value's length.
+// reads ahead into a buffer of its own, so it may hold the start of the
+// next value before the count starts again: at most what it read while
+// the value before was counted. So a value may be read whole up to twice
+// maxGuideValue, and the count is short of a value's length by what was
+// read ahead, which a guide of short values keeps small.
 type valueReader struct {
 	r io.Reader
 	n int
