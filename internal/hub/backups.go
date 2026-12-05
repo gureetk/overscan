@@ -3,7 +3,6 @@
 package hub
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -177,8 +176,9 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 			return
 		}
 		if s != opening {
-			// Another request of the same link opened it first.
-			h.proxy(w, r, s, s.streamURL, continuous)
+			// Another request of the same link opened it first, and this
+			// one goes on with it, in its turn.
+			h.playOn(w, r, c, s, continuous)
 			return
 		}
 		if h.proxyFirst(w, r, s, s.streamURL, continuous, !more, playing) {
@@ -198,15 +198,14 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 // would. Otherwise it calls started once the source answers, plays the
 // stream, and returns true.
 func (h *Hub) proxyFirst(w http.ResponseWriter, r *http.Request, s *session, target string, continuous, last bool, started func()) bool {
-	if err := h.begin(s); err != nil {
+	// The turn's context ends with the request, with the session, and
+	// when a newer request for the link takes the turn (D166).
+	ctx, done, err := h.linkTurn(w, r, s)
+	if err != nil {
 		h.noPlace(w, s, err)
 		return true
 	}
-	defer h.finish(s)
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	stop := context.AfterFunc(s.ctx, cancel)
-	defer stop()
+	defer done()
 	resp, err := h.get(ctx, s, target)
 	switch {
 	case err == nil:
@@ -214,7 +213,9 @@ func (h *Hub) proxyFirst(w http.ResponseWriter, r *http.Request, s *session, tar
 		h.serve(ctx, w, s, target, continuous, resp)
 		return true
 	case ctx.Err() != nil:
-		return true // the player went away: there is no one to play to
+		// The player went away, or asked for the link again: there is no
+		// one to play to.
+		return true
 	case last:
 		h.getFailed(w, s, err)
 		return true

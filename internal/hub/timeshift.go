@@ -678,15 +678,14 @@ func (h *Hub) serveShift(w http.ResponseWriter, r *http.Request, s *session) {
 		behind = time.Duration(min(n, b.keeping().Seconds()) * float64(time.Second))
 	}
 
-	if err := h.begin(s); err != nil {
+	// The turn's context ends with the request, with the session, and
+	// when a newer request for the link takes the turn (D166).
+	ctx, done, err := h.linkTurn(w, r, s)
+	if err != nil {
 		h.noPlace(w, s, err)
 		return
 	}
-	defer h.finish(s)
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	stop := context.AfterFunc(s.ctx, cancel)
-	defer stop()
+	defer done()
 	status, header, off := b.start(ctx, behind)
 	if status != http.StatusOK {
 		if ctx.Err() == nil {
