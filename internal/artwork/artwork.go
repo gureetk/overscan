@@ -31,6 +31,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"time"
@@ -90,6 +91,8 @@ type Cache struct {
 	userAgent string
 	now       func() time.Time
 	slots     chan struct{}
+	// work is the memory that the pictures worked on at once share.
+	work *budget
 
 	mu       sync.Mutex
 	inflight map[string]*fetch
@@ -118,6 +121,7 @@ func New(dir string, log *slog.Logger, version string) *Cache {
 		userAgent: "Overscan/" + version,
 		now:       time.Now,
 		slots:     make(chan struct{}, maxFetches),
+		work:      newBudget(maxWorkBytes),
 		inflight:  map[string]*fetch{},
 		failed:    map[string]failure{},
 	}
@@ -288,36 +292,55 @@ func (c *Cache) store(kind Kind, key string, read func() ([]byte, error)) error 
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return err
 	}
-	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
-		if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxPixels {
+	if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+		if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
 			return ErrUnusable
 		}
-		img, _, err := image.Decode(bytes.NewReader(data))
-		if err != nil {
-			return fmt.Errorf("%w: %v", ErrUnusable, err)
+		cost := workCost(data, format, cfg, kind.Width, kind.Height)
+		if cost > c.work.size {
+			return fmt.Errorf("%w: it would take more than %d MiB to decode", ErrUnusable, c.work.size>>20)
 		}
-		files := kind.files(key)
-		scaled := Fit(img, kind.Width, kind.Height)
-		var out bytes.Buffer
-		if kind.JPEG {
-			// JPEG has no transparency: put the picture on the page's own
-			// background.
-			flat := image.NewRGBA(scaled.Bounds())
-			draw.Draw(flat, flat.Bounds(), &image.Uniform{C: matte}, image.Point{}, draw.Src)
-			draw.Draw(flat, flat.Bounds(), scaled, image.Point{}, draw.Over)
-			err = jpeg.Encode(&out, flat, &jpeg.Options{Quality: jpegQuality})
-		} else {
-			err = png.Encode(&out, scaled)
+		c.work.take(cost)
+		defer c.work.give(cost)
+		out, err := scale(data, kind)
+		if cost > c.work.size/4 {
+			// A large picture is garbage now. Collect it and give it back
+			// to the system before the next picture takes its part of the
+			// budget, as a password's hash does: otherwise the collector
+			// lets the heap grow to hold both.
+			debug.FreeOSMemory()
 		}
 		if err != nil {
 			return err
 		}
-		return c.write(files[0].name, out.Bytes())
+		return c.write(kind.files(key)[0].name, out)
 	}
 	if isWebP(data) && len(data) <= maxPassBytes {
 		return c.write(kind.files(key)[1].name, data)
 	}
 	return ErrUnusable
+}
+
+// scale decodes an image and scales it to its kind, as PNG or JPEG.
+func scale(data []byte, kind Kind) ([]byte, error) {
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnusable, err)
+	}
+	scaled := Fit(img, kind.Width, kind.Height)
+	img = nil // for the collector, while the picture is encoded
+	var out bytes.Buffer
+	if kind.JPEG {
+		// JPEG has no transparency: put the picture on the page's own
+		// background.
+		flat := image.NewRGBA(scaled.Bounds())
+		draw.Draw(flat, flat.Bounds(), &image.Uniform{C: matte}, image.Point{}, draw.Src)
+		draw.Draw(flat, flat.Bounds(), scaled, image.Point{}, draw.Over)
+		err = jpeg.Encode(&out, flat, &jpeg.Options{Quality: jpegQuality})
+	} else {
+		err = png.Encode(&out, scaled)
+	}
+	return out.Bytes(), err
 }
 
 // get fetches an image, at most maxFetchBytes of it, from a public address
@@ -384,11 +407,9 @@ func isWebP(data []byte) bool {
 	return len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP"
 }
 
-// Fit scales img down to fit within w×h, keeping its shape, by averaging
-// the pixels that each new pixel covers. It never scales up.
-func Fit(img image.Image, w, h int) *image.RGBA {
-	b := img.Bounds()
-	sw, sh := b.Dx(), b.Dy()
+// fitSize is the size that Fit scales a picture of sw×sh to, to fit
+// within w×h.
+func fitSize(sw, sh, w, h int) (int, int) {
 	dw, dh := sw, sh
 	if dw > w {
 		dw, dh = w, max(1, sh*w/sw)
@@ -396,21 +417,34 @@ func Fit(img image.Image, w, h int) *image.RGBA {
 	if dh > h {
 		dw, dh = max(1, sw*h/sh), h
 	}
+	return dw, dh
+}
+
+// Fit scales img down to fit within w×h, keeping its shape, by averaging
+// the pixels that each new pixel covers. It never scales up. It reads img
+// a strip of rows at a time, those that make one row of what it returns,
+// so it takes little memory beside img, however large img is.
+func Fit(img image.Image, w, h int) *image.RGBA {
+	b := img.Bounds()
+	sw, sh := b.Dx(), b.Dy()
+	dw, dh := fitSize(sw, sh, w, h)
 	// Premultiplied pixels average without dark fringes around
 	// transparent parts.
-	src := image.NewRGBA(image.Rect(0, 0, sw, sh))
-	draw.Draw(src, src.Bounds(), img, b.Min, draw.Src)
 	if dw == sw && dh == sh {
+		src := image.NewRGBA(image.Rect(0, 0, sw, sh))
+		draw.Draw(src, src.Bounds(), img, b.Min, draw.Src)
 		return src
 	}
+	src := image.NewRGBA(image.Rect(0, 0, sw, sh/dh+1))
 	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
 	for y := range dh {
 		y0, y1 := y*sh/dh, max(y*sh/dh+1, (y+1)*sh/dh)
+		draw.Draw(src, image.Rect(0, 0, sw, y1-y0), img, image.Pt(b.Min.X, b.Min.Y+y0), draw.Src)
 		for x := range dw {
 			x0, x1 := x*sw/dw, max(x*sw/dw+1, (x+1)*sw/dw)
 			var r, g, bl, a, n int
 			for sy := y0; sy < y1; sy++ {
-				row := src.Pix[sy*src.Stride:]
+				row := src.Pix[(sy-y0)*src.Stride:]
 				for sx := x0; sx < x1; sx++ {
 					p := row[sx*4 : sx*4+4]
 					r, g, bl, a = r+int(p[0]), g+int(p[1]), bl+int(p[2]), a+int(p[3])
