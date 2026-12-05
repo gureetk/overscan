@@ -182,8 +182,8 @@ func FuzzParse(f *testing.F) {
 		}
 		web := func(u string) bool { return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") }
 		p := ParseMedia(data, playlistBase)
-		if len(p.Segments) > MaxSegments || len(p.Segments) > p.Listed || p.Listed > MaxSegments && p.Ended && p.Unsupported == "" {
-			t.Errorf("kept %d segments of %d listed; ended %v, unsupported %q", len(p.Segments), p.Listed, p.Ended, p.Unsupported)
+		if len(p.Segments) > MaxSegments || len(p.Segments) > p.Listed || p.Whole() != (p.Listed <= MaxSegments) {
+			t.Errorf("kept %d segments of %d listed; whole %v", len(p.Segments), p.Listed, p.Whole())
 		}
 		for i, seg := range p.Segments {
 			if i > 0 && seg.Seq != p.Segments[i-1].Seq+1 {

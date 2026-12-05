@@ -30,6 +30,11 @@ const (
 	// playlist only ever lists the last few segments.
 	maxResources = 1024
 
+	// maxPlaylistAddresses caps the addresses of a playlist that is passed
+	// on to a player: writePlaylist makes a resource of each under the
+	// hub's lock, and a session remembers only the last maxResources.
+	maxPlaylistAddresses = 16384
+
 	copyBufferBytes = 64 << 10
 )
 
@@ -121,6 +126,7 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 			http.Error(w, "the source broke off", http.StatusBadGateway)
 			return
 		}
+		addresses := playlistAddresses(data)
 		if continuous {
 			relayed, unsupported := h.relayHLS(ctx, w, s, target, resp.Request.URL, data)
 			switch {
@@ -145,11 +151,18 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 				http.Error(w, "this HLS stream cannot be made one stream to repair it; ask for the channel again", http.StatusBadGateway)
 				return
 			}
-			h.log.Warn("cannot relay an HLS stream; the player gets its playlist",
-				s.what(), s.channel, "source", src, "reason", "it has "+unsupported)
+			if addresses <= maxPlaylistAddresses {
+				h.log.Warn("cannot relay an HLS stream; the player gets its playlist",
+					s.what(), s.channel, "source", src, "reason", "it has "+unsupported)
+			} else {
+				h.log.Warn("cannot relay an HLS stream, and its playlist lists too many addresses to pass on",
+					s.what(), s.channel, "source", src, "reason", "it has "+unsupported, "addresses", addresses)
+				http.Error(w, "the playlist lists too many addresses", http.StatusBadGateway)
+				return
+			}
 		}
-		if n := playlistAddresses(data); n > hls.MaxSegments {
-			h.log.Warn("an HLS playlist lists too many addresses", s.what(), s.channel, "source", src, "addresses", n)
+		if addresses > maxPlaylistAddresses {
+			h.log.Warn("an HLS playlist lists too many addresses", s.what(), s.channel, "source", src, "addresses", addresses)
 			http.Error(w, "the playlist lists too many addresses", http.StatusBadGateway)
 			return
 		}

@@ -111,6 +111,12 @@ func (h *Hub) relayHLS(ctx context.Context, w http.ResponseWriter, s *session, t
 	if pl.Unsupported != "" {
 		return false, pl.Unsupported
 	}
+	if pl.Ended && !pl.Whole() {
+		// It is played from its start, which has not been kept. A live
+		// playlist is played from near its end, and goes on to the end
+		// of its last load once it ends.
+		return false, fmt.Sprintf("more than %d segments", hls.MaxSegments)
+	}
 	h.log.Info("relaying an HLS stream as one continuous stream", "channel", s.channel, "source", src,
 		"live", !pl.Ended, "segments", pl.Listed, "target_duration", pl.Target)
 

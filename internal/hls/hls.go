@@ -21,11 +21,19 @@ import (
 const MaxVariantHeight = 1080
 
 // MaxSegments is the most segments of a media playlist that Overscan keeps:
-// hours of the shortest segments that sources use. A live playlist lists
-// the last few, and the relay starts near its end, so of a live playlist
-// that lists more only the last are kept. One that has ended is played
-// from its start, and one that lists more cannot be played whole.
-const MaxSegments = 16384
+// a day of segments of a second and a half. Of a playlist that lists more,
+// only the last are kept. A live one is played from near its end, so that
+// changes nothing; one that has ended is played from its start, so it
+// cannot be played whole (Whole).
+const MaxSegments = 65536
+
+// Bounds on the rest of a playlist: the attributes of one tag that are
+// read, and the variants and audio groups of a master playlist that are
+// kept. Those past them are passed over.
+const (
+	maxAttributes = 32
+	maxVariants   = 256
+)
 
 // maxSequence is the largest media sequence number taken, far below the
 // largest number, so that the numbers of a playlist's segments, which
@@ -43,6 +51,11 @@ type MediaPlaylist struct {
 	Listed      int           // how many segments the playlist lists
 	Ended       bool          // no segment will be added
 	Unsupported string        // what in it Overscan cannot play, if anything
+}
+
+// Whole reports whether pl keeps every segment that its playlist lists.
+func (pl *MediaPlaylist) Whole() bool {
+	return len(pl.Segments) == pl.Listed
 }
 
 // Segment is a segment of a media playlist. It keeps its line of the
@@ -115,6 +128,7 @@ func ParseMedia(data []byte, base *url.URL) *MediaPlaylist {
 	pl := &MediaPlaylist{Segments: make([]Segment, 0, min(bytes.Count(data, []byte("\n"))+1, 2*MaxSegments))}
 	var seq int64
 	var key *Key
+	keyTag := "" // the value of the last key's tag, whose key a repeat of it shares
 	for line := range lines(data) {
 		tag, value, _ := strings.Cut(line, ":")
 		switch {
@@ -131,6 +145,10 @@ func ParseMedia(data []byte, base *url.URL) *MediaPlaylist {
 				seq = n
 			}
 		case tag == "#EXT-X-KEY":
+			if keyTag != "" && value == keyTag {
+				continue
+			}
+			keyTag = value
 			attrs := attributes(value)
 			method := strings.ToUpper(attrs["METHOD"])
 			if f, ok := attrs["KEYFORMAT"]; ok && f != "identity" {
@@ -180,9 +198,6 @@ func ParseMedia(data []byte, base *url.URL) *MediaPlaylist {
 	if len(pl.Segments) > MaxSegments {
 		pl.Segments = append([]Segment(nil), pl.Segments[len(pl.Segments)-MaxSegments:]...)
 	}
-	if pl.Ended && pl.Listed > MaxSegments && pl.Unsupported == "" {
-		pl.Unsupported = "more than " + strconv.Itoa(MaxSegments) + " segments"
-	}
 	return pl
 }
 
@@ -212,6 +227,9 @@ func ParseMaster(data []byte, base *url.URL) *MasterPlaylist {
 		switch {
 		case line == "":
 		case tag == "#EXT-X-STREAM-INF":
+			if len(m.Variants) == maxVariants {
+				continue
+			}
 			attrs := attributes(value)
 			next = &Variant{Audio: attrs["AUDIO"]}
 			next.Bandwidth, _ = strconv.ParseInt(attrs["BANDWIDTH"], 10, 64)
@@ -219,6 +237,9 @@ func ParseMaster(data []byte, base *url.URL) *MasterPlaylist {
 				next.Height, _ = strconv.Atoi(h)
 			}
 		case tag == "#EXT-X-MEDIA":
+			if len(inStream)+len(m.SeparateAudio) >= maxVariants {
+				continue
+			}
 			attrs := attributes(value)
 			if attrs["TYPE"] != "AUDIO" {
 				continue
@@ -273,7 +294,7 @@ func (m *MasterPlaylist) Pick() (Variant, bool) {
 // commas, where a quoted value may hold commas. Quotes are removed.
 func attributes(s string) map[string]string {
 	out := map[string]string{}
-	for s != "" {
+	for n := 0; s != "" && n < maxAttributes; n++ {
 		name, rest, ok := strings.Cut(s, "=")
 		if !ok {
 			break

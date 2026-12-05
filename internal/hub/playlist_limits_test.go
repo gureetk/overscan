@@ -4,6 +4,7 @@ package hub
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -61,9 +62,56 @@ func TestRelayOfALongPlaylist(t *testing.T) {
 	}
 }
 
+// TestRelayOfALongPlaylistThatEnds checks that a relay that follows a
+// live playlist of more segments than it keeps sends the segments that
+// come with its end, and ends as the playlist does.
+func TestRelayOfALongPlaylistThatEnds(t *testing.T) {
+	f := newFakeHLS(t, map[string]func(int) string{"/channel": func(load int) string {
+		if load < 2 {
+			return longWindow(load)
+		}
+		return longWindow(2) + "#EXT-X-ENDLIST\n"
+	}})
+	h := relayHarness(t, f, "/channel")
+	resp := h.open(h.link(7, "channel"))
+	data, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	h.waitIdle()
+	if got := string(data); got != "98;99;100;101;102;" || err != nil {
+		t.Errorf("the player got %q, %v", got, err)
+	}
+	if logs := h.logs.String(); !strings.Contains(logs, `reason="the playlist ended"`) {
+		t.Errorf("logs: %s", logs)
+	}
+}
+
+// TestRelayOfAPlaylistOfADay checks that a playlist that has ended with a
+// day of segments of four seconds is relayed from its start.
+func TestRelayOfAPlaylistOfADay(t *testing.T) {
+	const n = 24 * 3600 / 4
+	f := newFakeHLS(t, map[string]func(int) string{"/day": func(int) string {
+		var b strings.Builder
+		b.WriteString("#EXTM3U\n#EXT-X-TARGETDURATION:4\n")
+		for i := range n {
+			fmt.Fprintf(&b, "#EXTINF:4,\n/seg/%d.ts\n", i)
+		}
+		return b.String() + "#EXT-X-ENDLIST\n"
+	}})
+	h := relayHarness(t, f, "/day")
+	resp := h.open(h.link(7, "day"))
+	for start := time.Now(); f.hitsOf("/seg/1.ts") == 0 && time.Since(start) < 10*time.Second; {
+		time.Sleep(10 * time.Millisecond)
+	}
+	resp.Body.Close()
+	h.waitIdle()
+	if resp.StatusCode != http.StatusOK || f.hitsOf("/seg/0.ts") != 1 || f.hitsOf("/seg/1.ts") != 1 {
+		t.Errorf("%s; the first segments fetched %d and %d times", resp.Status, f.hitsOf("/seg/0.ts"), f.hitsOf("/seg/1.ts"))
+	}
+}
+
 // TestPlaylistWithTooManyAddresses checks that a playlist that lists more
-// addresses than the hub keeps segments of is not passed on to a player,
-// and that one with as many is.
+// addresses than the hub passes on to a player is not passed on, and that
+// one with as many is.
 func TestPlaylistWithTooManyAddresses(t *testing.T) {
 	playlist := func(n int) func(int) string {
 		return func(int) string {
@@ -71,21 +119,22 @@ func TestPlaylistWithTooManyAddresses(t *testing.T) {
 		}
 	}
 	f := newFakeHLS(t, map[string]func(int) string{
-		"/within.m3u8":  playlist(hls.MaxSegments - 1),
-		"/past.m3u8":    playlist(hls.MaxSegments),
+		"/within.m3u8":  playlist(maxPlaylistAddresses - 1),
+		"/past.m3u8":    playlist(maxPlaylistAddresses),
 		"/million.m3u8": longWindow,
+		"/ended":        func(load int) string { return longWindow(load) + "#EXT-X-ENDLIST\n" },
 	})
 	// One more address, as a tag's: the key's.
 	f.playlists["/within.m3u8"] = func(int) string {
-		return strings.Replace(playlist(hls.MaxSegments-1)(0), "#EXTINF", `#EXT-X-KEY:METHOD=AES-128,URI="/key"`+"\n#EXTINF", 1)
+		return strings.Replace(playlist(maxPlaylistAddresses-1)(0), "#EXTINF", `#EXT-X-KEY:METHOD=AES-128,URI="/key"`+"\n#EXTINF", 1)
 	}
 	f.playlists["/past.m3u8"] = func(int) string {
-		return strings.Replace(playlist(hls.MaxSegments)(0), "#EXTINF", `#EXT-X-KEY:METHOD=AES-128,URI="/key"`+"\n#EXTINF", 1)
+		return strings.Replace(playlist(maxPlaylistAddresses)(0), "#EXTINF", `#EXT-X-KEY:METHOD=AES-128,URI="/key"`+"\n#EXTINF", 1)
 	}
-	h := relayHarness(t, f, "/within.m3u8", "/past.m3u8", "/million.m3u8")
+	h := relayHarness(t, f, "/within.m3u8", "/past.m3u8", "/million.m3u8", "/ended")
 
 	resp := get(t, h.link(7, "within.m3u8"))
-	if text := body(t, resp); resp.StatusCode != http.StatusOK || len(resourceLine.FindAllString(text, -1)) != hls.MaxSegments-1 {
+	if text := body(t, resp); resp.StatusCode != http.StatusOK || len(resourceLine.FindAllString(text, -1)) != maxPlaylistAddresses-1 {
 		t.Errorf("within the limit: %s", resp.Status)
 	}
 	// The session lets its connection to the source go once idle.
@@ -106,7 +155,21 @@ func TestPlaylistWithTooManyAddresses(t *testing.T) {
 		}
 		h.waitIdle()
 	}
-	if logs := h.logs.String(); !strings.Contains(logs, fmt.Sprintf(`msg="an HLS playlist lists too many addresses" channel=past.m3u8 source=main addresses=%d`, hls.MaxSegments+1)) {
+	logs := h.logs.String()
+	if !strings.Contains(logs, fmt.Sprintf(`msg="an HLS playlist lists too many addresses" channel=past.m3u8 source=main addresses=%d`, maxPlaylistAddresses+1)) {
+		t.Errorf("logs: %s", logs)
+	}
+	// A box asks for a continuous stream, which the relay cannot make of a
+	// playlist that has ended with more segments than it keeps; the log
+	// says why, and does not say that the player gets the playlist.
+	resp = get(t, h.link(9, "ended"))
+	body(t, resp)
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Errorf("ended: %s", resp.Status)
+	}
+	logs = h.logs.String()
+	if want := fmt.Sprintf(`msg="cannot relay an HLS stream, and its playlist lists too many addresses to pass on" channel=ended source=main reason="it has more than %d segments"`, hls.MaxSegments); !strings.Contains(logs, want) ||
+		strings.Contains(logs, "the player gets its playlist") {
 		t.Errorf("logs: %s", logs)
 	}
 }
