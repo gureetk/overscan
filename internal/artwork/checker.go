@@ -69,14 +69,20 @@ func (k *Checker) Poke() {
 	}
 }
 
-// Run checks logos until ctx is done. It runs alone: rounds are never run
+// Run checks logos until ctx is done, and tidies the cache once a day,
+// first once the first round is done. It runs alone: rounds are never run
 // at once.
 func (k *Checker) Run(ctx context.Context) {
 	tick := time.NewTicker(CheckEvery)
 	defer tick.Stop()
+	var tidied time.Time
 	for {
 		// A full round leaves more to check: go on at once.
 		for ctx.Err() == nil && k.Round(ctx) == checksAtOnce {
+		}
+		if now := k.now(); ctx.Err() == nil && now.Sub(tidied) >= TidyEvery {
+			tidied = now
+			k.Tidy(ctx)
 		}
 		select {
 		case <-ctx.Done():
@@ -84,6 +90,17 @@ func (k *Checker) Run(ctx context.Context) {
 		case <-tick.C:
 		case <-k.wake:
 		}
+	}
+}
+
+// Tidy lets go of the pictures in the cache that nothing names any more.
+func (k *Checker) Tidy(ctx context.Context) {
+	n, err := k.cache.Tidy(ctx, k.store.PictureAddresses)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		k.log.Error("cannot tidy the cache of pictures", "error", err)
+	case n > 0:
+		k.log.Info("pictures that nothing names any more let go", "files", n)
 	}
 }
 

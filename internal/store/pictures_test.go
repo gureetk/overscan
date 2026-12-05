@@ -216,3 +216,87 @@ func TestTitlePictures(t *testing.T) {
 		t.Errorf("%d checks kept, want Bravo's", failing)
 	}
 }
+
+// TestPictureAddresses checks that every picture that something names is
+// given, from each place where an address is kept, and nothing else.
+func TestPictureAddresses(t *testing.T) {
+	s, src, at := lineupSetup(t)
+	ctx := context.Background()
+	chs := grouped("Alpha", "Bravo")
+	chs[0].Logo = "http://logos.example/alpha.png"
+	apply(t, s, src, at, chs)
+	alpha, bravo := entryNamed(t, s, "Alpha"), entryNamed(t, s, "Bravo")
+	w, err := s.BeginGuide(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.SetIcon(alpha.ChannelID, "http://icons.example/alpha.png")
+	if err := w.Commit(ctx, at, "own"); err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.AddGuide(ctx, GuideSettings{Name: "extra", Address: "http://guide.example/"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readGuide(t, s, g, at, 0, []GuideListing{{XMLTVID: "bravo.example", Names: []string{"Bravo"}, Icon: "http://extra.example/bravo.png"}},
+		nil, func(map[string]int64) []GuideMatch { return nil })
+	hand := "http://logos.example/by-hand.png"
+	if err := s.SetEntryLogo(ctx, DefaultLineupID, alpha.EntryID, &hand); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddOwnChannel(ctx, OwnChannel{Name: "Evening Films", Logo: "http://logos.example/evening.png",
+		Profile: "h264-720p", Rate: OwnRate24}, at); err != nil {
+		t.Fatal(err)
+	}
+
+	lib := addSources(t, s, xtreamSource("films"))["films"]
+	if _, err := s.ApplyLibrary(ctx, lib, KindMovie, nil, []LibraryTitle{
+		{Key: "1", Name: "Charlie", Poster: "http://img.example/charlie.jpg", Summary: TitleSummary{Backdrop: "http://img.example/charlie-wide.jpg"}},
+		{Key: "2", Name: "Delta"},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplyLibrary(ctx, lib, KindSeries, nil, []LibraryTitle{{Key: "3", Name: "Echo"}}, at); err != nil {
+		t.Fatal(err)
+	}
+	titles := titleIDs(t, s)
+	if err := s.SetMovieDetails(ctx, titles["Charlie"], TitleDetails{Poster: "http://img.example/charlie-details.jpg",
+		TitleSummary: TitleSummary{Backdrop: "http://img.example/charlie-details-wide.jpg"}}, "mkv", at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE titles SET poster_fill = 'https://image.tmdb.org/t/p/w342/delta.jpg',
+		backdrop_fill = 'https://image.tmdb.org/t/p/w1280/delta.jpg' WHERE id = ?`, titles["Delta"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSeriesDetails(ctx, titles["Echo"], TitleDetails{}, []LibraryEpisode{
+		{Key: "31", Season: 1, Number: 1, Name: "One", Container: "mkv", Picture: "http://img.example/echo-1.jpg"},
+		{Key: "32", Season: 1, Number: 2, Name: "Two", Container: "mkv"},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+
+	// A rule's logo, as a rule would set it: the rules are applied again
+	// as the lineup changes.
+	if _, err := s.db.ExecContext(ctx, `UPDATE lineup_entries SET rule_logo = 'http://logos.example/by-rule.png' WHERE id = ?`,
+		bravo.EntryID); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	if err := s.PictureAddresses(ctx, func(address string) { got = append(got, address) }); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	got = slices.Compact(got)
+	want := []string{
+		"http://extra.example/bravo.png", "http://icons.example/alpha.png",
+		"http://img.example/charlie-details-wide.jpg", "http://img.example/charlie-details.jpg",
+		"http://img.example/charlie-wide.jpg", "http://img.example/charlie.jpg", "http://img.example/echo-1.jpg",
+		"http://logos.example/alpha.png", "http://logos.example/by-hand.png", "http://logos.example/by-rule.png",
+		"http://logos.example/evening.png",
+		"https://image.tmdb.org/t/p/w1280/delta.jpg", "https://image.tmdb.org/t/p/w342/delta.jpg",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("addresses %q\nwant %q", got, want)
+	}
+}

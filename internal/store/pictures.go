@@ -259,3 +259,49 @@ func (s *Store) PictureCounts(ctx context.Context) (filled, failing int, err err
 	}
 	return filled, failing, nil
 }
+
+// pictureAddressesSQL gives the address of every picture that something
+// kept names, once for each that names it: channels' logos and their
+// guides' icons, logos given by hand or by a rule, the icons of guides'
+// channels, the logos of channels of the household's own, and the
+// pictures of titles, from their sources, their details and TMDB, and of
+// episodes. Channels and titles that their sources no longer list count,
+// since they may come back.
+const pictureAddressesSQL = `
+	SELECT address FROM (
+		SELECT logo AS address FROM channels
+		UNION ALL SELECT guide_icon FROM channels
+		UNION ALL SELECT logo FROM lineup_entries
+		UNION ALL SELECT rule_logo FROM lineup_entries
+		UNION ALL SELECT icon FROM guide_channels
+		UNION ALL SELECT logo FROM own_channels
+		UNION ALL SELECT poster FROM titles
+		UNION ALL SELECT poster_fill FROM titles
+		UNION ALL SELECT backdrop_fill FROM titles
+		UNION ALL SELECT json_extract(summary, '$.backdrop') FROM titles
+		UNION ALL SELECT json_extract(details, '$.poster') FROM titles
+		UNION ALL SELECT json_extract(details, '$.backdrop') FROM titles
+		UNION ALL SELECT picture FROM episodes
+	) WHERE typeof(address) = 'text' AND address <> ''`
+
+// PictureAddresses calls yield with the address of every picture that a
+// channel, a guide, a title or an episode names, so that the pictures
+// that nothing names can be let go. An address may come more than once.
+func (s *Store) PictureAddresses(ctx context.Context, yield func(address string)) error {
+	rows, err := s.db.QueryContext(ctx, pictureAddressesSQL)
+	if err != nil {
+		return fmt.Errorf("store: pictures' addresses: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return fmt.Errorf("store: pictures' addresses: %w", err)
+		}
+		yield(address)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("store: pictures' addresses: %w", err)
+	}
+	return nil
+}
