@@ -91,7 +91,7 @@ func (g *Registry) notePending(ctx context.Context, mac, model string) (store.De
 		return store.Device{}, err
 	}
 	g.log.Info("new device waiting for approval", "mac", d.MAC, "model", d.Model,
-		"hint", "overscan devices approve "+d.MAC)
+		"hint", "for a Stalker client: overscan devices approve "+d.MAC+"; a box is approved by the code that it shows")
 	return d, nil
 }
 

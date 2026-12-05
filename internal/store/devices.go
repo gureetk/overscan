@@ -292,16 +292,24 @@ func (s *Store) RequestPairing(ctx context.Context, mac, model, code, secretHash
 
 // UnpairDevice forgets the secret of the device with the given MAC address,
 // so that the box that holds it is let in no more and asks to be paired
-// again, as any other asker under the address does (D165). The device
-// keeps its state, its account and what else was set for it. It returns
-// ErrNotFound for an unknown device, or one that is not paired.
+// again, as any other asker under the address does (D165). An approved
+// device waits for approval again: its pairing was what let it in, and its
+// address alone, which anyone can send, is not to let a Stalker client in
+// before the administrator says so. A blocked device stays blocked. A
+// request to pair that waits under the address is dropped, so that the
+// next asker gets a code at once. The device keeps its label, its account
+// and what else was set for it. It returns ErrNotFound for an unknown
+// device, or one that is not paired.
 func (s *Store) UnpairDevice(ctx context.Context, mac string) (Device, error) {
 	m, err := ParseMAC(mac)
 	if err != nil {
 		return Device{}, err
 	}
 	return s.queryDevice(ctx, m, `
-		UPDATE devices SET secret_hash = NULL, paired_at = NULL
+		UPDATE devices SET
+			secret_hash = NULL, paired_at = NULL,
+			state = CASE WHEN state = 'approved' THEN 'pending' ELSE state END,
+			pairing_code = NULL, pairing_hash = NULL, pairing_at = NULL
 		WHERE mac = ?1 AND secret_hash IS NOT NULL
 		RETURNING `+deviceColumns,
 		m)

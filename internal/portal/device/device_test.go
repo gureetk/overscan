@@ -598,6 +598,45 @@ func TestRequestToPairIsHeld(t *testing.T) {
 	if _, err := h.store.ApprovePairing(ctx, first.Code, 1, "", h.now); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("approving the replaced code: %v", err)
 	}
+
+	// A request dated ahead of the clock, as after the clock was set back,
+	// is not kept for longer than its time: the next asker takes its place.
+	h.now = h.now.Add(-time.Hour)
+	delete(h.secrets, macA)
+	if s := h.session(macA); s.Held || len(s.Code) != 6 || s.Code == other.Code {
+		t.Errorf("an asker while a request dated ahead of the clock waits: %+v", s)
+	}
+}
+
+// Unpairing a box leaves its device waiting for approval, and drops a
+// request to pair that waited under its address, so that the box gets a
+// code at once.
+func TestUnpairedBoxGetsACodeAtOnce(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.approve(macA)
+	paired := h.session(macA)
+	if paired.Token == "" {
+		t.Fatalf("the paired box: %+v", paired)
+	}
+	// Another asker's request waits under the address.
+	secret := h.secrets[macA]
+	delete(h.secrets, macA)
+	if other := h.session(macA); len(other.Code) != 6 {
+		t.Fatalf("another asker under a paired box's address: %+v", other)
+	}
+	h.secrets[macA] = secret
+
+	if _, err := h.store.UnpairDevice(ctx, macA); err != nil {
+		t.Fatal(err)
+	}
+	if code, e := h.errorCode("GET", Prefix+"channels", paired.Token); code != http.StatusUnauthorized || e != errUnauthorized {
+		t.Errorf("the unpaired box's session: status %d, error %q", code, e)
+	}
+	s := h.session(macA)
+	if s.State != store.DevicePending || s.Held || len(s.Code) != 6 || s.Secret == "" || s.Token != "" {
+		t.Errorf("the box, after it was unpaired: %+v", s)
+	}
 }
 
 func TestPairingAgainEndsSessions(t *testing.T) {

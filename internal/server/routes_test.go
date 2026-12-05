@@ -389,7 +389,7 @@ func TestStalkerCallsNeedAToken(t *testing.T) {
 // client takes nothing from it (D165): it waits with a code for the
 // administrator, the secret that it was handed opens nothing, and the
 // Stalker client goes on. Only approving the code pairs a box under the
-// address, and unpairing gives the address back.
+// address, and unpairing leaves the address waiting for approval again.
 func TestStalkerClientKeepsItsAddress(t *testing.T) {
 	h := newRouteHarness(t)
 	const mac = "00:1A:79:00:00:32"
@@ -482,8 +482,16 @@ func TestStalkerClientKeepsItsAddress(t *testing.T) {
 	if ask(secret); session.State != "pending" || session.Token != "" || len(session.Code) != 6 {
 		t.Errorf("the box, after it was unpaired: %+v", session)
 	}
-	if code := handshake(); code != http.StatusOK {
+	// The device waits for approval again: the address alone lets no
+	// Stalker client in until the administrator approves it.
+	if code := handshake(); code != http.StatusUnauthorized {
 		t.Errorf("the Stalker client's handshake, after the box was unpaired: %d", code)
+	}
+	if rec := adminCall("devices/" + mac + "/approve"); rec.Code != http.StatusOK {
+		t.Fatalf("approving the address again: %d %s", rec.Code, rec.Body)
+	}
+	if code := handshake(); code != http.StatusOK {
+		t.Errorf("the Stalker client's handshake, after its address was approved again: %d", code)
 	}
 	if rec := adminCall("devices/" + mac + "/unpair"); rec.Code != http.StatusConflict {
 		t.Errorf("unpairing a device that is not paired: %d %s", rec.Code, rec.Body)

@@ -127,7 +127,9 @@ func TestPairingCodesAreUnique(t *testing.T) {
 	}
 }
 
-// Unpairing forgets a box's secret and nothing else.
+// Unpairing forgets a box's secret, drops a request to pair that waits
+// under its address, and leaves an approved device waiting for approval
+// again, with its label and account. A blocked device stays blocked.
 func TestUnpairDevice(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
@@ -159,9 +161,27 @@ func TestUnpairDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Paired() || !d.PairedAt.IsZero() || d.State != DeviceApproved || d.AccountID != 1 || d.Label != "Living room" ||
-		d.PairingCode != "222222" || d.PairingHash != HashSecret("b") {
+	if d.Paired() || !d.PairedAt.IsZero() || d.State != DevicePending || d.AccountID != 1 || d.Label != "Living room" ||
+		d.PairingCode != "" || d.PairingHash != "" || !d.PairingAt.IsZero() {
 		t.Errorf("unpaired: %+v", d)
+	}
+	// A code that was dropped is free, and pairs nothing.
+	if _, err := s.ApprovePairing(ctx, "222222", 1, "", t0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("approving the dropped request's code: %v", err)
+	}
+
+	// A blocked box that is unpaired stays blocked.
+	if _, err := s.RequestPairing(ctx, macA, "MAG322", "333333", HashSecret("c"), t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApprovePairing(ctx, "333333", 1, "", t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BlockDevice(ctx, macA); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = s.UnpairDevice(ctx, macA); err != nil || d.Paired() || d.State != DeviceBlocked || d.Label != "Living room" {
+		t.Errorf("a blocked box, unpaired: %+v, %v", d, err)
 	}
 }
 

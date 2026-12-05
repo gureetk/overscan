@@ -101,7 +101,7 @@ func approvedNotice(d store.Device) string {
 }
 
 // unpairDevice forgets a paired box's secret (D165): the box is let in no
-// more, and shows a code again.
+// more and shows a code again, and its device waits for approval again.
 func (a *Admin) unpairDevice(ctx context.Context, mac string) (store.Device, error) {
 	d, err := a.store.UnpairDevice(ctx, mac)
 	if errors.Is(err, store.ErrNotFound) {
@@ -487,7 +487,7 @@ func (a *Admin) doDeviceAction(w http.ResponseWriter, r *http.Request, s store.A
 	case "unpair":
 		var d store.Device
 		if d, err = a.unpairDevice(ctx, mac); err == nil {
-			notice = "Unpaired " + deviceName(d) + ". Its box shows a code again."
+			notice = "Unpaired " + deviceName(d) + ". It waits for approval again: its box shows a code to approve."
 		}
 	case "block":
 		var d store.Device
