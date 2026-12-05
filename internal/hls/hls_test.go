@@ -54,14 +54,23 @@ func TestParseMedia(t *testing.T) {
 		t.Fatalf("%+v", pl)
 	}
 	key := &Key{URI: "http://streams.example/key?id=1", IV: append(make([]byte, 15), 1)}
-	want := []Segment{
-		{Seq: 41, URI: "http://streams.example/live/seg41.ts"},
-		{Seq: 42, URI: "http://streams.example/other/seg42.ts", Key: key},
-		{Seq: 43, URI: "", Key: key},
-		{Seq: 44, URI: "https://cdn.example/seg44.ts"},
+	type segment struct {
+		Seq       int64
+		Line, URI string
+		Key       *Key
 	}
-	if !reflect.DeepEqual(pl.Segments, want) {
-		t.Errorf("segments %+v\nwant %+v", pl.Segments, want)
+	want := []segment{
+		{41, "seg41.ts", "http://streams.example/live/seg41.ts", nil},
+		{42, "/other/seg42.ts", "http://streams.example/other/seg42.ts", key},
+		{43, "ftp://elsewhere.example/seg43.ts", "", key},
+		{44, "https://cdn.example/seg44.ts", "https://cdn.example/seg44.ts", nil},
+	}
+	var got []segment
+	for _, seg := range pl.Segments {
+		got = append(got, segment{seg.Seq, seg.Line, seg.URI(), seg.Key})
+	}
+	if !reflect.DeepEqual(got, want) || pl.Listed != 4 {
+		t.Errorf("segments %+v\nwant %+v; %d listed", got, want, pl.Listed)
 	}
 
 	// Without an IV, a segment's sequence number is its IV.
@@ -160,6 +169,8 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:7\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\",IV=0x1A\n#EXTINF:4.0,\nseg.ts\n#EXT-X-ENDLIST\n"))
 	f.Add([]byte("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=1920x1080,CODECS=\"avc1,mp4a\"\nv1.m3u8\n"))
 	f.Add([]byte("#EXTM3U\r\n#EXT-X-MAP:URI=\"init.mp4\"\r\n#EXT-X-BYTERANGE:100@0\r\n#EXTINF:,\r\n../x.ts\r\n"))
+	f.Add(manySegments(false))
+	f.Add(manySegments(true))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		IsPlaylist(data)
 		if IsMaster(data) {
@@ -171,12 +182,15 @@ func FuzzParse(f *testing.F) {
 		}
 		web := func(u string) bool { return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") }
 		p := ParseMedia(data, playlistBase)
+		if len(p.Segments) > MaxSegments || len(p.Segments) > p.Listed || p.Whole() != (p.Listed <= MaxSegments) {
+			t.Errorf("kept %d segments of %d listed; whole %v", len(p.Segments), p.Listed, p.Whole())
+		}
 		for i, seg := range p.Segments {
 			if i > 0 && seg.Seq != p.Segments[i-1].Seq+1 {
 				t.Errorf("segment %d after %d", seg.Seq, p.Segments[i-1].Seq)
 			}
-			if seg.URI != "" && !web(seg.URI) {
-				t.Errorf("a segment at %q", seg.URI)
+			if uri := seg.URI(); uri != "" && !web(uri) {
+				t.Errorf("a segment at %q", uri)
 			}
 			if seg.Key == nil {
 				continue

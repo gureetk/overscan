@@ -111,8 +111,14 @@ func (h *Hub) relayHLS(ctx context.Context, w http.ResponseWriter, s *session, t
 	if pl.Unsupported != "" {
 		return false, pl.Unsupported
 	}
+	if pl.Ended && !pl.Whole() {
+		// It is played from its start, which has not been kept. A live
+		// playlist is played from near its end, and goes on to the end
+		// of its last load once it ends.
+		return false, fmt.Sprintf("more than %d segments", hls.MaxSegments)
+	}
 	h.log.Info("relaying an HLS stream as one continuous stream", "channel", s.channel, "source", src,
-		"live", !pl.Ended, "segments", len(pl.Segments), "target_duration", pl.Target)
+		"live", !pl.Ended, "segments", pl.Listed, "target_duration", pl.Target)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -238,7 +244,7 @@ func (r *relay) run(ctx context.Context, pl *hls.MediaPlaylist) error {
 			r.lastNew = loaded
 		}
 		for _, seg := range fresh {
-			r.lastSeq, r.lastURI = seg.Seq, seg.URI
+			r.lastSeq, r.lastURI = seg.Seq, seg.URI()
 			if err := r.segment(ctx, seg); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
@@ -321,13 +327,13 @@ func (r *relay) fresh(pl *hls.MediaPlaylist) []hls.Segment {
 			return nearEdge
 		}
 		return segs[next:]
-	case last.Seq == r.lastSeq && last.URI != r.lastURI:
+	case last.Seq == r.lastSeq && last.URI() != r.lastURI:
 		// The same number at a new address: either a source whose numbers
 		// stay put while its segments move on, or one that puts a new
 		// token in every address. Only the first has segments after the
-		// last one sent.
-		for i, seg := range segs {
-			if seg.URI == r.lastURI {
+		// last one sent, near the end.
+		for i := len(segs) - 2; i >= 0; i-- {
+			if segs[i].URI() == r.lastURI {
 				return segs[i+1:]
 			}
 		}
@@ -341,7 +347,8 @@ func (r *relay) fresh(pl *hls.MediaPlaylist) []hls.Segment {
 
 // segment sends one segment to the player, decrypted if need be.
 func (r *relay) segment(ctx context.Context, seg hls.Segment) error {
-	if seg.URI == "" {
+	uri := seg.URI()
+	if uri == "" {
 		return errors.New("the segment's address is not http or https")
 	}
 	var key []byte
@@ -357,7 +364,7 @@ func (r *relay) segment(ctx context.Context, seg hls.Segment) error {
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
 		var se *statusError
-		if resp, err = r.h.get(ctx, r.s, seg.URI); err == nil || ctx.Err() != nil ||
+		if resp, err = r.h.get(ctx, r.s, uri); err == nil || ctx.Err() != nil ||
 			(errors.As(err, &se) && se.code < 500) {
 			break
 		}

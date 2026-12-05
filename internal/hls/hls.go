@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"iter"
 	"math"
 	"net/url"
 	"strconv"
@@ -18,6 +19,21 @@ import (
 // MaxVariantHeight is the tallest picture that Pick chooses: the MAG322w1
 // decodes up to 1080 lines.
 const MaxVariantHeight = 1080
+
+// MaxSegments is the most segments of a media playlist that Overscan keeps:
+// a day of segments of a second and a half. Of a playlist that lists more,
+// only the last are kept. A live one is played from near its end, so that
+// changes nothing; one that has ended is played from its start, so it
+// cannot be played whole (Whole).
+const MaxSegments = 65536
+
+// Bounds on the rest of a playlist: the attributes of one tag that are
+// read, and the variants and audio groups of a master playlist that are
+// kept. Those past them are passed over.
+const (
+	maxAttributes = 32
+	maxVariants   = 256
+)
 
 // maxSequence is the largest media sequence number taken, far below the
 // largest number, so that the numbers of a playlist's segments, which
@@ -31,16 +47,31 @@ var bom = []byte{0xEF, 0xBB, 0xBF}
 // of a live stream or all of one that has ended.
 type MediaPlaylist struct {
 	Target      time.Duration // the target duration; 0 if it has none
-	Segments    []Segment     // numbered from the media sequence on
+	Segments    []Segment     // numbered from the media sequence on; the last MaxSegments
+	Listed      int           // how many segments the playlist lists
 	Ended       bool          // no segment will be added
 	Unsupported string        // what in it Overscan cannot play, if anything
 }
 
-// Segment is a segment of a media playlist.
+// Whole reports whether pl keeps every segment that its playlist lists.
+func (pl *MediaPlaylist) Whole() bool {
+	return len(pl.Segments) == pl.Listed
+}
+
+// Segment is a segment of a media playlist. It keeps its line of the
+// playlist as it came, and makes its address from it when asked, so that
+// a playlist's segments take little more memory than the playlist.
 type Segment struct {
-	Seq int64
-	URI string // absolute http or https address; "" if it has none
-	Key *Key   // nil if the segment is not encrypted
+	Seq  int64
+	Line string   // the segment's line in the playlist
+	Key  *Key     // nil if the segment is not encrypted
+	base *url.URL // what Line is relative to
+}
+
+// URI returns the segment's absolute http or https address, or "" if it
+// has none.
+func (seg Segment) URI() string {
+	return resolve(seg.base, seg.Line)
 }
 
 // Key is an AES-128 key that segments are encrypted with.
@@ -59,14 +90,16 @@ func (seg Segment) IV() []byte {
 	return iv
 }
 
-// lines returns the lines of a playlist, trimmed, without a byte order mark.
-func lines(data []byte) []string {
-	data = bytes.TrimPrefix(data, bom)
-	var out []string
-	for line := range strings.Lines(string(data)) {
-		out = append(out, strings.TrimSpace(line))
+// lines yields the lines of a playlist, trimmed, without a byte order mark.
+func lines(data []byte) iter.Seq[string] {
+	text := string(bytes.TrimPrefix(data, bom))
+	return func(yield func(string) bool) {
+		for line := range strings.Lines(text) {
+			if !yield(strings.TrimSpace(line)) {
+				return
+			}
+		}
 	}
-	return out
 }
 
 // IsPlaylist reports whether data starts like an M3U playlist: with
@@ -78,7 +111,7 @@ func IsPlaylist(data []byte) bool {
 // IsMaster reports whether a playlist is a master playlist, which lists
 // variants of a stream rather than segments.
 func IsMaster(data []byte) bool {
-	for _, line := range lines(data) {
+	for line := range lines(data) {
 		if strings.HasPrefix(line, "#EXT-X-STREAM-INF:") {
 			return true
 		}
@@ -90,10 +123,13 @@ func IsMaster(data []byte) bool {
 // A playlist without a target duration is a plain list of streams rather
 // than live HLS: it is played once, in order, like one that has ended.
 func ParseMedia(data []byte, base *url.URL) *MediaPlaylist {
-	pl := &MediaPlaylist{}
+	// Room for the segments at once, as a line each would take, or for
+	// as many as are kept before the earliest go.
+	pl := &MediaPlaylist{Segments: make([]Segment, 0, min(bytes.Count(data, []byte("\n"))+1, 2*MaxSegments))}
 	var seq int64
 	var key *Key
-	for _, line := range lines(data) {
+	keyTag := "" // the value of the last key's tag, whose key a repeat of it shares
+	for line := range lines(data) {
 		tag, value, _ := strings.Cut(line, ":")
 		switch {
 		case line == "":
@@ -105,10 +141,14 @@ func ParseMedia(data []byte, base *url.URL) *MediaPlaylist {
 			// It belongs before the first segment (RFC 8216, section
 			// 4.3.3.2), and the segments are numbered one after another
 			// from it: one that comes later is not taken.
-			if n, err := strconv.ParseInt(value, 10, 64); err == nil && n >= 0 && n <= maxSequence && len(pl.Segments) == 0 {
+			if n, err := strconv.ParseInt(value, 10, 64); err == nil && n >= 0 && n <= maxSequence && pl.Listed == 0 {
 				seq = n
 			}
 		case tag == "#EXT-X-KEY":
+			if keyTag != "" && value == keyTag {
+				continue
+			}
+			keyTag = value
 			attrs := attributes(value)
 			method := strings.ToUpper(attrs["METHOD"])
 			if f, ok := attrs["KEYFORMAT"]; ok && f != "identity" {
@@ -143,12 +183,20 @@ func ParseMedia(data []byte, base *url.URL) *MediaPlaylist {
 		case strings.HasPrefix(line, "#"):
 			// Another tag, or a comment.
 		default:
-			pl.Segments = append(pl.Segments, Segment{Seq: seq, URI: resolve(base, line), Key: key})
+			if len(pl.Segments) == 2*MaxSegments {
+				// Let the earliest go.
+				pl.Segments = append(pl.Segments[:0], pl.Segments[MaxSegments:]...)
+			}
+			pl.Segments = append(pl.Segments, Segment{Seq: seq, Line: line, Key: key, base: base})
+			pl.Listed++
 			seq++
 		}
 	}
 	if pl.Target == 0 {
 		pl.Ended = true
+	}
+	if len(pl.Segments) > MaxSegments {
+		pl.Segments = append([]Segment(nil), pl.Segments[len(pl.Segments)-MaxSegments:]...)
 	}
 	return pl
 }
@@ -174,11 +222,14 @@ func ParseMaster(data []byte, base *url.URL) *MasterPlaylist {
 	m := &MasterPlaylist{SeparateAudio: map[string]bool{}}
 	inStream := map[string]bool{} // audio groups with a rendition in the variant itself
 	var next *Variant
-	for _, line := range lines(data) {
+	for line := range lines(data) {
 		tag, value, _ := strings.Cut(line, ":")
 		switch {
 		case line == "":
 		case tag == "#EXT-X-STREAM-INF":
+			if len(m.Variants) == maxVariants {
+				continue
+			}
 			attrs := attributes(value)
 			next = &Variant{Audio: attrs["AUDIO"]}
 			next.Bandwidth, _ = strconv.ParseInt(attrs["BANDWIDTH"], 10, 64)
@@ -186,6 +237,9 @@ func ParseMaster(data []byte, base *url.URL) *MasterPlaylist {
 				next.Height, _ = strconv.Atoi(h)
 			}
 		case tag == "#EXT-X-MEDIA":
+			if len(inStream)+len(m.SeparateAudio) >= maxVariants {
+				continue
+			}
 			attrs := attributes(value)
 			if attrs["TYPE"] != "AUDIO" {
 				continue
@@ -240,7 +294,7 @@ func (m *MasterPlaylist) Pick() (Variant, bool) {
 // commas, where a quoted value may hold commas. Quotes are removed.
 func attributes(s string) map[string]string {
 	out := map[string]string{}
-	for s != "" {
+	for n := 0; s != "" && n < maxAttributes; n++ {
 		name, rest, ok := strings.Cut(s, "=")
 		if !ok {
 			break
@@ -273,10 +327,13 @@ func parseIV(s string) ([]byte, bool) {
 }
 
 // resolve returns ref, an address in a playlist, made absolute against
-// base, or "" if it is not an http or https address.
+// base, or "" if it is not an http or https address. A nil base is none.
 func resolve(base *url.URL, ref string) string {
 	if ref == "" {
 		return ""
+	}
+	if base == nil {
+		base = &url.URL{}
 	}
 	u, err := base.Parse(ref)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
