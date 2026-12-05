@@ -239,10 +239,12 @@ func (a *API) session(w http.ResponseWriter, r *http.Request) {
 	case d.PairingHash != "" && secretMatches(req.Secret, d.PairingHash):
 		resp.Code = d.PairingCode
 		a.log.Debug("device waiting for approval", "mac", d.MAC, "code", d.PairingCode)
-	case d.PairingHash != "" && a.now().Sub(d.PairingAt) < pairingHold:
-		// Another asker's request waits under the address. An asker
-		// that could replace it at once could change the code between
-		// the administrator's look at the box and their approval.
+	case d.PairingHash != "" && a.holds(d.PairingAt):
+		// A request without its secret waits under the address:
+		// another asker's, or this box's own from before it lost what
+		// the server sent it. An asker that could replace it at once
+		// could change the code between the administrator's look at
+		// the box and their approval.
 		resp.Held = true
 		a.log.Debug("device asks to be paired while another request under its address waits", "mac", d.MAC)
 	default:
@@ -258,6 +260,15 @@ func (a *API) session(w http.ResponseWriter, r *http.Request) {
 		resp.Secret = secret
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// holds reports whether a request to pair made at the given time is still
+// kept against askers without its secret. One dated ahead of the clock, as
+// after the clock was set back, is not: it would be kept for longer than
+// pairingHold.
+func (a *API) holds(at time.Time) bool {
+	age := a.now().Sub(at)
+	return age >= 0 && age < pairingHold
 }
 
 // startSession gives an approved, paired device a session token, unless its

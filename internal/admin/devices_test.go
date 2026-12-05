@@ -258,7 +258,8 @@ func TestApprovingAMACAddressPairsNothing(t *testing.T) {
 }
 
 // Unpairing mends a pairing without removing the device: the box's secret
-// is forgotten, and the device keeps the rest.
+// is forgotten, and the device waits for approval again with its label and
+// account.
 func TestUnpairABox(t *testing.T) {
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
@@ -270,7 +271,7 @@ func TestUnpairABox(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := ta.do("GET", "/admin/devices", nil, c).Body.String()
-	if !strings.Contains(body, `action="/admin/devices/`+boxMAC+`/unpair"`) || !strings.Contains(body, "Its box shows a code again, and plays once you approve that code.") {
+	if !strings.Contains(body, `action="/admin/devices/`+boxMAC+`/unpair"`) || !strings.Contains(body, "It waits for approval again: its box shows a code, and plays once you approve that code.") {
 		t.Error("the page offers no Unpair for a paired box")
 	}
 	if strings.Contains(body, `action="/admin/devices/`+clientMAC+`/unpair"`) {
@@ -278,10 +279,10 @@ func TestUnpairABox(t *testing.T) {
 	}
 
 	rec := ta.do("POST", "/admin/devices/"+boxMAC+"/unpair", url.Values{"csrf": {csrf}}, c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Unpaired Living room ("+boxMAC+"). Its box shows a code again.") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Unpaired Living room ("+boxMAC+"). It waits for approval again: its box shows a code to approve.") {
 		t.Errorf("unpair: status %d", rec.Code)
 	}
-	if d := ta.device(boxMAC); d.Paired() || d.State != store.DeviceApproved || d.Label != "Living room" || d.AccountID != householdAccount {
+	if d := ta.device(boxMAC); d.Paired() || d.State != store.DevicePending || d.Label != "Living room" || d.AccountID != householdAccount {
 		t.Errorf("after unpairing: %+v", d)
 	}
 	rec = ta.do("POST", "/admin/devices/"+boxMAC+"/unpair", url.Values{"csrf": {csrf}}, c, hx...)

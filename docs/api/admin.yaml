@@ -675,10 +675,12 @@ paths:
       description: |
         Forgets the secret of a paired box (D165), which mends a pairing
         that was approved by mistake without removing the device. The
-        box's sessions end, and it shows a code again, to be approved
-        with `approvePairing`. The device keeps its state, its account
-        and its label, and a Stalker client can use the address again
-        while no box is paired under it.
+        box's next call is refused, and it shows a code again, to be
+        approved with `approvePairing`. An approved device waits for
+        approval again, with its account and its label, and a request to
+        pair that waited under its address is dropped; a Stalker client
+        can use the address once it is approved with `approveDevice`. A
+        stream that the box plays goes on until it stops.
       security:
         - session: []
           csrf: []

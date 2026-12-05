@@ -161,7 +161,7 @@
               {{template "action" (dict "MAC" .MAC "Action" "approve" "Label" "Approve" "CSRF" $.Session.CSRFToken)}}
               {{- end}}
               {{- if .Paired}}
-              {{template "action" (dict "MAC" .MAC "Action" "unpair" "Label" "Unpair" "CSRF" $.Session.CSRFToken "Confirm" (print "Unpair " .MAC "? Its box shows a code again, and plays once you approve that code."))}}
+              {{template "action" (dict "MAC" .MAC "Action" "unpair" "Label" "Unpair" "CSRF" $.Session.CSRFToken "Confirm" (print "Unpair " .MAC "? It waits for approval again: its box shows a code, and plays once you approve that code."))}}
               {{- end}}
               {{template "action" (dict "MAC" .MAC "Action" "remove" "Label" "Remove" "Danger" true "CSRF" $.Session.CSRFToken "Confirm" (print "Remove " .MAC "? If it connects again, it waits for approval again."))}}
             </div>

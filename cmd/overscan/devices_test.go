@@ -259,14 +259,14 @@ func TestDevicesPairOnlyByCode(t *testing.T) {
 	if !paired() {
 		t.Fatal("approving the code did not pair the box")
 	}
-	if code, out, errOut := devices(t, path, "unpair", "00-1a-79-00-00-01"); code != 0 || out != "unpaired "+testMAC+"; its box shows a code again\n" {
+	if code, out, errOut := devices(t, path, "unpair", "00-1a-79-00-00-01"); code != 0 || out != "unpaired "+testMAC+"; it waits for approval again, and its box shows a code to approve\n" {
 		t.Errorf("unpair: exit %d, %q %q", code, out, errOut)
 	}
 	if paired() {
 		t.Error("the box is still paired after unpair")
 	}
-	if code, out, _ := devices(t, path, "list"); code != 0 || !strings.Contains(out, "approved") || !strings.Contains(out, "Den") {
-		t.Errorf("list after unpair: exit %d, %q; the device should keep its approval and label", code, out)
+	if code, out, _ := devices(t, path, "list"); code != 0 || !strings.Contains(out, "pending") || strings.Contains(out, "approved") || !strings.Contains(out, "Den") {
+		t.Errorf("list after unpair: exit %d, %q; the device should wait for approval again, with its label", code, out)
 	}
 	if code, _, errOut := devices(t, path, "unpair"); code != 2 || !strings.Contains(errOut, "Usage") {
 		t.Errorf("unpair without a MAC address: exit %d, %q", code, errOut)

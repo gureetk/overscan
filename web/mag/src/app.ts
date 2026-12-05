@@ -349,7 +349,7 @@ export class App {
       } else if (s.held) {
         this.showMessage({
           title: 'Waiting for approval',
-          text: "Another box asked to be paired under this box's MAC address a moment ago. This box shows a code of its own within a few minutes.",
+          text: "A request to pair under this box's MAC address waits already: this box's own from before it was restarted, or another box's. This box shows a code of its own within a few minutes.",
           detail: s.mac,
         });
       } else {
@@ -361,7 +361,7 @@ export class App {
       }
       this.later(5000, this.connect);
     } else {
-      this.showMessage({ title: 'This box is blocked', text: 'To let it in again, approve it in the admin, or run this on the server:', detail: 'overscan devices approve ' + s.mac });
+      this.showMessage({ title: 'This box is blocked', text: 'To let it in again, approve it in the admin, or run this on the server. A box that was never paired then shows a code to approve.', detail: 'overscan devices approve ' + s.mac });
       this.later(30000, this.connect);
     }
   }

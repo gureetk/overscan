@@ -36,8 +36,9 @@ page shows a six-digit code while it waits, and is paired only by that code:
 approve the code that its screen shows. Approving by the code also pairs a
 box again after it has lost its secret. Approving a MAC address pairs
 nothing: it is for a Stalker client, which shows no code. Unpairing forgets
-a box's secret, so that the box shows a code again. Run these commands as
-the user the server runs as, since the database belongs to that user.
+a box's secret: the device waits for approval again, and its box shows a
+code. Run these commands as the user the server runs as, since the database
+belongs to that user.
 `
 
 // pairingCode matches the code a box shows while it waits to be paired.
@@ -103,7 +104,7 @@ func devicesCommand(ctx context.Context, cfg config.Config, log *slog.Logger, ar
 	case "unpair":
 		var d store.Device
 		if d, err = st.UnpairDevice(ctx, mac); err == nil {
-			fmt.Fprintf(stdout, "unpaired %s; its box shows a code again\n", d.MAC)
+			fmt.Fprintf(stdout, "unpaired %s; it waits for approval again, and its box shows a code to approve\n", d.MAC)
 		} else if errors.Is(err, store.ErrNotFound) {
 			err = fmt.Errorf("no paired device %s", mac)
 		}
