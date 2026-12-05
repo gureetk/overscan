@@ -550,6 +550,21 @@ func (b *shift) keeps(off, n int64) bool {
 	return !b.closed && len(b.chunks) > 0 && off >= b.chunks[0].start && off+n <= b.end
 }
 
+// firstKept returns the offset of the first byte of the stream that the
+// buffer keeps: the start of its oldest file, or past the end of the stream
+// when it keeps none.
+func (b *shift) firstKept() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return math.MaxInt64
+	}
+	if len(b.chunks) == 0 {
+		return b.end
+	}
+	return b.chunks[0].start
+}
+
 // keeping returns how far back the buffer keeps the stream: keep, which
 // keepAtLeast can raise while the buffer is in use.
 func (b *shift) keeping() time.Duration {
