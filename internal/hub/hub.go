@@ -1036,6 +1036,7 @@ func (h *Hub) lookup(nonce uint64) *session {
 // /archive/<token>.ts, a past programme, too.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	guard(w.Header())
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/vod/"); ok {
 		h.serveItem(w, r, rest)
 		return

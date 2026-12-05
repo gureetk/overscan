@@ -694,9 +694,7 @@ func (h *Hub) serveShift(w http.ResponseWriter, r *http.Request, s *session) {
 		}
 		return
 	}
-	if ct := header.Get("Content-Type"); ct != "" {
-		w.Header().Set("Content-Type", ct)
-	}
+	w.Header().Set("Content-Type", contentType(header.Get("Content-Type")))
 	w.WriteHeader(http.StatusOK)
 	if behind > 0 {
 		h.log.Info("a box plays its channel from its timeshift buffer", "channel", s.channel,

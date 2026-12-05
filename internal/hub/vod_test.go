@@ -32,11 +32,12 @@ type fileServer struct {
 	open    int
 	most    int
 	ranges  []string
-	refuse  int  // answer this status instead, if set
-	refuses int  // with refuse, refuse only this many requests, if set
-	stall   bool // send the first part of a request for the whole file, then wait until it is cancelled
-	fast    bool // send as fast as the client reads, rather than a part every 2 ms
-	settle  bool // let a request that ends as another comes end first, as stall does
+	refuse  int    // answer this status instead, if set
+	refuses int    // with refuse, refuse only this many requests, if set
+	stall   bool   // send the first part of a request for the whole file, then wait until it is cancelled
+	fast    bool   // send as fast as the client reads, rather than a part every 2 ms
+	settle  bool   // let a request that ends as another comes end first, as stall does
+	named   string // the content type that the files are served as, if not a film's
 	content []byte
 }
 
@@ -61,6 +62,7 @@ func newFileServer(t *testing.T) (*fileServer, *httptest.Server) {
 		f.most = max(f.most, f.open)
 		f.ranges = append(f.ranges, r.Header.Get("Range"))
 		refuse, stall, fast := f.refuse, f.stall && r.Header.Get("Range") == "", f.fast
+		named := f.named
 		if refuse != 0 && f.refuses > 0 {
 			f.refuses--
 			if f.refuses == 0 {
@@ -100,6 +102,9 @@ func newFileServer(t *testing.T) (*fileServer, *httptest.Server) {
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(content)))
 		}
 		w.Header().Set("Content-Type", "video/x-matroska")
+		if named != "" {
+			w.Header().Set("Content-Type", named)
+		}
 		w.Header().Set("Accept-Ranges", "bytes")
 		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
 		w.Header().Set("Set-Cookie", "provider=1")
