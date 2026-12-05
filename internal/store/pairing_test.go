@@ -16,10 +16,12 @@ func TestHashSecret(t *testing.T) {
 	}
 }
 
-func TestPairingByMAC(t *testing.T) {
+// Approval by MAC address pairs nothing (D165): a request to pair waits
+// for its code to be approved, whether the device is paired or not.
+func TestApprovalByMACPairsNothing(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
-	t0 := time.Date(2026, 11, 13, 5, 0, 0, 0, time.UTC)
+	t0 := time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC)
 
 	// A new box asks to be paired; it is added as pending.
 	d, err := s.RequestPairing(ctx, macA, "MAG322", "111111", HashSecret("first"), t0)
@@ -40,14 +42,23 @@ func TestPairingByMAC(t *testing.T) {
 		t.Errorf("after a second request: %+v", d)
 	}
 
-	// Approving the box by its MAC address pairs it with the request.
-	t2 := t1.Add(time.Minute)
-	if d, err = s.ApproveDevice(ctx, macA, 1, "", t2); err != nil {
+	// Approving the device by its MAC address approves it, and the
+	// request goes on waiting.
+	if d, err = s.ApproveDevice(ctx, macA, 1, ""); err != nil {
 		t.Fatal(err)
 	}
-	if d.State != DeviceApproved || d.SecretHash != HashSecret("second") || !d.PairedAt.Equal(t2) ||
-		d.PairingCode != "" || d.PairingHash != "" || !d.PairingAt.IsZero() {
-		t.Errorf("after approval: %+v", d)
+	if d.State != DeviceApproved || d.AccountID != 1 || d.Paired() || !d.PairedAt.IsZero() ||
+		d.PairingCode != "222222" || d.PairingHash != HashSecret("second") || !d.PairingAt.Equal(t1) {
+		t.Errorf("after approval by MAC address: %+v", d)
+	}
+
+	// Its code pairs it.
+	t2 := t1.Add(time.Minute)
+	if d, err = s.ApprovePairing(ctx, "222222", 1, "", t2); err != nil {
+		t.Fatal(err)
+	}
+	if d.SecretHash != HashSecret("second") || !d.PairedAt.Equal(t2) || d.PairingCode != "" {
+		t.Errorf("after approval of the code: %+v", d)
 	}
 
 	// A paired box keeps its secret when approved again by MAC address,
@@ -55,7 +66,7 @@ func TestPairingByMAC(t *testing.T) {
 	if _, err = s.RequestPairing(ctx, macA, "", "333333", HashSecret("third"), t2); err != nil {
 		t.Fatal(err)
 	}
-	if d, err = s.ApproveDevice(ctx, macA, 1, "Living room", t2.Add(time.Minute)); err != nil {
+	if d, err = s.ApproveDevice(ctx, macA, 1, "Living room"); err != nil {
 		t.Fatal(err)
 	}
 	if d.SecretHash != HashSecret("second") || !d.PairedAt.Equal(t2) || d.PairingCode != "333333" || d.Label != "Living room" {
@@ -116,27 +127,41 @@ func TestPairingCodesAreUnique(t *testing.T) {
 	}
 }
 
-func TestAdoptSecret(t *testing.T) {
+// Unpairing forgets a box's secret and nothing else.
+func TestUnpairDevice(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
-	t0 := time.Date(2026, 11, 13, 5, 0, 0, 0, time.UTC)
+	t0 := time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC)
 
-	if _, err := s.SeeDevice(ctx, macB, "", t0); err != nil {
+	if _, err := s.UnpairDevice(ctx, macB); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown device: %v", err)
+	}
+	if _, err := s.ApproveDevice(ctx, macB, 1, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AdoptSecret(ctx, macB, HashSecret("b"), t0); !errors.Is(err, ErrNotFound) {
-		t.Errorf("a pending device adopted a secret: %v", err)
+	if _, err := s.UnpairDevice(ctx, macB); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a device that is not paired: %v", err)
+	}
+	if _, err := s.UnpairDevice(ctx, "not a MAC"); !errors.Is(err, ErrInvalidMAC) {
+		t.Errorf("a bad MAC address: %v", err)
 	}
 
-	if _, err := s.ApproveDevice(ctx, macA, 1, "", t0); err != nil {
+	if _, err := s.RequestPairing(ctx, macA, "MAG322", "111111", HashSecret("a"), t0); err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.AdoptSecret(ctx, macA, HashSecret("a"), t0)
-	if err != nil || d.SecretHash != HashSecret("a") || !d.PairedAt.Equal(t0) {
-		t.Errorf("adopted: %+v, %v", d, err)
+	if _, err := s.ApprovePairing(ctx, "111111", 1, "Living room", t0); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := s.AdoptSecret(ctx, macA, HashSecret("other"), t0); !errors.Is(err, ErrNotFound) {
-		t.Errorf("a paired device adopted another secret: %v", err)
+	if _, err := s.RequestPairing(ctx, macA, "", "222222", HashSecret("b"), t0); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.UnpairDevice(ctx, macA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Paired() || !d.PairedAt.IsZero() || d.State != DeviceApproved || d.AccountID != 1 || d.Label != "Living room" ||
+		d.PairingCode != "222222" || d.PairingHash != HashSecret("b") {
+		t.Errorf("unpaired: %+v", d)
 	}
 }
 
@@ -147,7 +172,7 @@ func TestBlockingDropsARequestToPair(t *testing.T) {
 	if _, err := s.RequestPairing(ctx, macA, "", "111111", HashSecret("a"), t0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ApproveDevice(ctx, macA, 1, "", t0); err != nil {
+	if _, err := s.ApprovePairing(ctx, "111111", 1, "", t0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.RequestPairing(ctx, macA, "", "222222", HashSecret("b"), t0); err != nil {

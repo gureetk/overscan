@@ -339,11 +339,26 @@ export class App {
       });
       this.later(30000, this.connect);
     } else if (s.state === 'pending') {
-      this.showMessage({
-        title: 'Waiting for approval',
-        text: 'To let this box in, approve it in the admin, or run this on the server. The channels appear by themselves once it is approved.',
-        detail: 'overscan devices approve ' + (s.code || s.mac),
-      });
+      // A box is paired only by the code that it shows (D165).
+      if (s.code) {
+        this.showMessage({
+          title: 'Waiting for approval',
+          text: 'To let this box in, approve it in the admin, or run this on the server. The channels appear by themselves once it is approved.',
+          detail: 'overscan devices approve ' + s.code,
+        });
+      } else if (s.held) {
+        this.showMessage({
+          title: 'Waiting for approval',
+          text: "Another box asked to be paired under this box's MAC address a moment ago. This box shows a code of its own within a few minutes.",
+          detail: s.mac,
+        });
+      } else {
+        this.showMessage({
+          title: 'Waiting for approval',
+          text: 'Too many devices wait for approval on the server for this box to get a code. Approve, block or remove some of them in the admin: this box then shows its code.',
+          detail: s.mac,
+        });
+      }
       this.later(5000, this.connect);
     } else {
       this.showMessage({ title: 'This box is blocked', text: 'To let it in again, approve it in the admin, or run this on the server:', detail: 'overscan devices approve ' + s.mac });

@@ -51,6 +51,7 @@ func (a *Admin) apiRoutes() []apiRoute {
 		{method: "GET", path: "devices", fn: a.apiDevices},
 		{method: "POST", path: "devices/{mac}/approve", fn: a.apiApproveDevice},
 		{method: "POST", path: "devices/{mac}/block", fn: a.apiBlockDevice},
+		{method: "POST", path: "devices/{mac}/unpair", fn: a.apiUnpairDevice},
 		{method: "PATCH", path: "devices/{mac}", fn: a.apiChangeDevice},
 		{method: "DELETE", path: "devices/{mac}", fn: a.apiRemoveDevice},
 		{method: "DELETE", path: "devices/{mac}/playback-check", fn: a.apiForgetCheck},

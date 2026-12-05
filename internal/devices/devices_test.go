@@ -63,7 +63,7 @@ func TestContactRecordsUnknownDevicesAsPending(t *testing.T) {
 }
 
 func TestKnownRecordsNoNewDevice(t *testing.T) {
-	g, st, now := newRegistry(t, io.Discard)
+	g, st, _ := newRegistry(t, io.Discard)
 	ctx := context.Background()
 	if _, err := g.Known(ctx, testMAC, "MAG322"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown device: %v", err)
@@ -71,7 +71,7 @@ func TestKnownRecordsNoNewDevice(t *testing.T) {
 	if n, err := st.CountDevices(ctx, store.DevicePending); err != nil || n != 0 {
 		t.Errorf("%d pending devices, %v", n, err)
 	}
-	if _, err := st.ApproveDevice(ctx, testMAC, 1, "Living room", *now); err != nil {
+	if _, err := st.ApproveDevice(ctx, testMAC, 1, "Living room"); err != nil {
 		t.Fatal(err)
 	}
 	if d, err := g.Known(ctx, testMAC, ""); err != nil || d.State != store.DeviceApproved || d.Label != "Living room" {

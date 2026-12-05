@@ -192,7 +192,7 @@ func TestFavouritesFollowTheLineup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	box, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", sam.ID, "", at)
+	box, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", sam.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}

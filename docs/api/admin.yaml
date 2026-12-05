@@ -125,7 +125,7 @@ tags:
     description: >-
       The boxes and players that use Overscan (D23). A new one waits until the
       administrator approves it: a box running Overscan's page by the
-      six-digit code it shows (D39), a Stalker client by its MAC address.
+      six-digit code it shows (D39, D165), a Stalker client by its MAC address.
   - name: accounts
     description: >-
       Who uses Overscan (D102). A household starts with one account; more
@@ -622,9 +622,11 @@ paths:
       description: |
         Approves the device for an account, adding it if it has not
         connected yet, so that a Stalker client can be approved before it
-        first connects. A box that waits with a code is paired with the
-        secret it keeps. A paired box keeps its secret: to replace a pairing,
-        approve the code that the new box shows.
+        first connects. It pairs nothing (D165): a box is paired only by
+        the code that it shows, with `approvePairing`. Where a box under
+        the address waits with a code, the answer's `pairing_code` gives
+        it, and the box goes on waiting. A paired box keeps its secret: to
+        replace a pairing, approve the code that the new box shows.
       security:
         - session: []
           csrf: []
@@ -662,6 +664,41 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/CSRF"
+
+  /devices/{mac}/unpair:
+    parameters:
+      - $ref: "#/components/parameters/MAC"
+    post:
+      tags: [devices]
+      operationId: unpairDevice
+      summary: Unpair a box
+      description: |
+        Forgets the secret of a paired box (D165), which mends a pairing
+        that was approved by mistake without removing the device. The
+        box's sessions end, and it shows a code again, to be approved
+        with `approvePairing`. The device keeps its state, its account
+        and its label, and a Stalker client can use the address again
+        while no box is paired under it.
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Device"
+        "400":
+          $ref: "#/components/responses/DeviceMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NoSuchDevice"
+        "409":
+          description: The device is not paired (`not_paired`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /pairings/{code}/approve:
     parameters:

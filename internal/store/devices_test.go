@@ -69,7 +69,7 @@ func TestApproveDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d, err := s.ApproveDevice(ctx, macA, 1, "Living room", time.Unix(0, 0))
+	d, err := s.ApproveDevice(ctx, macA, 1, "Living room")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestApproveDevice(t *testing.T) {
 	}
 
 	// Approving again without a label keeps the label.
-	if d, err = s.ApproveDevice(ctx, macA, 1, "", time.Unix(0, 0)); err != nil {
+	if d, err = s.ApproveDevice(ctx, macA, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	if d.Label != "Living room" {
@@ -96,7 +96,7 @@ func TestApproveDevice(t *testing.T) {
 
 func TestApproveUnknownDeviceAddsIt(t *testing.T) {
 	s := openTest(t, newPath(t))
-	d, err := s.ApproveDevice(context.Background(), macB, 1, "", time.Unix(0, 0))
+	d, err := s.ApproveDevice(context.Background(), macB, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestApproveUnknownDeviceAddsIt(t *testing.T) {
 
 func TestApproveForMissingAccount(t *testing.T) {
 	s := openTest(t, newPath(t))
-	if _, err := s.ApproveDevice(context.Background(), macA, 42, "", time.Unix(0, 0)); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ApproveDevice(context.Background(), macA, 42, ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("error %v, want ErrNotFound", err)
 	}
 }
@@ -115,7 +115,7 @@ func TestApproveForMissingAccount(t *testing.T) {
 func TestBlockAndRemoveDevice(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
-	if _, err := s.ApproveDevice(ctx, macA, 1, "Kitchen", time.Unix(0, 0)); err != nil {
+	if _, err := s.ApproveDevice(ctx, macA, 1, "Kitchen"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,7 +149,7 @@ func TestBlockAndRemoveDevice(t *testing.T) {
 func TestDevicesListsPendingFirst(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
-	if _, err := s.ApproveDevice(ctx, macA, 1, "", time.Unix(0, 0)); err != nil {
+	if _, err := s.ApproveDevice(ctx, macA, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SeeDevice(ctx, macB, "", time.Now()); err != nil {
@@ -197,7 +197,7 @@ func TestSchemaRejectsApprovedDeviceWithoutAccount(t *testing.T) {
 func TestSetDeviceLabel(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
-	if _, err := s.ApproveDevice(ctx, "00:1A:79:00:00:31", 1, "Kitchen", time.Now()); err != nil {
+	if _, err := s.ApproveDevice(ctx, "00:1A:79:00:00:31", 1, "Kitchen"); err != nil {
 		t.Fatal(err)
 	}
 	d, err := s.SetDeviceLabel(ctx, "00-1a-79-00-00-31", "Living room")
@@ -226,7 +226,7 @@ func TestPendingDevices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.ApproveDevice(ctx, "00:1A:79:00:00:42", 1, "", time.Now()); err != nil {
+	if _, err := s.ApproveDevice(ctx, "00:1A:79:00:00:42", 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.PendingDevices(ctx); err != nil || n != 1 {

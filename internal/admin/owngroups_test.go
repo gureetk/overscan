@@ -177,14 +177,17 @@ func TestLineupSeenBy(t *testing.T) {
 	page := ta.do("GET", "/admin/lineup", nil, c).Body.String()
 	mustContain(t, "the lineup page", page, `Seen by <a href="/admin/accounts/1">Household</a>, through nothing yet.`)
 	for _, mac := range []string{"00:1A:79:00:00:01", "00:1A:79:00:00:02", "00:1A:79:00:00:03"} {
-		if _, err := ta.st.ApproveDevice(ctx, mac, store.HouseholdAccount, "", ta.clock); err != nil {
+		if _, err := ta.st.ApproveDevice(ctx, mac, store.HouseholdAccount, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := ta.st.SeeDevice(ctx, "00:1A:79:00:00:04", "MAG322", ta.clock); err != nil { // pending
 		t.Fatal(err)
 	}
-	if _, err := ta.st.AdoptSecret(ctx, "00:1A:79:00:00:01", "x", ta.clock); err != nil {
+	if _, err := ta.st.RequestPairing(ctx, "00:1A:79:00:00:01", "", "123456", "x", ta.clock); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ta.st.ApprovePairing(ctx, "123456", store.HouseholdAccount, "", ta.clock); err != nil {
 		t.Fatal(err)
 	}
 	if err := ta.st.SetAccountOutputs(ctx, store.HouseholdAccount, store.Outputs{M3U: true, Xtream: true}); err != nil {

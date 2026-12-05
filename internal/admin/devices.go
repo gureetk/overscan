@@ -71,7 +71,8 @@ func (a *Admin) checkAccount(ctx context.Context, id int64) error {
 }
 
 // approveDevice approves a device by its MAC address, adding it if it has
-// not connected yet.
+// not connected yet. It pairs nothing (D165): a box under the address that
+// waits with a code goes on waiting, for approveCode.
 func (a *Admin) approveDevice(ctx context.Context, mac string, account int64, label string) (store.Device, error) {
 	if err := checkLabel(label); err != nil {
 		return store.Device{}, err
@@ -79,11 +80,39 @@ func (a *Admin) approveDevice(ctx context.Context, mac string, account int64, la
 	if err := a.checkAccount(ctx, account); err != nil {
 		return store.Device{}, err
 	}
-	d, err := a.store.ApproveDevice(ctx, mac, account, strings.TrimSpace(label), a.now())
+	d, err := a.store.ApproveDevice(ctx, mac, account, strings.TrimSpace(label))
 	if err != nil {
 		return store.Device{}, deviceStoreError(err, mac)
 	}
-	a.log.Info("device approved in the admin", "mac", d.MAC, "account", d.AccountID, "label", d.Label, "paired", d.Paired())
+	a.log.Info("device approved in the admin", "mac", d.MAC, "account", d.AccountID, "label", d.Label, "paired", d.Paired(),
+		"waits_with_a_code", d.PairingCode != "")
+	return d, nil
+}
+
+// approvedNotice says that d was approved by its MAC address, and what
+// that leaves to do for a box under the address that waits with a code.
+func approvedNotice(d store.Device) string {
+	notice := "Approved " + deviceName(d) + "."
+	if d.PairingCode != "" && !d.Paired() {
+		notice += " A box under this address waits with the code " + spacedCode(d.PairingCode) +
+			": it is paired once you approve that code, under Waiting for approval."
+	}
+	return notice
+}
+
+// unpairDevice forgets a paired box's secret (D165): the box is let in no
+// more, and shows a code again.
+func (a *Admin) unpairDevice(ctx context.Context, mac string) (store.Device, error) {
+	d, err := a.store.UnpairDevice(ctx, mac)
+	if errors.Is(err, store.ErrNotFound) {
+		if known, derr := a.store.Device(ctx, mac); derr == nil {
+			return store.Device{}, badDevice(http.StatusConflict, "not_paired", "%s is not paired.", deviceName(known))
+		}
+	}
+	if err != nil {
+		return store.Device{}, deviceStoreError(err, mac)
+	}
+	a.log.Info("device unpaired in the admin", "mac", d.MAC, "label", d.Label)
 	return d, nil
 }
 
@@ -227,11 +256,32 @@ func (r deviceRow) Household() bool {
 
 // Code is its pairing code as its screen shows it, in two groups of three
 // digits.
-func (r deviceRow) Code() string {
-	if len(r.PairingCode) == 6 {
-		return r.PairingCode[:3] + " " + r.PairingCode[3:]
+func (r deviceRow) Code() string { return spacedCode(r.PairingCode) }
+
+// Asks says what a request to pair that waits under its address would do,
+// for the words beside it (D165): "new" for a device that waits for its
+// first approval, "pair" for one that is approved and not paired, as a
+// Stalker client is, "replace" for a paired box, and "" when no request
+// waits.
+func (r deviceRow) Asks() string {
+	switch {
+	case r.PairingCode == "":
+		return ""
+	case r.State != store.DeviceApproved:
+		return "new"
+	case r.Paired():
+		return "replace"
 	}
-	return r.PairingCode
+	return "pair"
+}
+
+// spacedCode is a pairing code as a box's screen shows it, in two groups
+// of three digits.
+func spacedCode(code string) string {
+	if len(code) == 6 {
+		return code[:3] + " " + code[3:]
+	}
+	return code
 }
 
 // checkEntry is what a device's own playback check found, as the devices
@@ -427,12 +477,17 @@ func (a *Admin) doDeviceAction(w http.ResponseWriter, r *http.Request, s store.A
 	case "approve":
 		var d store.Device
 		if d, err = a.approveDevice(ctx, mac, account, label); err == nil {
-			notice = "Approved " + deviceName(d) + "."
+			notice = approvedNotice(d)
 		}
 	case "pair":
 		var d store.Device
 		if d, err = a.approveCode(ctx, r.PostFormValue("code"), account, label); err == nil {
 			notice = "Paired " + deviceName(d) + "."
+		}
+	case "unpair":
+		var d store.Device
+		if d, err = a.unpairDevice(ctx, mac); err == nil {
+			notice = "Unpaired " + deviceName(d) + ". Its box shows a code again."
 		}
 	case "block":
 		var d store.Device
@@ -650,6 +705,11 @@ func (a *Admin) apiApproveCode(w http.ResponseWriter, r *http.Request, _ store.A
 		return
 	}
 	d, err := a.approveCode(r.Context(), r.PathValue("code"), account, label)
+	a.deviceAnswer(w, r, d, err)
+}
+
+func (a *Admin) apiUnpairDevice(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {
+	d, err := a.unpairDevice(r.Context(), r.PathValue("mac"))
 	a.deviceAnswer(w, r, d, err)
 }
 

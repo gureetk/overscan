@@ -208,3 +208,67 @@ func TestDevicesApproveByCode(t *testing.T) {
 		t.Errorf("list after approval: exit %d, %q", code, out)
 	}
 }
+
+// Approving a MAC address pairs nothing, even while a box waits under it:
+// the box is paired by its code, and unpaired by its MAC address (D165).
+func TestDevicesPairOnlyByCode(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	open := func() *store.Store {
+		t.Helper()
+		st, err := store.Open(ctx, filepath.Join(dataDir, store.FileName), slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	paired := func() bool {
+		t.Helper()
+		st := open()
+		defer st.Close()
+		d, err := st.Device(ctx, testMAC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Paired()
+	}
+	st := open()
+	if _, err := st.RequestPairing(ctx, testMAC, "MAG322", "123456", store.HashSecret("secret"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := configFile(t, "data_dir: \""+dataDir+"\"\n")
+
+	code, out, errOut := devices(t, path, "approve", "-label", "Den", testMAC)
+	if code != 0 || !strings.HasPrefix(out, "approved "+testMAC+" for account \"Household\"\n") ||
+		!strings.Contains(out, "waits to be paired with the code 123456") || !strings.Contains(out, "overscan devices approve 123456") {
+		t.Errorf("approve by MAC address: exit %d, %q %q", code, out, errOut)
+	}
+	if paired() {
+		t.Fatal("approving the MAC address paired the box that waits under it")
+	}
+	if code, _, errOut := devices(t, path, "unpair", testMAC); code != 1 || !strings.Contains(errOut, "no paired device "+testMAC) {
+		t.Errorf("unpair a device that is not paired: exit %d, %q", code, errOut)
+	}
+
+	if code, out, errOut := devices(t, path, "approve", "123456"); code != 0 || !strings.Contains(out, "paired with its secret") {
+		t.Errorf("approve by code: exit %d, %q %q", code, out, errOut)
+	}
+	if !paired() {
+		t.Fatal("approving the code did not pair the box")
+	}
+	if code, out, errOut := devices(t, path, "unpair", "00-1a-79-00-00-01"); code != 0 || out != "unpaired "+testMAC+"; its box shows a code again\n" {
+		t.Errorf("unpair: exit %d, %q %q", code, out, errOut)
+	}
+	if paired() {
+		t.Error("the box is still paired after unpair")
+	}
+	if code, out, _ := devices(t, path, "list"); code != 0 || !strings.Contains(out, "approved") || !strings.Contains(out, "Den") {
+		t.Errorf("list after unpair: exit %d, %q; the device should keep its approval and label", code, out)
+	}
+	if code, _, errOut := devices(t, path, "unpair"); code != 2 || !strings.Contains(errOut, "Usage") {
+		t.Errorf("unpair without a MAC address: exit %d, %q", code, errOut)
+	}
+}

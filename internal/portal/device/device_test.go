@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -166,9 +167,27 @@ func (h *harness) session(mac string) sessionResponse {
 	return s
 }
 
+// approve pairs the box with the given MAC address, as an administrator
+// does: the box asks to be paired, unless it waits already, and the code
+// that it shows is approved.
 func (h *harness) approve(mac string) {
 	h.t.Helper()
-	if _, err := h.store.ApproveDevice(context.Background(), mac, 1, "Living room", h.now); err != nil {
+	s := h.session(mac)
+	if s.State == store.DeviceApproved && s.Token != "" {
+		return // paired already
+	}
+	if s.Code == "" {
+		h.t.Fatalf("the box %s shows no code to approve: %+v", mac, s)
+	}
+	if _, err := h.store.ApprovePairing(context.Background(), s.Code, 1, "Living room", h.now); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// approveMAC approves a device by its MAC address, which pairs nothing.
+func (h *harness) approveMAC(mac string) {
+	h.t.Helper()
+	if _, err := h.store.ApproveDevice(context.Background(), mac, 1, "Living room"); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -466,19 +485,45 @@ func TestPlayTimeshift(t *testing.T) {
 	}
 }
 
-func TestApprovedBoxIsPairedOnFirstContact(t *testing.T) {
+// A box is paired only by the code that it shows (D165). One whose device
+// was approved by its MAC address before it first loaded the page asks to
+// be paired as any other does, and is let in once its code is approved.
+func TestBoxApprovedByMACShowsACode(t *testing.T) {
 	h := newHarness(t)
-	h.approve(macA) // by MAC address, before the box loads the page
+	ctx := context.Background()
+	h.approveMAC(macA)
 
 	s := h.session(macA)
-	if s.State != store.DeviceApproved || s.Token == "" || len(s.Secret) != 43 {
+	if s.State != store.DevicePending || s.Token != "" || len(s.Code) != 6 || len(s.Secret) != 43 {
 		t.Fatalf("first contact: %+v", s)
 	}
-	if d, err := h.store.Device(context.Background(), macA); err != nil || d.SecretHash != store.HashSecret(s.Secret) || !d.PairedAt.Equal(h.now) {
+	d, err := h.store.Device(ctx, macA)
+	if err != nil || d.State != store.DeviceApproved || d.Paired() || d.PairingCode != s.Code {
 		t.Errorf("device %+v, %v", d, err)
 	}
-	if s := h.session(macA); s.State != store.DeviceApproved || s.Secret != "" {
-		t.Errorf("with its secret: %+v", s)
+	// The secret that it was handed opens nothing until its code is
+	// approved.
+	if again := h.session(macA); again.State != store.DevicePending || again.Token != "" || again.Code != s.Code || again.Secret != "" {
+		t.Errorf("while it waits: %+v", again)
+	}
+	// Approving the MAC address again pairs nothing either.
+	h.approveMAC(macA)
+	if again := h.session(macA); again.State != store.DevicePending || again.Token != "" || again.Code != s.Code {
+		t.Errorf("after another approval by MAC address: %+v", again)
+	}
+
+	if _, err := h.store.ApprovePairing(ctx, s.Code, 1, "", h.now); err != nil {
+		t.Fatal(err)
+	}
+	paired := h.session(macA)
+	if paired.State != store.DeviceApproved || paired.Token == "" || paired.Secret != "" || paired.Label != "Living room" {
+		t.Fatalf("once its code is approved: %+v", paired)
+	}
+	if code, _ := h.errorCode("GET", Prefix+"channels", paired.Token); code != http.StatusOK {
+		t.Errorf("its session: status %d", code)
+	}
+	if d, err := h.store.Device(ctx, macA); err != nil || d.SecretHash != store.HashSecret(s.Secret) || !d.PairedAt.Equal(h.now) {
+		t.Errorf("device %+v, %v", d, err)
 	}
 }
 
@@ -486,25 +531,72 @@ func TestBoxWithoutTheSecret(t *testing.T) {
 	h := newHarness(t)
 	h.approve(macA)
 	paired := h.session(macA)
+	secret := h.secrets[macA]
 
 	// A box that sends the MAC address without the secret, such as a copy
 	// or a box that lost it, asks to be paired, and the paired box carries
 	// on.
 	delete(h.secrets, macA)
 	s := h.session(macA)
-	if s.State != store.DevicePending || s.Token != "" || len(s.Code) != 6 || s.Secret == "" || s.Secret == paired.Secret {
+	if s.State != store.DevicePending || s.Token != "" || len(s.Code) != 6 || s.Secret == "" || s.Secret == secret {
 		t.Fatalf("without the secret: %+v", s)
 	}
 	h.secrets[macA] = "a made-up secret"
 	if s := h.session(macA); s.State != store.DevicePending || s.Token != "" {
 		t.Errorf("with a wrong secret: %+v", s)
 	}
-	h.secrets[macA] = paired.Secret
-	if s := h.session(macA); s.State != store.DeviceApproved {
+	h.secrets[macA] = secret
+	if s := h.session(macA); s.State != store.DeviceApproved || s.Token == "" {
 		t.Errorf("the paired box: %+v", s)
 	}
 	if code, _ := h.errorCode("GET", Prefix+"channels", paired.Token); code != http.StatusOK {
 		t.Errorf("the paired box's session: status %d", code)
+	}
+}
+
+// A request to pair is kept for a few minutes against askers that do not
+// hold its secret: they are told to wait and get no code, so that the code
+// on the box and the code that the administrator sees stay the same one.
+func TestRequestToPairIsHeld(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	first := h.session(macA)
+	if len(first.Code) != 6 || first.Secret == "" || first.Held {
+		t.Fatalf("the first asker: %+v", first)
+	}
+	firstSecret := h.secrets[macA]
+
+	// Another asker under the address, a moment later.
+	h.now = h.now.Add(pairingHold - time.Second)
+	delete(h.secrets, macA)
+	other := h.session(macA)
+	if other.State != store.DevicePending || !other.Held || other.Code != "" || other.Secret != "" || other.Token != "" {
+		t.Errorf("another asker while the request is kept: %+v", other)
+	}
+	if d, err := h.store.Device(ctx, macA); err != nil || d.PairingCode != first.Code || d.PairingHash != store.HashSecret(firstSecret) {
+		t.Errorf("the request changed: %+v, %v", d, err)
+	}
+	h.secrets[macA] = firstSecret
+	if s := h.session(macA); s.Code != first.Code || s.Held {
+		t.Errorf("the first asker, meanwhile: %+v", s)
+	}
+
+	// Once the request has been kept its time, another asker takes its
+	// place, and the first is told to wait in its turn.
+	h.now = h.now.Add(time.Second)
+	delete(h.secrets, macA)
+	other = h.session(macA)
+	if other.Held || len(other.Code) != 6 || other.Code == first.Code || other.Secret == "" {
+		t.Errorf("another asker after the request's time: %+v", other)
+	}
+	h.secrets[macA] = firstSecret
+	if s := h.session(macA); !s.Held || s.Code != "" || s.Token != "" {
+		t.Errorf("the first asker, replaced: %+v", s)
+	}
+
+	// The code that was replaced pairs nothing.
+	if _, err := h.store.ApprovePairing(ctx, first.Code, 1, "", h.now); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("approving the replaced code: %v", err)
 	}
 }
 

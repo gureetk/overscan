@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"overscan.gureet.ca/internal/store"
 )
 
 // A box whose account has passed its end date gets no session, and its
@@ -58,19 +60,26 @@ func TestExpiredAccount(t *testing.T) {
 	}
 }
 
-// A box approved before it first loaded the page is paired at its first
-// session even after its account ended, so that it keeps its secret.
+// A box of an account that has ended can still be paired: it shows its
+// code, and is told that the account has ended once the code is approved.
 func TestExpiredAccountStillPairs(t *testing.T) {
 	h := newHarness(t)
-	h.approve(macA)
-	if err := h.store.SetAccountExpiry(context.Background(), 1, h.now.Add(-time.Minute)); err != nil {
+	ctx := context.Background()
+	h.approveMAC(macA)
+	if err := h.store.SetAccountExpiry(ctx, 1, h.now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	s := h.session(macA)
-	if s.State != stateExpired || s.Secret == "" || s.Token != "" {
+	if s.State != store.DevicePending || len(s.Code) != 6 || s.Secret == "" || s.Token != "" {
 		t.Errorf("first session: %+v", s)
 	}
-	if d, err := h.store.Device(context.Background(), macA); err != nil || !d.Paired() {
+	if _, err := h.store.ApprovePairing(ctx, s.Code, 1, "", h.now); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.session(macA); s.State != stateExpired || s.Token != "" {
+		t.Errorf("once its code is approved: %+v", s)
+	}
+	if d, err := h.store.Device(ctx, macA); err != nil || !d.Paired() {
 		t.Errorf("not paired: %+v, %v", d, err)
 	}
 }

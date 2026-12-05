@@ -18,7 +18,7 @@
     <li>
       <span class="tile-icon accent">{{template "i-devices"}}</span>
       <div class="todo-text">
-        <strong>{{if eq (print .State) "approved"}}{{with .Label}}{{.}}{{else}}A paired box{{end}} asks to pair again{{else}}A {{if .PairingCode}}box{{else}}device{{end}} is waiting for approval{{end}}</strong>
+        <strong>{{if eq .Asks "replace"}}{{with .Label}}{{.}}{{else}}A paired box{{end}} asks to pair again{{else if eq .Asks "pair"}}A box asks to be paired under the address of {{with .Label}}{{.}}{{else}}an approved device{{end}}{{else}}A {{if .PairingCode}}box{{else}}device{{end}} is waiting for approval{{end}}</strong>
         <span>{{with .Model}}{{.}} · {{end}}<span class="mac">{{.MAC}}</span> · seen {{ago .LastSeen $.Data.Now}}</span>
       </div>
       {{- if .PairingCode}}
@@ -30,7 +30,7 @@
           <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
           <input type="hidden" name="back" value="overview">
           <input type="hidden" name="code" value="{{.PairingCode}}">
-          <button class="primary" type="submit">{{if eq (print .State) "approved"}}Replace the pairing{{else}}Approve{{end}}</button>
+          <button class="primary" type="submit">{{if eq .Asks "replace"}}Replace the pairing{{else if eq .Asks "pair"}}Pair{{else}}Approve{{end}}</button>
         </form>
         {{- else}}
         <form method="post" action="/admin/devices/{{.MAC}}/approve" hx-post="/admin/devices/{{.MAC}}/approve" hx-target="#overview" hx-select="#overview" hx-swap="outerHTML">

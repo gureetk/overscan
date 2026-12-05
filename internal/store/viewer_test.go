@@ -66,7 +66,7 @@ func TestWatched(t *testing.T) {
 		specs = append(specs, fmt.Sprintf("c%02d/News", i))
 	}
 	apply(t, s, src, at, grouped(specs...))
-	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", householdID, "Box", at)
+	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", householdID, "Box")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestWatched(t *testing.T) {
 		t.Errorf("after watching c10 again: %v", got)
 	}
 	// Another device has its own list.
-	other, err := s.ApproveDevice(ctx, "00:1A:79:00:00:02", householdID, "Other", at)
+	other, err := s.ApproveDevice(ctx, "00:1A:79:00:00:02", householdID, "Other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,9 +106,9 @@ func TestWatched(t *testing.T) {
 }
 
 func TestDeviceSettings(t *testing.T) {
-	s, _, at := lineupSetup(t)
+	s, _, _ := lineupSetup(t)
 	ctx := context.Background()
-	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", householdID, "Box", at)
+	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", householdID, "Box")
 	if err != nil {
 		t.Fatal(err)
 	}

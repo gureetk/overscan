@@ -30,7 +30,7 @@ func TestTranscodeProfiles(t *testing.T) {
 	ids := addSources(t, s, testSource("one", 1, NumbersPlaylist))
 	apply(t, s, ids["one"], at, grouped("Alpha/News", "Bravo/News"))
 	alpha := entryIn(t, s, DefaultLineupID, "Alpha")
-	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", HouseholdAccount, "", at)
+	d, err := s.ApproveDevice(ctx, "00:1A:79:00:00:01", HouseholdAccount, "")
 	if err != nil {
 		t.Fatal(err)
 	}

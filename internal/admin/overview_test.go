@@ -41,7 +41,7 @@ func (ta *testAdmin) withActivity() (*http.Cookie, string) {
 	ta.t.Helper()
 	ctx := context.Background()
 	c, h := ta.withLineup()
-	d, err := ta.st.ApproveDevice(ctx, "00:1A:79:00:00:01", 1, "Living room", ta.clock)
+	d, err := ta.st.ApproveDevice(ctx, "00:1A:79:00:00:01", 1, "Living room")
 	if err != nil {
 		ta.t.Fatal(err)
 	}
