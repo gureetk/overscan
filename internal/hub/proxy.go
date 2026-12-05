@@ -151,9 +151,7 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 		return
 	}
 
-	if ct := resp.Header.Get("Content-Type"); ct != "" {
-		w.Header().Set("Content-Type", ct)
-	}
+	w.Header().Set("Content-Type", contentType(resp.Header.Get("Content-Type")))
 	// A repaired stream's length is ffmpeg's to say.
 	if cl := resp.Header.Get("Content-Length"); cl != "" && !(continuous && h.repairs(s)) {
 		w.Header().Set("Content-Length", cl)

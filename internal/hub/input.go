@@ -151,11 +151,7 @@ func (h *Hub) serveInput(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	h.checkSize(s, resp)
-	for _, k := range fileHeaders {
-		if v := resp.Header.Get(k); v != "" {
-			w.Header().Set(k, v)
-		}
-	}
+	passFileHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	if r.Method == http.MethodHead {
 		return

@@ -189,8 +189,9 @@ func (h *Hub) prepareAgain(w http.ResponseWriter, r *http.Request, c claims) *se
 // rangeHeader matches the byte ranges that a player may ask for.
 var rangeHeader = regexp.MustCompile(`^bytes=[0-9]*-[0-9]*( *, *[0-9]*-[0-9]*)*$`)
 
-// fileHeaders are the headers of a source's answer that the player gets.
-var fileHeaders = []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"}
+// fileHeaders are the headers of a source's answer that the player gets as
+// they are, beside its content type (passFileHeaders).
+var fileHeaders = []string{"Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"}
 
 var (
 	// fileIdleTimeout is how long a source may send nothing of a file while
@@ -355,11 +356,7 @@ func (h *Hub) serveFile(w http.ResponseWriter, r *http.Request, s *session) {
 	}
 	defer resp.Body.Close()
 	h.checkSize(s, resp)
-	for _, k := range fileHeaders {
-		if v := resp.Header.Get(k); v != "" {
-			w.Header().Set(k, v)
-		}
-	}
+	passFileHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	if r.Method == http.MethodHead || resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
 		return

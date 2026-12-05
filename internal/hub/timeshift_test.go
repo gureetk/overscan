@@ -302,6 +302,7 @@ type burstUpstream struct {
 	mu       sync.Mutex
 	requests int
 	open     int
+	named    string // the content type that the stream is served as, if not MPEG-TS
 }
 
 func newBurstUpstream(t *testing.T) *burstUpstream {
@@ -311,6 +312,7 @@ func newBurstUpstream(t *testing.T) *burstUpstream {
 		u.mu.Lock()
 		u.requests++
 		u.open++
+		named := u.named
 		u.mu.Unlock()
 		defer func() {
 			u.mu.Lock()
@@ -318,6 +320,9 @@ func newBurstUpstream(t *testing.T) *burstUpstream {
 			u.mu.Unlock()
 		}()
 		w.Header().Set("Content-Type", "video/mp2t")
+		if named != "" {
+			w.Header().Set("Content-Type", named)
+		}
 		w.WriteHeader(http.StatusOK)
 		rc := http.NewResponseController(w)
 		_ = rc.Flush()
