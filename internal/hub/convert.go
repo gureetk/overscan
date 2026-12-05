@@ -200,6 +200,9 @@ func (h *Hub) prepare(ctx context.Context, deviceID int64, item store.PlayableIt
 		}
 		started := h.now()
 		read, perr := h.probe(ctx, s)
+		// The read was the session's first request, and the player's is
+		// still to come.
+		h.keepPlace(s)
 		switch {
 		case perr != nil && stale:
 			if ctx.Err() == nil {

@@ -66,7 +66,9 @@ const (
 
 	// openingGrace is how long a session that was just let in keeps the
 	// place it was given before its first request to its source begins,
-	// so that the place is not given to another meanwhile.
+	// so that the place is not given to another meanwhile. A session
+	// whose file the server read first keeps it as long again, from the
+	// end of that read, for its player's request.
 	openingGrace = 10 * time.Second
 
 	// sweepInterval is how often ended sessions are cleared away.
@@ -679,15 +681,17 @@ type session struct {
 
 	// mu: Hub.mu
 	lastActive time.Time
-	streams    int  // requests in flight
-	fresh      bool // it was let in, and its first request has not begun yet
-	hls        bool // the stream turned out to be HLS
-	ended      bool
-	resources  map[int]string // HLS segments, playlists and keys by index
-	indexes    map[string]int // and back
-	next       int
-	turn       *fileTurn  // a film's or an episode's request to its source now, nil if none
-	screens    []*session // for a shared tuner, the screens that play from it (D93)
+	streams    int // requests in flight
+	// fresh is when it was let in, or kept its place for its player
+	// (keepPlace), while no request of it has begun since; else zero.
+	fresh     time.Time
+	hls       bool // the stream turned out to be HLS
+	ended     bool
+	resources map[int]string // HLS segments, playlists and keys by index
+	indexes   map[string]int // and back
+	next      int
+	turn      *fileTurn  // a film's or an episode's request to its source now, nil if none
+	screens   []*session // for a shared tuner, the screens that play from it (D93)
 }
 
 // fileTurn is a request of a film's or an episode's session to its source.
@@ -769,7 +773,7 @@ func (s *session) active(now time.Time) bool {
 	// A box keeps its timeshift buffer while it is paused with its
 	// requests' holds (D92), and so does a box that can go back in a
 	// shared tuner's (D93).
-	return s.streams > 0 || (s.fresh && now.Sub(s.started) < openingGrace) ||
+	return s.streams > 0 || (!s.fresh.IsZero() && now.Sub(s.fresh) < openingGrace) ||
 		((s.hls || s.cut) && now.Sub(s.lastActive) < idleTimeout) ||
 		((s.shift != nil || s.canShift) && now.Sub(s.lastActive) < reconnectGrace)
 }
@@ -861,7 +865,7 @@ func (h *Hub) admit(c claims, s *session) (*session, error) {
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.nonce, s.kind, s.deviceID, s.entryID = c.nonce, c.kind, c.deviceID, c.entryID
-	s.started, s.lastActive, s.fresh = now, now, true
+	s.started, s.lastActive, s.fresh = now, now, now
 	s.resources, s.indexes = map[int]string{}, map[string]int{}
 	h.sessions[c.nonce] = s
 	if !s.ownRead {
@@ -1190,24 +1194,68 @@ var errEnded = errors.New("hub: the stream has ended")
 // end to make room, and another device's never do. begin then fails with
 // ErrAccountLimit or ErrLimit, and the session stays as it was, for its
 // player to ask again. It fails with errEnded for a session that has ended.
+//
+// A stopped session goes on as a stream of the account that its device has
+// now, at the limit that the account has now: both may have changed since
+// it was let in.
 func (h *Hub) begin(s *session) error {
+	account, limit, known := h.viewerAgain(s)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.now()
 	if s.ended {
 		return errEnded
 	}
-	if !s.shared && !s.active(now) && !h.accountRoom(s.account, s.accountLimit, s.deviceID, now) {
-		return ErrAccountLimit
+	if !s.shared && !s.active(now) {
+		if known {
+			s.account, s.accountLimit = account, limit
+		}
+		if !h.accountRoom(s.account, s.accountLimit, s.deviceID, now) {
+			return ErrAccountLimit
+		}
 	}
 	// A screen on a shared tuner takes no connection of its own (D93).
 	if !s.shared && s.tuner == nil && !h.holding(s, now) && !h.makeRoom(s.sourceID, s.deviceID, now) {
 		return ErrLimit
 	}
-	s.fresh = false
+	s.fresh = time.Time{}
 	s.streams++
 	s.lastActive = now
 	return nil
+}
+
+// viewerAgain looks up, for a session that has stopped, the account that
+// its device's streams count against now and that account's limit, outside
+// the lock. It reports false for a session that has not stopped, and where
+// it cannot tell: the session then goes on as it was let in. So does the
+// session of a device that has no account any more, such as one that was
+// blocked: its stream still counts against the account that it had.
+func (h *Hub) viewerAgain(s *session) (account int64, limit int, known bool) {
+	h.mu.Lock()
+	stopped := !s.ended && !s.shared && s.deviceID > 0 && !s.active(h.now())
+	ctx, deviceID := s.ctx, s.deviceID
+	h.mu.Unlock()
+	if !stopped {
+		return 0, 0, false
+	}
+	account, limit, ok, err := h.lookUpViewer(ctx, deviceID)
+	if err != nil && ctx.Err() == nil {
+		h.log.Error("cannot look up the account of a stream that goes on after it stopped; it goes on as its account was",
+			"device", deviceID, "error", err)
+	}
+	return account, limit, ok && err == nil && account != 0
+}
+
+// keepPlace keeps s's place as when it was let in, until its player's
+// request begins, for openingGrace at most. The server's own request for
+// the player has just ended, and without this the place could be given to
+// another before the player asks.
+func (h *Hub) keepPlace(s *session) {
+	h.mu.Lock()
+	if !s.ended && s.streams == 0 {
+		s.fresh = h.now()
+	}
+	h.mu.Unlock()
 }
 
 func (h *Hub) finish(s *session) {

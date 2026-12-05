@@ -435,6 +435,67 @@ func TestPausedFilmWaitsForItsAccount(t *testing.T) {
 	}
 }
 
+// A paused film goes on as a stream of the account that its box has then,
+// at the limit that the account has then: neither is kept from when the
+// film started. A box that has no account any more, as one that was
+// blocked, still counts against the account that it had.
+func TestPausedFilmGoesOnAsItsAccountIsNow(t *testing.T) {
+	const first, second = "00:1A:79:00:00:01", "00:1A:79:00:00:02"
+	ctx := context.Background()
+	for _, c := range []struct {
+		name   string
+		limit  int
+		change func(h *itemHarness, sam int64) error
+		want   int
+	}{
+		{"its limit was raised", 1, func(h *itemHarness, sam int64) error {
+			return h.hub.store.SetAccountStreams(ctx, sam, 2)
+		}, http.StatusPartialContent},
+		{"its limit was lowered", 2, func(h *itemHarness, sam int64) error {
+			return h.hub.store.SetAccountStreams(ctx, sam, 1)
+		}, http.StatusServiceUnavailable},
+		{"its box moved to another account", 1, func(h *itemHarness, sam int64) error {
+			alex, err := h.hub.store.AddAccount(ctx, "Alex")
+			if err != nil {
+				return err
+			}
+			_, err = h.hub.store.SetDeviceAccount(ctx, first, alex.ID)
+			return err
+		}, http.StatusPartialContent},
+		{"its box was blocked", 1, func(h *itemHarness, sam int64) error {
+			_, err := h.hub.store.BlockDevice(ctx, first)
+			return err
+		}, http.StatusServiceUnavailable},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newItemHarness(t, 0)
+			sam, devs := h.accountDevices("Sam", c.limit, first, second)
+			link := h.itemLink(devs[0], h.film)
+			body(t, ask(t, http.MethodGet, link, "bytes=0-99"))
+			h.waitIdle()
+
+			// The account's other box plays, and goes on playing.
+			h.files.mu.Lock()
+			h.files.stall = true
+			h.files.mu.Unlock()
+			other := ask(t, http.MethodGet, h.itemLink(devs[1], h.episode), "")
+			defer other.Body.Close()
+			if _, err := io.ReadFull(other.Body, make([]byte, 1024)); err != nil {
+				t.Fatalf("the account's other box: %s, %v", other.Status, err)
+			}
+			if err := c.change(h, sam); err != nil {
+				t.Fatal(err)
+			}
+			resp := ask(t, http.MethodGet, link, "bytes=100-199")
+			if text := body(t, resp); resp.StatusCode != c.want {
+				t.Errorf("the film goes on: %s, want %d", resp.Status, c.want)
+			} else if c.want == http.StatusServiceUnavailable && !strings.Contains(text, "account") {
+				t.Errorf("the film is told %q", text)
+			}
+		})
+	}
+}
+
 // Many devices that ask at the same moment for a source that takes one
 // stream: one plays, and the source never has more than one request open.
 func TestFilmsAskedForAtOnceKeepTheLimit(t *testing.T) {

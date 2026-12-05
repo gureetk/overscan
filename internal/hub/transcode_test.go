@@ -166,6 +166,27 @@ func TestTranscodeThroughTheSource(t *testing.T) {
 	}
 }
 
+// A film that its source's server transcodes takes a place again too when
+// it goes on after it stopped (D164).
+func TestTranscodedFilmWaitsForItsPlace(t *testing.T) {
+	h := converting(t, 1, "dca", "aac")
+	tr, srv := newTranscoder(t)
+	h.film.TranscodeURL = srv.URL + "/jf/Videos/abc/stream.ts?ApiKey=k3y"
+	pb, err := h.hub.Prepare(context.Background(), 7, h.film, noH264, nil)
+	if err != nil || !pb.Transcoded {
+		t.Fatalf("Prepare = %+v, %v", pb, err)
+	}
+	h.stopThenAnotherPlays(pb)
+	before, _ := tr.requests()
+	resp := get(t, h.front.URL+pb.Path+"?t=5")
+	if text := body(t, resp); resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(text, "no free connection") {
+		t.Errorf("the transcoded film, while another device plays: %s %q", resp.Status, text)
+	}
+	if asked, _ := tr.requests(); len(asked) != len(before) {
+		t.Errorf("the source's server was asked for %d transcodes, want %d", len(asked), len(before))
+	}
+}
+
 func TestTranscodeRefused(t *testing.T) {
 	h := converting(t, 1, "aac")
 	tr, srv := newTranscoder(t)

@@ -32,34 +32,43 @@ var errNoViewer = errors.New("hub: the player that the link was given to is no l
 // for a player that the hub has forgotten, whose streams must not play as
 // no account's.
 func (h *Hub) viewer(ctx context.Context, deviceID int64) (account int64, limit int, ok bool) {
+	account, limit, ok, err := h.lookUpViewer(ctx, deviceID)
+	switch {
+	case err == nil:
+	case IsPlayer(deviceID):
+		h.log.Error("cannot look up an account's limit of streams", "account", account, "error", err)
+	case deviceID < 0:
+		h.log.Error("cannot look up a recording's account", "recording", -deviceID, "error", err)
+	default:
+		h.log.Error("cannot look up a device's account; its streams count against no account's limit",
+			"device", deviceID, "error", err)
+	}
+	return account, limit, ok
+}
+
+// lookUpViewer does viewer's work without its log, and returns the store's
+// error besides: what it returns with one is not what the store holds.
+func (h *Hub) lookUpViewer(ctx context.Context, deviceID int64) (account int64, limit int, ok bool, err error) {
 	switch {
 	case deviceID == 0:
-		return 0, 0, true // the debug playlist
+		return 0, 0, true, nil // the debug playlist
 	case IsPlayer(deviceID):
 		p, ok := h.PlayerOf(deviceID)
 		if !ok {
-			return 0, 0, false
+			return 0, 0, false, nil
 		}
 		limit, err := h.store.AccountStreams(ctx, p.AccountID)
-		if err != nil {
-			h.log.Error("cannot look up an account's limit of streams", "account", p.AccountID, "error", err)
-		}
-		return p.AccountID, limit, true
+		return p.AccountID, limit, true, err
 	case deviceID < 0:
 		// A recording plays as a device of its own (D89).
 		account, err := h.store.RecordingAccount(ctx, -deviceID)
-		if err != nil {
-			h.log.Error("cannot look up a recording's account", "recording", -deviceID, "error", err)
-		}
-		return account, 0, true
+		return account, 0, true, err
 	}
-	account, limit, err := h.store.StreamsOf(ctx, deviceID)
+	account, limit, err = h.store.StreamsOf(ctx, deviceID)
 	if err != nil {
-		h.log.Error("cannot look up a device's account; its streams count against no account's limit",
-			"device", deviceID, "error", err)
-		return 0, 0, true
+		return 0, 0, true, err
 	}
-	return account, limit, true
+	return account, limit, true, nil
 }
 
 // sourcesOf returns the sources that the account of a device's streams
