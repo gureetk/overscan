@@ -400,15 +400,20 @@ func (h *Hub) ownProgramme(t *session, j *tsjoin.Joiner, prog store.OwnProgramme
 	length := prog.Stop.Sub(pos).Seconds()
 	about = append(about, "from", clockTime(from))
 	for tries := 0; tries < 2 && s.ctx.Err() == nil; tries++ {
-		fctx, release, ok := h.takeTurn(s.ctx, s, nil)
-		if !ok {
+		fctx, done, err := h.beginTurn(s.ctx, s, nil)
+		if errors.Is(err, ErrLimit) {
+			// Another stream took the source's connection between two
+			// tries.
+			h.log.Warn("the source of a programme of a channel of the household's own has no free connection; its card plays for its time",
+				append(about, "source", h.source(item.SourceID).Name, "error", err)...)
 			return
 		}
-		h.begin(s)
+		if err != nil {
+			return
+		}
 		in, closeIn, err := h.openInput(fctx, s)
 		if err != nil {
-			h.finish(s)
-			release()
+			done()
 			h.log.Error("cannot serve a programme's file to ffmpeg", append(about, "error", err)...)
 			return
 		}
@@ -418,8 +423,7 @@ func (h *Hub) ownProgramme(t *session, j *tsjoin.Joiner, prog store.OwnProgramme
 		h.log.Info("a channel of the household's own plays a programme", about...)
 		sent, failed := h.runOwn(fctx, t, j, args, about)
 		closeIn()
-		h.finish(s)
-		release()
+		done()
 		if sent || ctx.Err() != nil {
 			return
 		}

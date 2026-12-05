@@ -45,18 +45,23 @@ func (h *Hub) proxy(w http.ResponseWriter, r *http.Request, s *session, target s
 	h.proxyIn(r.Context(), w, s, target, continuous)
 }
 
-// proxyIn is proxy, for a request that ends when parent does, such as a
-// turn of a past programme's session (D81). A past programme gets no HLS
-// playlist of its own: its stream is relayed, or refused.
+// proxyIn is proxy, for a request that ends when parent does. It counts
+// the request as one of s's, which takes s's place again if s had stopped,
+// or is refused.
 func (h *Hub) proxyIn(parent context.Context, w http.ResponseWriter, s *session, target string, continuous bool) {
-	h.begin(s)
+	if err := h.begin(s); err != nil {
+		h.noPlace(w, s, err)
+		return
+	}
 	defer h.finish(s)
 	h.copyIn(parent, w, s, target, continuous)
 }
 
 // copyIn is proxyIn without counting the request as a player's: a
-// timeshift buffer's tuner uses it (D92), with the buffer as w. A
-// timeshift buffer, like a past programme, gets no HLS playlist.
+// timeshift buffer's tuner uses it (D92), with the buffer as w, and so
+// does a request that is counted already, such as a turn of a past
+// programme's session (D81). A timeshift buffer, like a past programme,
+// gets no HLS playlist: its stream is relayed, or refused.
 func (h *Hub) copyIn(parent context.Context, w http.ResponseWriter, s *session, target string, continuous bool) {
 	// The request ends when the device goes away or the session ends.
 	ctx, cancel := context.WithCancel(parent)

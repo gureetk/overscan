@@ -67,13 +67,12 @@ func (h *Hub) serveTranscoded(w http.ResponseWriter, r *http.Request, s *session
 	if r.Method == http.MethodHead {
 		return
 	}
-	ctx, release, ok := h.takeTurn(r.Context(), s, w)
-	if !ok {
+	ctx, done, err := h.beginTurn(r.Context(), s, w)
+	if err != nil {
+		h.noPlace(w, s, err)
 		return
 	}
-	defer release()
-	h.begin(s)
-	defer h.finish(s)
+	defer done()
 	s.transcoding.Add(1)
 	defer s.transcoding.Add(-1)
 

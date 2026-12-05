@@ -198,7 +198,10 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 // would. Otherwise it calls started once the source answers, plays the
 // stream, and returns true.
 func (h *Hub) proxyFirst(w http.ResponseWriter, r *http.Request, s *session, target string, continuous, last bool, started func()) bool {
-	h.begin(s)
+	if err := h.begin(s); err != nil {
+		h.noPlace(w, s, err)
+		return true
+	}
 	defer h.finish(s)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()

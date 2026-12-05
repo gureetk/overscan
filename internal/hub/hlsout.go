@@ -528,7 +528,10 @@ func (h *Hub) serveCut(w http.ResponseWriter, r *http.Request, c claims, token, 
 			}
 		}
 		f := h.cutFeed(r.Context(), s)
-		h.begin(s)
+		if err := h.begin(s); err != nil {
+			h.noPlace(w, s, err)
+			return
+		}
 		defer h.finish(s)
 		if !h.cutReady(w, r, s, f) {
 			return
@@ -542,7 +545,10 @@ func (h *Hub) serveCut(w http.ResponseWriter, r *http.Request, c claims, token, 
 		return
 	}
 	f := h.cutFeed(r.Context(), s)
-	h.begin(s)
+	if err := h.begin(s); err != nil {
+		h.noPlace(w, s, err)
+		return
+	}
 	defer h.finish(s)
 	if resource == "hls.m3u8" {
 		if !h.cutReady(w, r, s, f) {

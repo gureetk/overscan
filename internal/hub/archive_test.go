@@ -363,6 +363,53 @@ func TestArchiveKeepsToTheLimit(t *testing.T) {
 	body(t, resp)
 }
 
+// A past programme that stopped holds none of its source's connections
+// (D81), and goes on only when the source has one free.
+func TestArchiveWaitsForItsPlace(t *testing.T) {
+	h := newArchiveHarness(t, 1)
+	link, _ := h.link(7, "Alpha", airedAt, time.Hour)
+	// idle waits until no request of the hub is in flight.
+	idle := func() {
+		waitFor(t, "the hub's requests to end", func() bool {
+			h.hub.mu.Lock()
+			defer h.hub.mu.Unlock()
+			for _, s := range h.hub.sessions {
+				if s.streams > 0 {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	resp := get(t, link)
+	if body(t, resp); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the programme: %s", resp.Status)
+	}
+	idle()
+
+	// Another device plays a channel of the same source.
+	live := get(t, h.front.URL+h.hub.Link(8, h.plain))
+	defer live.Body.Close()
+	if _, err := io.ReadFull(live.Body, make([]byte, 188*4)); err != nil {
+		t.Fatal(err)
+	}
+	resp = get(t, link+"?t=600")
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		resp.Body.Close()
+		t.Fatalf("the programme, while another device plays: %s", resp.Status)
+	}
+	if text := body(t, resp); !strings.Contains(text, "no free connection") {
+		t.Errorf("the programme is told %q", text)
+	}
+
+	live.Body.Close()
+	idle()
+	resp = get(t, link+"?t=600")
+	if body(t, resp); resp.StatusCode != http.StatusOK {
+		t.Errorf("the programme, once the other device stopped: %s", resp.Status)
+	}
+}
+
 func TestArchiveRelaysHLS(t *testing.T) {
 	h := newArchiveHarness(t, 1)
 	link, _ := h.link(7, "Hotel", airedAt, time.Hour)

@@ -5,6 +5,7 @@ package hub
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -354,6 +355,76 @@ func TestConnectionLimit(t *testing.T) {
 	}
 	if !strings.Contains(h.logs.String(), "replaced by a new stream from the same device") {
 		t.Errorf("logs: %s", h.logs)
+	}
+}
+
+// A player that lost its connection has a while to come back with the link
+// that it has. Meanwhile its session holds none of the source's
+// connections, so another device may have taken the one it had: the player
+// then waits for it.
+func TestReconnectWaitsForItsPlace(t *testing.T) {
+	h := newHarness(t, 1)
+	link := h.link(1, "live/1")
+	h.play(link).Body.Close()
+	h.waitIdle()
+
+	other := h.play(h.link(2, "live/2"))
+	defer other.Body.Close()
+	resp := get(t, link)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		resp.Body.Close()
+		t.Fatalf("the player that came back, while another device plays: %s", resp.Status)
+	}
+	if text := body(t, resp); !strings.Contains(text, "no free connection") {
+		t.Errorf("the player that came back is told %q", text)
+	}
+	if !strings.Contains(h.logs.String(), `msg="a stream that had stopped cannot go on: the source is at its connection limit" channel=live/1 source=main limit=1 device=1`) {
+		t.Errorf("logs: %s", h.logs)
+	}
+
+	other.Body.Close()
+	h.waitIdle()
+	h.play(link).Body.Close()
+}
+
+// A stream that was just let in keeps its place until its first request
+// to its source begins, so that the place is not given twice; if no
+// request comes, the place is free again after a moment.
+func TestNewStreamKeepsItsPlace(t *testing.T) {
+	h := newHarness(t, 1)
+	claimsOf := func(device int64) claims {
+		token := strings.TrimSuffix(strings.TrimPrefix(h.hub.Link(device, h.entries["live/1"]), "/live/"), ".ts")
+		c, ok := h.hub.verify(token)
+		if !ok {
+			t.Fatal("the hub does not know its own link")
+		}
+		return c
+	}
+	src := h.entries["live/1"].SourceID
+	first := claimsOf(1)
+	if _, err := h.hub.admit(first, &session{sourceID: src, channel: "live/1"}); err != nil {
+		t.Fatal(err)
+	}
+	if h.hub.Available(src, 2) {
+		t.Error("the source is said to be free for another device")
+	}
+	if _, err := h.hub.admit(claimsOf(2), &session{sourceID: src, channel: "live/1"}); !errors.Is(err, ErrLimit) {
+		t.Errorf("another device, before the first one's request began: %v, want ErrLimit", err)
+	}
+
+	h.advance(openingGrace)
+	if _, err := h.hub.admit(claimsOf(2), &session{sourceID: src, channel: "live/1"}); err != nil {
+		t.Errorf("another device, after no request came: %v", err)
+	}
+	// The first one's request comes late, and finds its place taken.
+	h.hub.mu.Lock()
+	s := h.hub.sessions[first.nonce]
+	h.hub.mu.Unlock()
+	if s == nil {
+		t.Fatal("the first session is gone")
+	}
+	if err := h.hub.begin(s); !errors.Is(err, ErrLimit) {
+		t.Errorf("the first one's late request: %v, want ErrLimit", err)
 	}
 }
 

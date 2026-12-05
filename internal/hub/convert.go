@@ -391,13 +391,14 @@ func trackSummary(plan media.Plan) string {
 
 // probe reads what s's file holds, with ffprobe, in a turn of s.
 func (h *Hub) probe(ctx context.Context, s *session) (media.Info, error) {
-	ctx, release, ok := h.takeTurn(ctx, s, nil)
-	if !ok {
+	ctx, done, err := h.beginTurn(ctx, s, nil)
+	if errors.Is(err, errNoTurn) || errors.Is(err, errEnded) {
 		return media.Info{}, errors.New("the session ended")
 	}
-	defer release()
-	h.begin(s)
-	defer h.finish(s)
+	if err != nil {
+		return media.Info{}, err
+	}
+	defer done()
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	in, closeIn, err := h.openInput(ctx, s)
@@ -506,14 +507,13 @@ func (h *Hub) serveStart(w http.ResponseWriter, r *http.Request, s *session) {
 	// The source's server transcodes from the very time asked (D71), and
 	// so does ffmpeg (D73); ffmpeg copies from a picture.
 	if at > 0 && plan.Video >= 0 && !plan.Transcode && !plan.Encode {
-		ctx, release, ok := h.takeTurn(r.Context(), s, nil)
-		if !ok {
+		ctx, done, err := h.beginTurn(r.Context(), s, nil)
+		if err != nil {
+			h.noPlace(w, s, err)
 			return
 		}
-		h.begin(s)
 		k, err := h.keyframe(ctx, s, plan, info, at)
-		h.finish(s)
-		release()
+		done()
 		switch {
 		case err == nil:
 			start = k
@@ -561,13 +561,12 @@ func (h *Hub) serveConverted(w http.ResponseWriter, r *http.Request, s *session)
 			return
 		}
 	}
-	ctx, release, ok := h.takeTurn(r.Context(), s, w)
-	if !ok {
+	ctx, done, err := h.beginTurn(r.Context(), s, w)
+	if err != nil {
+		h.noPlace(w, s, err)
 		return
 	}
-	defer release()
-	h.begin(s)
-	defer h.finish(s)
+	defer done()
 	src := h.source(s.sourceID).Name
 	about := []any{"title", s.channel, "source", src, "device", s.deviceID}
 	if h.convertsRunning.Add(1) > maxConverts {
