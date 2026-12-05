@@ -101,6 +101,41 @@ func TestGzipThatUnpacksToNothing(t *testing.T) {
 	}
 }
 
+// A gzip file that its server packs again is counted between the two
+// unpackings too: there, gzip of next to nothing was not counted at all.
+func TestGzipFilePackedAgain(t *testing.T) {
+	var middle bytes.Buffer
+	zw := gzip.NewWriter(&middle)
+	emptyMembers(&limitedWriter{zw, 16 << 20})
+	zw.Close()
+	h := newHarness(t, source.TypeM3U)
+	h.g.maxBytes = 1 << 20
+	body, err := h.g.counted(bytes.NewReader(middle.Bytes()), "gzip")
+	if err == nil {
+		var r io.Reader
+		if r, err = xmltv.Open(body); err == nil {
+			_, err = xmltv.Parse(&capReader{r: r, left: h.g.maxBytes}, xmltv.Handler{})
+		}
+	}
+	if !errors.Is(err, errTooLarge) {
+		t.Errorf("%d KiB sent: %v", middle.Len()>>10, err)
+	}
+}
+
+// limitedWriter takes at most n bytes, and then fails.
+type limitedWriter struct {
+	w io.Writer
+	n int
+}
+
+func (l *limitedWriter) Write(b []byte) (int, error) {
+	if len(b) > l.n {
+		return 0, io.ErrShortWrite
+	}
+	l.n -= len(b)
+	return l.w.Write(b)
+}
+
 // A guide that its server packs with gzip is unpacked, and a gzip file
 // that it packs again too; the client asks for gzip as Go's client does.
 func TestGuidePackedByItsServer(t *testing.T) {
@@ -234,6 +269,31 @@ func TestProgrammesOfMadeUpIDs(t *testing.T) {
 	}
 	if len(got) == 0 || !got[len(got)-1].Start.Equal(now.Add((n-2)*time.Minute)) {
 		t.Errorf("%d kept", len(got))
+	}
+}
+
+// Two channels that the guide lists, whose IDs differ only in case, each
+// keep their own programme waiting for its stop.
+func TestWaitingProgrammesOfIDsInOtherCase(t *testing.T) {
+	m := newMatcher([]store.GuideChannel{{ID: 1, Name: "One"}, {ID: 2, Name: "Two"}}, now)
+	m.channel(xmltv.Channel{ID: "One.example", Names: []string{"One"}})
+	m.channel(xmltv.Channel{ID: "one.example", Names: []string{"Two"}})
+	var got adds
+	for i, id := range []string{"One.example", "one.example", "One.example", "one.example", "One.example"} {
+		p := xmltv.Programme{Channel: id, Start: now.Add(time.Duration(i) * 30 * time.Minute), Title: fmt.Sprint(i)}
+		if err := m.programme(context.Background(), p, &got); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]int64{"0": 1, "1": 2, "2": 1}
+	for _, p := range got {
+		if want[p.Title] != p.ChannelID || !p.Stop.Equal(p.Start.Add(time.Hour)) {
+			t.Errorf("%+v", p)
+		}
+		delete(want, p.Title)
+	}
+	if len(want) != 0 {
+		t.Errorf("not kept: %v", want)
 	}
 }
 

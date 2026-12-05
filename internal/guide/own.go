@@ -517,7 +517,7 @@ func targets(ids map[string]int64, archive map[int64]int, matches []store.GuideM
 		}
 		days[mt.GuideChannelID] = max(days[mt.GuideChannelID], archive[mt.ChannelID])
 	}
-	m = &matcher{now: now, targets: map[string][]store.GuideChannel{}, matched: true, pending: map[string]waiting{}}
+	m = &matcher{now: now, targets: map[string][]store.GuideChannel{}, matched: true, pending: map[pendingKey]waiting{}}
 	for id, d := range days {
 		m.targets[xmltvID[id]] = []store.GuideChannel{{ID: id, ArchiveDays: d}}
 	}

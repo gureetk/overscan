@@ -379,7 +379,9 @@ func (g *Reader) counted(r io.Reader, encoding string) (io.Reader, error) {
 	case err != nil:
 		return nil, fmt.Errorf("the guide's gzip is not valid: %w", err)
 	}
-	return zr, nil
+	// What it unpacks to is counted too, since it may be a gzip file that
+	// is unpacked again.
+	return &capReader{r: zr, left: g.maxBytes}, nil
 }
 
 // readCloser reads from one reader and closes another.
@@ -436,12 +438,13 @@ type matcher struct {
 	named   []xmltv.Channel                 // the guide's channels, until the first programme
 	targets map[string][]store.GuideChannel // the source's channels for each of the guide's that it lists
 	matched bool                            // targets is complete
-	// pending holds, per guide channel by its ID folded to lower case, as
-	// byID is, a programme waiting for its stop, with the channels that it
-	// goes to. So it holds at most one for each of the source's channels
-	// that a guide ID matches and one for each that a name matches, however
-	// many IDs a guide makes up.
-	pending map[string]waiting
+	// pending holds, per guide channel, a programme waiting for its stop,
+	// with the channels that it goes to: by its ID for a channel that the
+	// guide lists, and by its ID folded to lower case, as byID is, for one
+	// that it does not. So it holds at most one for each channel listed and
+	// one for each of the source's channels that a guide ID matches,
+	// however many IDs a guide makes up.
+	pending map[pendingKey]waiting
 	skipped int
 	stored  int
 	// namedBytes is about how much memory named holds.
@@ -454,6 +457,13 @@ type matcher struct {
 	icons map[int64]string
 }
 
+// pendingKey is the guide channel that a programme waits on: its ID, and
+// whether the guide lists it.
+type pendingKey struct {
+	id     string
+	listed bool
+}
+
 // waiting is a programme waiting for its stop, and the channels that it
 // goes to.
 type waiting struct {
@@ -463,7 +473,8 @@ type waiting struct {
 
 // Bounds on the guide's channels that a read keeps until its first
 // programme: maxListed of them (own.go), and of their text about
-// maxListedBytes, far above what a guide of maxListed channels holds.
+// maxListedBytes. maxListed channels, each with an ID of 20 bytes, and a
+// name and an icon's address of 100 bytes, come to about 29 MiB of it.
 // A guide's channels past either are not listed, and do not match by
 // name; their programmes still go to channels with their guide IDs.
 const maxListedBytes = 32 << 20
@@ -480,7 +491,7 @@ func listedSize(id string, names []string, icon string) int {
 
 func newMatcher(channels []store.GuideChannel, now time.Time) *matcher {
 	m := &matcher{now: now, byID: map[string][]store.GuideChannel{}, byName: map[string][]store.GuideChannel{},
-		targets: map[string][]store.GuideChannel{}, pending: map[string]waiting{}}
+		targets: map[string][]store.GuideChannel{}, pending: map[pendingKey]waiting{}}
 	for _, c := range channels {
 		if id := strings.ToLower(strings.TrimSpace(c.XMLTVID)); id != "" {
 			m.byID[id] = append(m.byID[id], c)
@@ -558,13 +569,14 @@ func (m *matcher) programme(ctx context.Context, p xmltv.Programme, w adder) err
 	if !m.matched {
 		m.match()
 	}
-	key := strings.ToLower(p.Channel)
+	key := pendingKey{p.Channel, true}
 	ours, ok := m.targets[p.Channel]
 	if !ok {
 		// A programme of a channel that the guide did not list. It is
 		// looked up each time and not remembered, so that a guide cannot
 		// make the matcher keep an entry for every ID that it makes up.
-		ours = m.byID[key]
+		key = pendingKey{strings.ToLower(p.Channel), false}
+		ours = m.byID[key.id]
 	}
 	if len(ours) == 0 {
 		return nil

@@ -57,8 +57,9 @@ func TestTokensPastTheLimit(t *testing.T) {
 	if _, _, err := parseAll(latin); !errors.Is(err, errTokenTooLong) {
 		t.Errorf("ISO-8859-1: %v", err)
 	}
-	// Before the guide's tv element, it is no guide.
-	if _, _, err := parseAll(long + `<tv></tv>`); !errors.Is(err, ErrNotXMLTV) {
+	// Before the guide's tv element too, a token past the limit is told as
+	// it is.
+	if _, _, err := parseAll(`<!--` + lts + `--><tv></tv>`); !errors.Is(err, errTokenTooLong) {
 		t.Errorf("before tv: %v", err)
 	}
 }
@@ -84,6 +85,7 @@ func TestTokensWithinTheLimit(t *testing.T) {
 // a programme, and an element to maxAttrs attributes.
 func TestDepthAndAttributes(t *testing.T) {
 	nest := func(n int) string { return strings.Repeat("<x>", n) + strings.Repeat("</x>", n) }
+	name := func(n int) string { return strings.Repeat("n", n) }
 	attrs := func(n int) string {
 		var b strings.Builder
 		for i := range n {
@@ -105,11 +107,39 @@ func TestDepthAndAttributes(t *testing.T) {
 		"too many attributes":    {`<tv><channel id="one"` + attrs(maxAttrs) + `/></tv>`, errTooManyAttrs},
 		"too many on a skipped":  {`<tv><x` + attrs(maxAttrs+1) + `/></tv>`, errTooManyAttrs},
 		"self-closing, repeated": {`<tv>` + strings.Repeat(`<x/>`, 10*maxDepth) + `</tv>`, nil},
+		"long names":             {`<tv><channel id="one"><` + name(maxTagName) + ` ` + name(maxTagName) + `="v" xmlns:p="` + name(maxTagName) + `"/></channel></tv>`, nil},
+		"an element's long name": {`<tv><` + name(maxTagName+1) + `/></tv>`, errLongTagName},
+		"an attribute's":         {`<tv><x ` + name(maxTagName+1) + `="v"/></tv>`, errLongTagName},
+		"a long name space":      {`<tv><x xmlns:p="` + name(maxTagName+1) + `"/></tv>`, errLongTagName},
+		"a long default one":     {`<tv><x xmlns="` + name(maxTagName+1) + `"/></tv>`, errLongTagName},
+		"a long prefix":          {`<tv><x xmlns:` + name(maxTagName+1) + `="urn:example"/></tv>`, errLongTagName},
+		"a long tv":              {`<tv` + name(maxTagName) + `></tv>`, errLongTagName},
 	} {
 		_, _, err := parseAll(c.input)
 		if !errors.Is(err, c.want) || (c.want == nil) != (err == nil) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
+	}
+}
+
+// Only the first declaration of an encoding counts: Go's XML reader asks
+// for a reader at each, and each put a reader on top of the one before,
+// through which every later byte passed, so a guide of many took memory and
+// time without end.
+func TestEncodingDeclaredAgain(t *testing.T) {
+	const latin = `<?xml version="1.0" encoding="ISO-8859-1"?>`
+	input := latin + `<tv>` + strings.Repeat(latin, 20_000) + programmeHead + "<title>Caf\xe9</title></programme>" +
+		`<?xml version="1.0" encoding="windows-1252"?></tv>`
+	var titles []string
+	var err error
+	allocated := memtest.Allocated(func() {
+		var r io.Reader
+		if r, err = Open(strings.NewReader(input)); err == nil {
+			_, err = Parse(r, Handler{Programme: func(p Programme) error { titles = append(titles, p.Title); return nil }})
+		}
+	})
+	if err != nil || len(titles) != 1 || titles[0] != "Café" || allocated > 32 {
+		t.Errorf("%d KiB of XML: %v, %q, %.0f MiB allocated", len(input)>>10, err, titles, allocated)
 	}
 }
 
@@ -137,6 +167,7 @@ func TestSmallGuidesThatUnpackToMuch(t *testing.T) {
 		"one long comment": gzipOf(`<tv><!--`, "<a", 32<<20, `--></tv>`),
 		"nested elements":  gzipOf(`<tv>`, "<tv>", 16<<20, ``),
 		"name spaces":      gzipOf(`<tv>`, `<x xmlns:p="urn:example" xmlns:q="urn:example">`, 1<<20, ``),
+		"long names":       gzipOf(`<tv>`, `<`+strings.Repeat("a", maxTagName)+`>`, 1<<20, ``),
 	} {
 		var err error
 		peak := memtest.Peak(func() {

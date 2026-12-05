@@ -34,13 +34,16 @@ const (
 )
 
 // Limits on a guide's XML as a whole. The XML reader holds each token whole
-// while it reads it, and remembers every element that is open, with the
-// name spaces that its attributes declare, so these keep what a read holds
-// small, whatever a guide sends. A guide past one of them is not read.
+// while it reads it, and remembers the name of every element that is open,
+// with the name spaces that its attributes declare, so these keep what a
+// read holds small, whatever a guide sends. A guide past one of them is not
+// read. A tag's attributes are counted once the reader has read it whole,
+// which takes at most about 25 MiB for a tag of 1 MiB of short ones.
 const (
 	MaxTokenLen = 1 << 20 // bytes of a run of text, a tag, a comment or any other token
 	maxDepth    = 64      // elements open at once
 	maxAttrs    = 64      // attributes of one element
+	maxTagName  = 256     // bytes of the name of an element or an attribute, or of a name space it declares
 )
 
 // Why a guide past the limits is not read.
@@ -48,6 +51,7 @@ var (
 	errTokenTooLong = fmt.Errorf("the guide holds a text or a tag longer than %d MiB", MaxTokenLen>>20)
 	errTooDeep      = fmt.Errorf("the guide's elements nest more than %d deep", maxDepth)
 	errTooManyAttrs = fmt.Errorf("an element of the guide has more than %d attributes", maxAttrs)
+	errLongTagName  = fmt.Errorf("an element of the guide has a name or a name space longer than %d bytes", maxTagName)
 )
 
 // Channel is a channel of the guide.
@@ -108,7 +112,17 @@ func Parse(r io.Reader, h Handler) (skipped int, err error) {
 	d.Strict = false
 	d.AutoClose = xml.HTMLAutoClose
 	d.Entity = xml.HTMLEntity
-	d.CharsetReader = charsetReader
+	// Go's XML reader asks for a reader at each declaration of an
+	// encoding, and a reader on top of a reader for each: only the first
+	// counts, and the rest leave the guide read as it is.
+	declared := false
+	d.CharsetReader = func(charset string, r io.Reader) (io.Reader, error) {
+		if declared {
+			return r, nil
+		}
+		declared = true
+		return charsetReader(charset, r)
+	}
 	p := &parser{d: d, in: in}
 	sawTV := false
 	for {
@@ -121,9 +135,9 @@ func Parse(r io.Reader, h Handler) (skipped int, err error) {
 		}
 		if err != nil {
 			// Before the guide's tv element, what cannot be read is no
-			// guide, unless what the guide is read from failed, as one
-			// that runs past a cap does.
-			if !sawTV && (p.in.err == nil || !errors.Is(err, p.in.err)) {
+			// guide, unless it is past a limit, or what the guide is read
+			// from failed, as one that runs past a cap does.
+			if !sawTV && !isLimit(err) && (p.in.err == nil || !errors.Is(err, p.in.err)) {
 				return skipped, ErrNotXMLTV
 			}
 			return skipped, broken(err)
@@ -198,6 +212,15 @@ func (p *parser) token() (xml.Token, error) {
 		if len(t.Attr) > maxAttrs {
 			return nil, errTooManyAttrs
 		}
+		if longName(t.Name) {
+			return nil, errLongTagName
+		}
+		for _, a := range t.Attr {
+			declares := a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns"
+			if longName(a.Name) || declares && len(a.Value) > maxTagName {
+				return nil, errLongTagName
+			}
+		}
 	case xml.EndElement:
 		p.depth--
 	}
@@ -232,7 +255,13 @@ func broken(err error) error {
 
 // isLimit reports whether err is that a guide is past a limit on its XML.
 func isLimit(err error) bool {
-	return errors.Is(err, errTokenTooLong) || errors.Is(err, errTooDeep) || errors.Is(err, errTooManyAttrs)
+	return errors.Is(err, errTokenTooLong) || errors.Is(err, errTooDeep) || errors.Is(err, errTooManyAttrs) ||
+		errors.Is(err, errLongTagName)
+}
+
+// longName reports whether a name of the guide's XML is past maxTagName.
+func longName(n xml.Name) bool {
+	return len(n.Local) > maxTagName || len(n.Space) > maxTagName
 }
 
 // counter is what the XML reader reads from. It counts the bytes read since
