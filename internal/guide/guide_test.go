@@ -25,6 +25,7 @@ import (
 	"overscan.gureet.ca/internal/secrets"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
+	"overscan.gureet.ca/internal/xmltv"
 )
 
 const secret = "s3cret-password"
@@ -524,6 +525,18 @@ func TestStalkerGuide(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), stalkertest.MAC) {
 		t.Errorf("the log shows the MAC address:\n%s", logs)
+	}
+
+	// The portal's text is kept as a guide's XML is: on one line, and no
+	// longer.
+	p.GuideDescription = "First line.\r\n\tSecond\x00 line. " + strings.Repeat("word ", 1000)
+	if _, err := g.Read(ctx, settings, id); err != nil {
+		t.Fatal(err)
+	}
+	ps, _ = st.Programmes(ctx, ids["stalker:101"], now, now.Add(time.Minute))
+	if len(ps) != 1 || !strings.HasPrefix(ps[0].Description, "First line. Second line. word word") ||
+		len(ps[0].Description) > xmltv.MaxDescLen {
+		t.Errorf("programme now %+v", ps)
 	}
 
 	// Another box's guide is another guide.
