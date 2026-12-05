@@ -311,13 +311,16 @@ func (r *relay) fresh(pl *hls.MediaPlaylist) []hls.Segment {
 	last := segs[len(segs)-1]
 	switch {
 	case last.Seq > r.lastSeq:
-		if segs[0].Seq > r.lastSeq+1 {
+		next := r.lastSeq + 1 - segs[0].Seq
+		if next < 0 || next >= int64(len(segs)) {
 			// The next segment has gone: the relay fell behind, or the
-			// source skipped ahead. Start again near the live edge.
+			// source skipped ahead. Or the segments are not numbered one
+			// after another, which ParseMedia sees to, so the next is not
+			// where its number says. Start again near the live edge.
 			r.h.log.Debug("HLS relay skipped ahead", "channel", r.s.channel, "from", r.lastSeq, "to", nearEdge[0].Seq)
 			return nearEdge
 		}
-		return segs[r.lastSeq+1-segs[0].Seq:]
+		return segs[next:]
 	case last.Seq == r.lastSeq && last.URI != r.lastURI:
 		// The same number at a new address: either a source whose numbers
 		// stay put while its segments move on, or one that puts a new

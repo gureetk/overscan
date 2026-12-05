@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -17,6 +18,11 @@ import (
 // MaxVariantHeight is the tallest picture that Pick chooses: the MAG322w1
 // decodes up to 1080 lines.
 const MaxVariantHeight = 1080
+
+// maxSequence is the largest media sequence number taken, far below the
+// largest number, so that the numbers of a playlist's segments, which
+// count on from it, never pass that.
+const maxSequence = math.MaxInt64 / 2
 
 // bom is the byte order mark that some servers put before a playlist.
 var bom = []byte{0xEF, 0xBB, 0xBF}
@@ -96,7 +102,10 @@ func ParseMedia(data []byte, base *url.URL) *MediaPlaylist {
 				pl.Target = time.Duration(d * float64(time.Second))
 			}
 		case tag == "#EXT-X-MEDIA-SEQUENCE":
-			if n, err := strconv.ParseInt(value, 10, 64); err == nil && n >= 0 {
+			// It belongs before the first segment (RFC 8216, section
+			// 4.3.3.2), and the segments are numbered one after another
+			// from it: one that comes later is not taken.
+			if n, err := strconv.ParseInt(value, 10, 64); err == nil && n >= 0 && n <= maxSequence && len(pl.Segments) == 0 {
 				seq = n
 			}
 		case tag == "#EXT-X-KEY":
