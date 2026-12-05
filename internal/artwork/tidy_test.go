@@ -5,6 +5,7 @@ package artwork
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"overscan.gureet.ca/internal/memtest"
 	"overscan.gureet.ca/internal/secrets"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
@@ -184,4 +186,38 @@ func TestCheckerTidies(t *testing.T) {
 	waitFor("a day later", func(f []string) bool { return slices.Equal(f, []string{second}) })
 	cancel()
 	<-done
+}
+
+// TestTidyOfALargeCache checks that tidying a cache of many pictures takes
+// little memory: the tidy kept the name of every old file at once.
+func TestTidyOfALargeCache(t *testing.T) {
+	const n = 50_000
+	dir := t.TempDir()
+	c := New(dir, quiet(), "test")
+	now := time.Now()
+	c.now = func() time.Time { return now.Add(tidyAfter + time.Hour) }
+	address := func(i int) string { return fmt.Sprintf("http://img.example/%d.png", i) }
+	for i := range n {
+		if err := os.WriteFile(filepath.Join(dir, Key(address(i))+".png"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var removed int
+	var err error
+	peak := memtest.Peak(func() {
+		removed, err = c.Tidy(context.Background(), func(_ context.Context, yield func(string)) error {
+			for i := range n {
+				if i%1000 != 0 {
+					yield(address(i))
+				}
+			}
+			return nil
+		})
+	})
+	if err != nil || removed != n/1000 || len(files(t, dir)) != n-n/1000 {
+		t.Errorf("removed %d: %v", removed, err)
+	}
+	if peak > 8 {
+		t.Errorf("a cache of %d pictures took %.0f MiB to tidy", n, peak)
+	}
 }

@@ -126,8 +126,17 @@ func New(dir string, log *slog.Logger, version string) *Cache {
 // Key returns the name that the image at an address is kept under. It
 // changes with the address, so a device may cache what it names forever.
 func Key(address string) string {
+	key := keyOf(address)
+	return hex.EncodeToString(key[:])
+}
+
+// keyBytes is the length of a key, before it is written in hexadecimal.
+const keyBytes = 12
+
+// keyOf returns the key of an address, as bytes.
+func keyOf(address string) [keyBytes]byte {
 	sum := sha256.Sum256([]byte("overscan artwork\x00" + address))
-	return hex.EncodeToString(sum[:12])
+	return [keyBytes]byte(sum[:keyBytes])
 }
 
 // LogoPath returns the path on Overscan that serves a lineup entry's logo,
