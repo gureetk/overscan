@@ -36,8 +36,10 @@ type Segment struct {
 
 const (
 	clockRate = 90_000 // a timestamp's ticks a second
-	// jumpFactor is how many times the longest segment a gap between two
-	// timestamps of the clock may be before it counts as a jump.
+	// jumpFactor is how many times the longest segment a segment's span of
+	// the clock, from its first picture to the one that follows, may be
+	// before it counts as a jump. A gap between two pictures of more than
+	// the longest segment ends a segment on its own.
 	jumpFactor = 3
 	// maxTablePackets is how many packets of a program map the cutter keeps.
 	maxTablePackets = 4
@@ -240,9 +242,10 @@ func (c *Cutter) picture(off int64, p mpegts.Packet) {
 		}
 		return
 	}
-	if dts < c.lastDTS || dts-c.startDTS > jumpFactor*c.max+clockRate {
-		// The clock jumped: the segment ends with the last picture seen,
-		// and the next follows a discontinuity.
+	if dts < c.lastDTS || dts-c.lastDTS > c.max || dts-c.startDTS > jumpFactor*c.max+clockRate {
+		// The clock jumped, or the stream paused for longer than a segment
+		// may last, which no segment is to span: the segment ends with the
+		// last picture seen, and the next follows a discontinuity.
 		c.end(off, c.lastDTS-c.startDTS+c.lastStep)
 		c.broke = true
 		c.open = false
