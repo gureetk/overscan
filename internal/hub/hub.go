@@ -174,6 +174,12 @@ type Hub struct {
 	// ownSource is their built-in source, once made (D158).
 	ownSchedule OwnSchedule
 	ownSource   atomic.Pointer[ownSourceInfo]
+	// ownOpens lets one request at a time start a channel of the
+	// household's own, so that screens that ask for one at once share its
+	// one playout. ownStarts, if set, runs before a request starts one: a
+	// test's.
+	ownOpens  sync.Mutex
+	ownStarts func()
 
 	// players are the players that the outputs serve, by account, address
 	// and user agent, and by device ID (D103).

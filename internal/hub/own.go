@@ -156,8 +156,17 @@ func (h *Hub) openOwn(ctx context.Context, c claims, token string, entry store.P
 	screen := &session{token: token, channelID: entry.ChannelID, sourceID: entry.SourceID, channel: entry.Name,
 		streamURL: entry.StreamURL, canShift: c.shift, cut: c.cut}
 	screen.account, screen.accountLimit, _ = h.viewer(ctx, c.deviceID)
+	// One request at a time looks for the channel's tuner and starts it.
+	// Two that found none at once would each take one of the numbers of
+	// transcodes at a time, and the later would be refused where they are
+	// short, though it could have shared the earlier's playout.
+	h.ownOpens.Lock()
+	defer h.ownOpens.Unlock()
 	if s, ok, err := h.joinTuner(c, screen); ok || err != nil {
 		return s, err
+	}
+	if h.ownStarts != nil {
+		h.ownStarts()
 	}
 
 	oc, err := h.store.OwnChannel(ctx, id)
