@@ -12,6 +12,49 @@ import (
 	"time"
 )
 
+// A request that waits for its session's turn counts already, so that the
+// session keeps its place from the request before to the next, as when a
+// player seeks: another device finds no room at any moment between them.
+func TestSeekKeepsItsPlace(t *testing.T) {
+	h := newItemHarness(t, 1)
+	c := h.hub.itemClaims(7, h.film)
+	s, err := h.hub.openItem(context.Background(), c, h.hub.sign(c), h.film)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx1, done1, err := h.hub.beginTurn(context.Background(), s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := make(chan error, 1)
+	go func() {
+		_, done, err := h.hub.beginTurn(context.Background(), s, nil)
+		if err == nil {
+			defer done()
+		}
+		second <- err
+		<-ctx1.Done()
+	}()
+	// The second request asks the first to end, and waits for it.
+	<-ctx1.Done()
+	h.hub.mu.Lock()
+	counted := s.streams
+	h.hub.mu.Unlock()
+	if counted != 2 {
+		t.Errorf("%d requests counted while the second waits for the first to end, want 2", counted)
+	}
+	select {
+	case err := <-second:
+		t.Fatalf("the second request did not wait for the first: %v", err)
+	default:
+	}
+	done1()
+	if err := <-second; err != nil {
+		t.Errorf("the second request: %v", err)
+	}
+	h.waitIdle()
+}
+
 // A session makes one request to its source at a time (D64): a turn waits
 // for the one before it to end. When three come quickly, the second gives
 // up as the third comes, but the third still waits for the first, which

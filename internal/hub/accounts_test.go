@@ -143,6 +143,40 @@ func TestAccountLimitOnSharedTuner(t *testing.T) {
 	}
 }
 
+// A screen that stopped is none of its account's streams, so the account's
+// other box may play meanwhile. The screen that comes back with the link
+// that it has then finds the account full.
+func TestScreenComesBackWithinItsAccountsLimit(t *testing.T) {
+	h, u := sharedHarness(t, 0, 0)
+	_, devs := h.accountDevices("Sam", 1, "00:1A:79:00:00:08", "00:1A:79:00:00:09")
+	u.bursts <- tsBurst(1, 9)
+	link := h.link(devs[0], "tv/1")
+	first := get(t, link)
+	if first.StatusCode != http.StatusOK {
+		t.Fatalf("first: %s", first.Status)
+	}
+	readPackets(t, first.Body, 2)
+	first.Body.Close()
+	h.waitIdle()
+
+	second := get(t, h.link(devs[1], "tv/1"))
+	if second.StatusCode != http.StatusOK {
+		t.Fatalf("Sam's other box, while the first one has stopped: %s", second.Status)
+	}
+	defer second.Body.Close()
+	again := get(t, link)
+	if again.StatusCode != http.StatusServiceUnavailable {
+		again.Body.Close()
+		t.Fatalf("the first box comes back while the other plays: %s", again.Status)
+	}
+	if text := body(t, again); !strings.Contains(text, "account") {
+		t.Errorf("the first box is told %q", text)
+	}
+	if !strings.Contains(h.logs.String(), `msg="a stream that had stopped cannot go on: the account plays as many streams as it may" channel=tv/1`) {
+		t.Errorf("logs: %s", h.logs)
+	}
+}
+
 // Players of the outputs count against their account's limit, and what
 // they play stops when the administrator stops them: by account and
 // output, leaving the others (D104).

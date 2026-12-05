@@ -322,6 +322,190 @@ func TestPausedFilmGoesOn(t *testing.T) {
 	}
 }
 
+// A paused film holds none of its source's connections, so another device
+// may have taken the one it had. The film then waits: it goes on when
+// there is room again, with the link that it has.
+func TestPausedFilmWaitsForItsPlace(t *testing.T) {
+	h := newItemHarness(t, 1)
+	link := h.itemLink(7, h.film)
+	body(t, ask(t, http.MethodGet, link, "bytes=0-99"))
+	h.waitIdle()
+
+	// Another device plays, and keeps the source's one connection.
+	h.files.mu.Lock()
+	h.files.stall = true
+	h.files.mu.Unlock()
+	other := ask(t, http.MethodGet, h.itemLink(8, h.episode), "")
+	defer other.Body.Close()
+	if _, err := io.ReadFull(other.Body, make([]byte, 1024)); err != nil {
+		t.Fatal(err)
+	}
+
+	resp := ask(t, http.MethodGet, link, "bytes=100-199")
+	if text := body(t, resp); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("the film, while another device plays: %s", resp.Status)
+	} else if !strings.Contains(text, "no free connection") {
+		t.Errorf("the film is told %q", text)
+	}
+	h.files.mu.Lock()
+	most := h.files.most
+	h.files.mu.Unlock()
+	if most != 1 {
+		t.Errorf("%d requests at once to a source that takes 1", most)
+	}
+	if !strings.Contains(h.logs.String(), `msg="a stream that had stopped cannot go on: the source is at its connection limit" title="The Long Field" source=main limit=1 device=7`) {
+		t.Errorf("logs:\n%s", h.logs)
+	}
+
+	// The other device stops, and the film goes on where it was.
+	other.Body.Close()
+	h.waitIdle()
+	resp = ask(t, http.MethodGet, link, "bytes=100-199")
+	if got := body(t, resp); resp.StatusCode != http.StatusPartialContent || got != string(h.files.content[100:200]) {
+		t.Errorf("the film, once the other device stopped: %s", resp.Status)
+	}
+}
+
+// A paused film that goes on while its own device plays something else
+// takes that stream's place, as a new stream of the device would (D36).
+func TestPausedFilmTakesItsDevicesPlace(t *testing.T) {
+	h := newItemHarness(t, 1)
+	link := h.itemLink(7, h.film)
+	body(t, ask(t, http.MethodGet, link, "bytes=0-99"))
+	h.waitIdle()
+
+	h.files.mu.Lock()
+	h.files.stall = true
+	h.files.mu.Unlock()
+	own := ask(t, http.MethodGet, h.itemLink(7, h.episode), "")
+	if _, err := io.ReadFull(own.Body, make([]byte, 1024)); err != nil {
+		t.Fatal(err)
+	}
+	defer own.Body.Close()
+
+	resp := ask(t, http.MethodGet, link, "bytes=100-199")
+	if got := body(t, resp); resp.StatusCode != http.StatusPartialContent || got != string(h.files.content[100:200]) {
+		t.Errorf("the film, while its own device plays an episode: %s", resp.Status)
+	}
+	h.files.mu.Lock()
+	most := h.files.most
+	h.files.mu.Unlock()
+	if most != 1 {
+		t.Errorf("%d requests at once to a source that takes 1", most)
+	}
+	if !strings.Contains(h.logs.String(), `msg="stream ended" title="Coastline S1 E1" source=main device=7 reason="replaced by a new stream from the same device"`) {
+		t.Errorf("logs:\n%s", h.logs)
+	}
+}
+
+// A paused film is none of its account's streams either, and goes on only
+// within the account's limit (D102).
+func TestPausedFilmWaitsForItsAccount(t *testing.T) {
+	h := newItemHarness(t, 0)
+	_, devs := h.accountDevices("Sam", 1, "00:1A:79:00:00:01", "00:1A:79:00:00:02")
+	link := h.itemLink(devs[0], h.film)
+	body(t, ask(t, http.MethodGet, link, "bytes=0-99"))
+	h.waitIdle()
+
+	h.files.mu.Lock()
+	h.files.stall = true
+	h.files.mu.Unlock()
+	other := ask(t, http.MethodGet, h.itemLink(devs[1], h.episode), "")
+	defer other.Body.Close()
+	if _, err := io.ReadFull(other.Body, make([]byte, 1024)); err != nil {
+		t.Fatalf("the account's other box: %s, %v", other.Status, err)
+	}
+
+	resp := ask(t, http.MethodGet, link, "bytes=100-199")
+	if text := body(t, resp); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("the film, while the account's other box plays: %s", resp.Status)
+	} else if !strings.Contains(text, "account") {
+		t.Errorf("the film is told %q", text)
+	}
+	other.Body.Close()
+	h.waitIdle()
+	resp = ask(t, http.MethodGet, link, "bytes=100-199")
+	if body(t, resp); resp.StatusCode != http.StatusPartialContent {
+		t.Errorf("the film, once the other box stopped: %s", resp.Status)
+	}
+}
+
+// Many devices that ask at the same moment for a source that takes one
+// stream: one plays, and the source never has more than one request open.
+func TestFilmsAskedForAtOnceKeepTheLimit(t *testing.T) {
+	h := newItemHarness(t, 1)
+	h.files.mu.Lock()
+	h.files.stall = true
+	h.files.mu.Unlock()
+	const devices = 32
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var played []*http.Response
+	start := make(chan struct{})
+	for d := int64(1); d <= devices; d++ {
+		link := h.itemLink(d, h.film)
+		wg.Go(func() {
+			<-start
+			resp := ask(t, http.MethodGet, link, "")
+			if resp.StatusCode != http.StatusOK {
+				resp.Body.Close()
+				return
+			}
+			mu.Lock()
+			played = append(played, resp)
+			mu.Unlock()
+		})
+	}
+	close(start)
+	wg.Wait()
+	for _, resp := range played {
+		resp.Body.Close()
+	}
+	h.files.mu.Lock()
+	most := h.files.most
+	h.files.mu.Unlock()
+	if len(played) != 1 || most != 1 {
+		t.Errorf("%d devices asked at once: %d play, and the source had %d requests open at once", devices, len(played), most)
+	}
+}
+
+// A request of a session that has ended takes no place, and ends nothing
+// of its device's.
+func TestRequestOfAnEndedSession(t *testing.T) {
+	h := newItemHarness(t, 1)
+	link := h.itemLink(7, h.film)
+	body(t, ask(t, http.MethodGet, link, "bytes=0-99"))
+	h.waitIdle()
+	h.files.mu.Lock()
+	h.files.stall = true
+	h.files.mu.Unlock()
+	own := ask(t, http.MethodGet, h.itemLink(7, h.episode), "")
+	if _, err := io.ReadFull(own.Body, make([]byte, 1024)); err != nil {
+		t.Fatal(err)
+	}
+	defer own.Body.Close()
+
+	h.hub.mu.Lock()
+	var film *session
+	for _, s := range h.hub.sessions {
+		if s.channel == h.film.Name {
+			film = s
+		}
+	}
+	if film == nil {
+		h.hub.mu.Unlock()
+		t.Fatal("the film has no session")
+	}
+	h.hub.end(film, "stopped")
+	h.hub.mu.Unlock()
+	if err := h.hub.begin(film); !errors.Is(err, errEnded) {
+		t.Errorf("begin: %v, want errEnded", err)
+	}
+	if !h.hub.Available(h.film.SourceID, 7) || h.hub.Available(h.film.SourceID, 8) {
+		t.Error("the device's episode no longer holds the source's connection")
+	}
+}
+
 func TestFilmsKeepTheLimit(t *testing.T) {
 	h := newItemHarness(t, 1)
 	// The film's source sends a first part and then waits, so that the film

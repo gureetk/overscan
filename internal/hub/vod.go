@@ -294,18 +294,41 @@ func (h *Hub) takeTurn(parent context.Context, s *session, w http.ResponseWriter
 	return ctx, release, true
 }
 
+// errNoTurn says that a request gave up before its turn came: its player
+// went away, or its session ended.
+var errNoTurn = errors.New("hub: the request ended before its turn")
+
+// beginTurn begins a request of s to its source, as begin does, and then
+// takes s's turn to make it, as takeTurn does. The request counts from
+// before the one before it ends, so that a session keeps its place while
+// its player seeks. done ends the request and gives the turn back. It fails
+// as begin does, or with errNoTurn if parent ended while it waited.
+func (h *Hub) beginTurn(parent context.Context, s *session, w http.ResponseWriter) (ctx context.Context, done func(), err error) {
+	if err := h.begin(s); err != nil {
+		return nil, nil, err
+	}
+	ctx, release, ok := h.takeTurn(parent, s, w)
+	if !ok {
+		h.finish(s)
+		return nil, nil, errNoTurn
+	}
+	return ctx, func() {
+		h.finish(s)
+		release()
+	}, nil
+}
+
 // serveFile serves a player's request for a film or an episode, as part of
 // s: it takes s's turn to make a request to the source, ending the request
 // before, passes on the player's range, and copies the source's answer
 // back. A HEAD request gets the answer's headers alone.
 func (h *Hub) serveFile(w http.ResponseWriter, r *http.Request, s *session) {
-	ctx, release, ok := h.takeTurn(r.Context(), s, w)
-	if !ok {
+	ctx, done, err := h.beginTurn(r.Context(), s, w)
+	if err != nil {
+		h.noPlace(w, s, err)
 		return
 	}
-	defer release()
-	h.begin(s)
-	defer h.finish(s)
+	defer done()
 	if s.folder != "" {
 		h.serveVideo(ctx, w, r, s)
 		return

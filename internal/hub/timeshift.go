@@ -678,7 +678,10 @@ func (h *Hub) serveShift(w http.ResponseWriter, r *http.Request, s *session) {
 		behind = time.Duration(min(n, b.keeping().Seconds()) * float64(time.Second))
 	}
 
-	h.begin(s)
+	if err := h.begin(s); err != nil {
+		h.noPlace(w, s, err)
+		return
+	}
 	defer h.finish(s)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()

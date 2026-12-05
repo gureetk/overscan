@@ -64,6 +64,11 @@ const (
 	// session holds none of its source's connections.
 	fileGrace = 6 * time.Hour
 
+	// openingGrace is how long a session that was just let in keeps the
+	// place it was given before its first request to its source begins,
+	// so that the place is not given to another meanwhile.
+	openingGrace = 10 * time.Second
+
 	// sweepInterval is how often ended sessions are cleared away.
 	sweepInterval = 15 * time.Second
 
@@ -669,6 +674,7 @@ type session struct {
 	// mu: Hub.mu
 	lastActive time.Time
 	streams    int  // requests in flight
+	fresh      bool // it was let in, and its first request has not begun yet
 	hls        bool // the stream turned out to be HLS
 	ended      bool
 	resources  map[int]string // HLS segments, playlists and keys by index
@@ -748,7 +754,8 @@ func (s *session) what() string {
 }
 
 // active reports whether s holds one of its source's connections: it is
-// streaming, or it is HLS and played recently.
+// streaming, it was just let in and is about to, or it is HLS and played
+// recently.
 func (s *session) active(now time.Time) bool {
 	if s.ended {
 		return false
@@ -756,7 +763,8 @@ func (s *session) active(now time.Time) bool {
 	// A box keeps its timeshift buffer while it is paused with its
 	// requests' holds (D92), and so does a box that can go back in a
 	// shared tuner's (D93).
-	return s.streams > 0 || ((s.hls || s.cut) && now.Sub(s.lastActive) < idleTimeout) ||
+	return s.streams > 0 || (s.fresh && now.Sub(s.started) < openingGrace) ||
+		((s.hls || s.cut) && now.Sub(s.lastActive) < idleTimeout) ||
 		((s.shift != nil || s.canShift) && now.Sub(s.lastActive) < reconnectGrace)
 }
 
@@ -828,7 +836,9 @@ func (h *Hub) end(s *session, reason string) {
 
 // admit returns the session that c starts, opening it as s says if it is
 // not open. On a source at its limit, the device's own oldest streams there
-// end to make room.
+// end to make room. A session that it opens keeps its place until its
+// first request begins, for openingGrace at most; one that was open
+// already takes its place when its request begins, if it holds none.
 func (h *Hub) admit(c claims, s *session) (*session, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -845,7 +855,7 @@ func (h *Hub) admit(c claims, s *session) (*session, error) {
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.nonce, s.kind, s.deviceID, s.entryID = c.nonce, c.kind, c.deviceID, c.entryID
-	s.started, s.lastActive = now, now
+	s.started, s.lastActive, s.fresh = now, now, true
 	s.resources, s.indexes = map[int]string{}, map[string]int{}
 	h.sessions[c.nonce] = s
 	if !s.ownRead {
@@ -1079,11 +1089,33 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveShift(w, r, s)
 		return
 	}
-	target := ""
-	if s != nil {
-		target = s.streamURL
+	if s == nil {
+		if h.now().Unix() > c.expires {
+			http.Error(w, "this link has expired; ask for a new one", http.StatusForbidden)
+			return
+		}
+		entry, err := h.store.PlayableEntry(r.Context(), c.entryID)
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "this channel is not available", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			h.log.Error("cannot look up a channel to play", "entry", c.entryID, "error", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		h.openChannel(w, r, c, token, entry, continuous)
+		return
 	}
-	if s != nil && continuous {
+	// The request goes on with a session that is open, and takes its
+	// place before a source that resolves is asked for anything.
+	if err := h.begin(s); err != nil {
+		h.noPlace(w, s, err)
+		return
+	}
+	defer h.finish(s)
+	target := s.streamURL
+	if continuous {
 		// Players reconnect to a continuous stream on their own when it
 		// ends or stalls, which the log should show.
 		h.log.Info("a player reconnected to a stream", "channel", s.channel, "source", h.source(s.sourceID).Name,
@@ -1103,25 +1135,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			target = res.Address
 		}
 	}
-	if s == nil {
-		if h.now().Unix() > c.expires {
-			http.Error(w, "this link has expired; ask for a new one", http.StatusForbidden)
-			return
-		}
-		entry, err := h.store.PlayableEntry(r.Context(), c.entryID)
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "this channel is not available", http.StatusNotFound)
-			return
-		}
-		if err != nil {
-			h.log.Error("cannot look up a channel to play", "entry", c.entryID, "error", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-		h.openChannel(w, r, c, token, entry, continuous)
-		return
-	}
-	h.proxy(w, r, s, target, continuous)
+	h.copyIn(r.Context(), w, s, target, continuous)
 }
 
 // holdOrStop answers ?hold=1 on a live link, which keeps its session while
@@ -1158,12 +1172,35 @@ func resourceIndex(s string) (int, bool) {
 	return n, err == nil && n >= 0 && n < math.MaxInt32
 }
 
-// begin and finish bracket a request of s to upstream.
-func (h *Hub) begin(s *session) {
+// errEnded says that a request came for a session that has ended.
+var errEnded = errors.New("hub: the stream has ended")
+
+// begin and finish bracket a request of s to upstream. A session that
+// has stopped holds none of its source's connections and is none of its
+// account's streams, however long it keeps its link (D64, D81), and others
+// may have taken its place meanwhile. So a request of such a session takes
+// a place as a new stream does (D36, D102): the device's own older streams
+// end to make room, and another device's never do. begin then fails with
+// ErrAccountLimit or ErrLimit, and the session stays as it was, for its
+// player to ask again. It fails with errEnded for a session that has ended.
+func (h *Hub) begin(s *session) error {
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := h.now()
+	if s.ended {
+		return errEnded
+	}
+	if !s.shared && !s.active(now) && !h.accountRoom(s.account, s.accountLimit, s.deviceID, now) {
+		return ErrAccountLimit
+	}
+	// A screen on a shared tuner takes no connection of its own (D93).
+	if !s.shared && s.tuner == nil && !h.holding(s, now) && !h.makeRoom(s.sourceID, s.deviceID, now) {
+		return ErrLimit
+	}
+	s.fresh = false
 	s.streams++
-	s.lastActive = h.now()
-	h.mu.Unlock()
+	s.lastActive = now
+	return nil
 }
 
 func (h *Hub) finish(s *session) {

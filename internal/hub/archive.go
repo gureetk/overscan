@@ -179,11 +179,12 @@ func (h *Hub) serveArchive(w http.ResponseWriter, r *http.Request, rest string) 
 		h.servePortalArchive(w, r, s)
 		return
 	}
-	ctx, release, ok := h.takeTurn(r.Context(), s, w)
-	if !ok {
+	ctx, done, err := h.beginTurn(r.Context(), s, w)
+	if err != nil {
+		h.noPlace(w, s, err)
 		return
 	}
-	defer release()
+	defer done()
 	length := time.Unix(c.stop, 0).Sub(from)
 	address, err := s.archive.Address(from, length, h.now())
 	if err != nil {
@@ -194,7 +195,7 @@ func (h *Hub) serveArchive(w http.ResponseWriter, r *http.Request, rest string) 
 	}
 	h.log.Debug("a player asked for a past programme from a time", "channel", s.channel, "device", s.deviceID,
 		"from", from.Format(time.RFC3339), "length", length)
-	h.proxyIn(ctx, w, s, address, true)
+	h.copyIn(ctx, w, s, address, true)
 }
 
 // servePortalArchive serves a request for a portal's past programme, as part
@@ -207,11 +208,12 @@ func (h *Hub) servePortalArchive(w http.ResponseWriter, r *http.Request, s *sess
 		h.serveFile(w, r, s)
 		return
 	}
-	ctx, release, ok := h.takeTurn(r.Context(), s, w)
-	if !ok {
+	ctx, done, err := h.beginTurn(r.Context(), s, w)
+	if err != nil {
+		h.noPlace(w, s, err)
 		return
 	}
-	defer release()
+	defer done()
 	target := s.address()
 	if s.bytes.Load() > 0 {
 		res, err := h.resolve(ctx, s.sourceID, s.refKind, s.ref)
@@ -222,5 +224,5 @@ func (h *Hub) servePortalArchive(w http.ResponseWriter, r *http.Request, s *sess
 		s.readdress.Store(&res.Address)
 		target = res.Address
 	}
-	h.proxyIn(ctx, w, s, target, true)
+	h.copyIn(ctx, w, s, target, true)
 }

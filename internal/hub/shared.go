@@ -204,7 +204,7 @@ func (h *Hub) startTuner(c claims, screen, t *session) (*session, error) {
 func (h *Hub) attach(c claims, screen, t *session, now time.Time) {
 	screen.ctx, screen.cancel = context.WithCancel(context.Background())
 	screen.nonce, screen.kind, screen.deviceID, screen.entryID = c.nonce, c.kind, c.deviceID, c.entryID
-	screen.started, screen.lastActive = now, now
+	screen.started, screen.lastActive, screen.fresh = now, now, true
 	screen.resources, screen.indexes = map[int]string{}, map[string]int{}
 	screen.tuner = t
 	t.screens = append(t.screens, screen)

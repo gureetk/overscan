@@ -344,6 +344,28 @@ func (h *Hub) RoomForChannel(ctx context.Context, entry store.PlayableEntry, dev
 	return nil
 }
 
+// noPlace answers a request of an open session that could not begin, err
+// saying why as begin and beginTurn do: a stream that had stopped finds
+// its account or its source full, or the session has ended. Its player
+// asks again.
+func (h *Hub) noPlace(w http.ResponseWriter, s *session, err error) {
+	src := h.source(s.sourceID)
+	switch {
+	case errors.Is(err, errNoTurn):
+		// Its player went away, or its session ended, while it waited.
+	case errors.Is(err, errEnded):
+		http.Error(w, "this stream has ended", http.StatusNotFound)
+	case errors.Is(err, ErrAccountLimit):
+		h.log.Warn("a stream that had stopped cannot go on: the account plays as many streams as it may",
+			s.what(), s.channel, "source", src.Name, "device", s.deviceID)
+		http.Error(w, "this account plays as many streams as it may", http.StatusServiceUnavailable)
+	default:
+		h.log.Warn("a stream that had stopped cannot go on: the source is at its connection limit",
+			s.what(), s.channel, "source", src.Name, "limit", src.MaxConnections, "device", s.deviceID)
+		http.Error(w, "the source has no free connection", http.StatusServiceUnavailable)
+	}
+}
+
 // refused answers a request whose stream could not start, err saying why:
 // ErrAccountLimit, ErrLimit, or the Resolver's reason.
 func (h *Hub) refused(w http.ResponseWriter, err error, what, name string, sourceID, deviceID int64) {

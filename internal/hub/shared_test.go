@@ -143,6 +143,31 @@ func TestSharedTunerMakesRoom(t *testing.T) {
 	waitFor(t, "the old stream to close", func() bool { _, open := u.counts(); return open == 1 })
 }
 
+// A tuner holds its source's connection from the moment that it starts,
+// before its first screen has asked it for anything: another device's
+// stream does not end it as if it were idle.
+func TestSharedTunerHoldsFromItsStart(t *testing.T) {
+	h, _ := sharedHarness(t, 1, 0)
+	entry := h.entries["tv/1"]
+	token := strings.TrimSuffix(strings.TrimPrefix(h.hub.Link(7, entry), "/live/"), ".ts")
+	c, ok := h.hub.verify(token)
+	if !ok {
+		t.Fatal("the hub does not know its own link")
+	}
+	if _, err := h.hub.openShared(context.Background(), c, token, entry); err != nil {
+		t.Fatal(err)
+	}
+	if h.hub.Available(entry.SourceID, 8) {
+		t.Error("the source is said to be free for another device")
+	}
+	if h.hub.roomFor(entry.SourceID, 8) {
+		t.Error("another device is given room as the tuner starts")
+	}
+	if h.tunerOf("tv/1") == nil {
+		t.Error("the tuner that had just started was ended")
+	}
+}
+
 // A tuner that no screen plays from holds no connection: another device's
 // stream ends it.
 func TestSharedTunerIdle(t *testing.T) {
