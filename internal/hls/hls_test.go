@@ -79,6 +79,29 @@ func TestParseMedia(t *testing.T) {
 	}
 }
 
+// TestSegmentNumbers checks that a playlist's segments are numbered one
+// after another, from a media sequence number before the first of them.
+func TestSegmentNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		name, tags string
+		first      int64
+	}{
+		{"none", "", 0},
+		{"before the segments", "#EXT-X-MEDIA-SEQUENCE:5\n", 5},
+		{"after a segment", "#EXTINF:2,\nfirst.ts\n#EXT-X-MEDIA-SEQUENCE:100\n", 0},
+		{"lower after a segment", "#EXT-X-MEDIA-SEQUENCE:5\n#EXTINF:2,\nfirst.ts\n#EXT-X-MEDIA-SEQUENCE:1\n", 5},
+		{"as large as a number can be", "#EXT-X-MEDIA-SEQUENCE:9223372036854775807\n", 0},
+		{"negative", "#EXT-X-MEDIA-SEQUENCE:-3\n", 0},
+	} {
+		pl := ParseMedia([]byte("#EXTM3U\n#EXT-X-TARGETDURATION:2\n"+tc.tags+"#EXTINF:2,\na.ts\n#EXTINF:2,\nb.ts\n"), playlistBase)
+		for i, seg := range pl.Segments {
+			if seg.Seq != tc.first+int64(i) {
+				t.Errorf("%s: segment %d numbered %d, want %d", tc.name, i, seg.Seq, tc.first+int64(i))
+			}
+		}
+	}
+}
+
 func TestParseMediaUnsupported(t *testing.T) {
 	for tag, want := range map[string]string{
 		`#EXT-X-MAP:URI="init.mp4"`:                 "fragmented MP4 segments",
@@ -148,7 +171,10 @@ func FuzzParse(f *testing.F) {
 		}
 		web := func(u string) bool { return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") }
 		p := ParseMedia(data, playlistBase)
-		for _, seg := range p.Segments {
+		for i, seg := range p.Segments {
+			if i > 0 && seg.Seq != p.Segments[i-1].Seq+1 {
+				t.Errorf("segment %d after %d", seg.Seq, p.Segments[i-1].Seq)
+			}
 			if seg.URI != "" && !web(seg.URI) {
 				t.Errorf("a segment at %q", seg.URI)
 			}

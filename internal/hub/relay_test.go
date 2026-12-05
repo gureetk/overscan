@@ -19,6 +19,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"overscan.gureet.ca/internal/hls"
 )
 
 // fakeHLS is a fictional HLS source. Its playlists are written anew for
@@ -467,6 +469,35 @@ func TestRelayWithTokensInSegmentAddresses(t *testing.T) {
 	defer resp.Body.Close()
 	if got, want := markers(t, resp.Body, 6), names("", 98, 103); !reflect.DeepEqual(got, want) {
 		t.Errorf("segments %q, want %q", got, want)
+	}
+}
+
+func TestRelayWithASequenceNumberAfterSegments(t *testing.T) {
+	// A media sequence number belongs before the segments; one that comes
+	// later, here far beyond the others, is not taken.
+	f := newFakeHLS(t, map[string]func(int) string{"/channel": func(load int) string {
+		return "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:5\n#EXTINF:2,\n/seg/a.ts\n#EXTINF:2,\n/seg/b.ts\n" +
+			"#EXT-X-MEDIA-SEQUENCE:100\n" + strings.Join(segs("seg", "c", 0, int64(load)), "\n") + "\n"
+	}})
+	h := relayHarness(t, f, "/channel")
+	resp := h.open(h.link(7, "channel"))
+	defer resp.Body.Close()
+	if got, want := markers(t, resp.Body, 5), []string{"a", "b", "c0", "c1", "c2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("segments %q, want %q", got, want)
+	}
+}
+
+func TestRelayWithSegmentsNumberedOutOfTurn(t *testing.T) {
+	// Segments that ParseMedia did not number one after another: the
+	// relay starts again near the live edge.
+	h := relayHarness(t, newFakeHLS(t, nil))
+	r := &relay{h: h.hub, s: &session{}, started: true, lastSeq: 100}
+	pl := &hls.MediaPlaylist{}
+	for _, n := range []int64{5, 6, 100, 101} {
+		pl.Segments = append(pl.Segments, hls.Segment{Seq: n})
+	}
+	if got := r.fresh(pl); len(got) != liveEdgeSegments || got[len(got)-1].Seq != 101 {
+		t.Errorf("fresh: %+v", got)
 	}
 }
 
