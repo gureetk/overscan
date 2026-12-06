@@ -765,16 +765,28 @@ func (a *API) keepProgress(w http.ResponseWriter, r *http.Request, d store.Devic
 		return
 	}
 	ctx := r.Context()
+	acct, err := a.store.Account(ctx, d.AccountID)
+	if err != nil {
+		a.internalError(w, "look up account", err)
+		return
+	}
 	p := store.Progress{Position: req.Position, Duration: req.Duration, WatchedAt: a.now()}
+	// The title's source must be one that the account uses, as opening it
+	// asks (D114): a number that is not one answers as one that is not.
+	var t store.Title
 	if kind == store.KindEpisode {
 		p.EpisodeID = id
-		p.TitleID, err = a.store.EpisodeSeries(ctx, id)
+		if p.TitleID, err = a.store.EpisodeSeries(ctx, id); err == nil {
+			t, err = a.store.Title(ctx, p.TitleID)
+		}
 	} else {
-		var t store.Title
 		if t, err = a.store.Title(ctx, id); err == nil && t.Kind != store.KindMovie {
 			err = store.ErrNotFound
 		}
 		p.TitleID = id
+	}
+	if err == nil && !acct.Sources.Uses(t.SourceID) {
+		err = store.ErrNotFound
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errNotFound)

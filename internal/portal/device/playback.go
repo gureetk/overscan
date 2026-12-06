@@ -112,21 +112,34 @@ func (a *API) reportPlayback(w http.ResponseWriter, r *http.Request, d store.Dev
 		writeError(w, http.StatusTooManyRequests, errBusy)
 		return
 	}
+	acct, err := a.store.Account(r.Context(), d.AccountID)
+	if err != nil {
+		a.internalError(w, "look up account", err)
+		return
+	}
+	// What the report is of must come from a source that the account uses,
+	// as opening it asks (D114).
 	var name string
-	var err error
+	var sourceID int64
 	switch req.Kind {
 	case "episode":
 		var item store.PlayableItem
 		item, err = a.store.PlayableEpisode(r.Context(), req.ID)
-		name = item.Name
+		name, sourceID = item.Name, item.SourceID
 	case "programme":
 		var entry store.PlayableEntry
 		entry, err = a.store.PlayableEntry(r.Context(), req.ID)
-		name = "a past programme of " + entry.Name
+		name, sourceID = "a past programme of "+entry.Name, entry.SourceID
+		if err == nil && entry.LineupID != acct.LineupID {
+			err = store.ErrNotFound
+		}
 	default:
 		var item store.PlayableItem
 		item, err = a.store.PlayableMovie(r.Context(), req.ID)
-		name = item.Name
+		name, sourceID = item.Name, item.SourceID
+	}
+	if err == nil && !acct.Sources.Uses(sourceID) {
+		err = store.ErrNotFound
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errNotFound)
