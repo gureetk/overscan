@@ -176,6 +176,10 @@ func (h *Hub) startTuner(c claims, screen, t *session) (*session, error) {
 		h.attach(c, screen, other, now)
 		return screen, nil
 	}
+	if h.stopping {
+		drop()
+		return nil, errStopping
+	}
 	if _, taken := h.sessions[t.nonce]; taken {
 		drop()
 		return nil, errNotShared
@@ -191,6 +195,7 @@ func (h *Hub) startTuner(c claims, screen, t *session) (*session, error) {
 	h.sessions[t.nonce] = t
 	h.shared[t.channelID] = t
 	h.attach(c, screen, t, now)
+	// stopping is false here, so the gate is open: Run stops it under h.mu.
 	if t.own != nil {
 		h.tuners.Go(func() { h.playOwn(t) })
 	} else {

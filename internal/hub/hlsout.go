@@ -122,7 +122,9 @@ func (h *Hub) feedOf(t *session) *hlsFeed {
 	t.shift.keepAtLeast(hlsKeep)
 	h.log.Info("a channel is cut into HLS segments for players, from its shared tuner", "channel", t.channel,
 		"source", h.source(t.sourceID).Name)
-	h.tuners.Go(func() { h.runFeed(t.ctx, f) })
+	if !h.tuners.Go(func() { h.runFeed(t.ctx, f) }) {
+		f.end()
+	}
 	return f
 }
 
@@ -227,7 +229,12 @@ func (h *Hub) cutFeed(ctx context.Context, s *session) *hlsFeed {
 	t.shift.keepAtLeast(hlsKeep)
 	h.log.Info("a channel is transcoded once for its HLS players, which share it", "channel", t.channel,
 		"source", h.source(t.sourceID).Name, "profile", x.profile.Name, "set_by", x.profileBy)
-	h.tuners.Go(func() { h.runCutTranscode(t, f, jobs) })
+	if !h.tuners.Go(func() { h.runCutTranscode(t, f, jobs) }) {
+		// The server stops: nothing runs, and the feed's readers go.
+		f.b.close()
+		f.end()
+		return f
+	}
 	h.tuners.Go(func() { h.runFeed(x.ctx, f) })
 	return f
 }
@@ -673,7 +680,7 @@ func (h *Hub) openCut(w http.ResponseWriter, r *http.Request, c claims, token st
 			h.log.Info("a player plays a channel as HLS that the hub cuts from its shared tuner", about...)
 			return s
 		}
-		if i < len(tries)-1 && !errors.Is(err, ErrAccountLimit) {
+		if i < len(tries)-1 && !errors.Is(err, ErrAccountLimit) && !errors.Is(err, errStopping) {
 			h.log.Warn("a channel's stream cannot start; the hub tries its next stream", "channel", entry.Name,
 				"source", h.source(try.SourceID).Name, "device", c.deviceID, "reason", err.Error())
 			continue

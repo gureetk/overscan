@@ -171,10 +171,10 @@ type Hub struct {
 	// shiftDir holds the timeshift buffers of boxes' live channels (D92);
 	// "" if there are none. tuners are the buffers' tuners that run.
 	shiftDir string
-	tuners   sync.WaitGroup
+	tuners   stopGate
 
 	// notes are the writes of channel health to the store that run (D138).
-	notes sync.WaitGroup
+	notes stopGate
 
 	// ownSchedule says what the household's own channels play, and
 	// ownSource is their built-in source, once made (D158).
@@ -196,6 +196,9 @@ type Hub struct {
 
 	mu       sync.Mutex
 	sessions map[uint64]*session // by token nonce
+	// stopping says that the server is stopping: no session opens, and no
+	// tuner or note starts, from the moment that Run sees its context end.
+	stopping bool
 	// playerLinks are the tokens of players' transcodes of titles, so
 	// that a player's next request goes on with its session (D151).
 	playerLinks map[playerTitle]string
@@ -530,7 +533,12 @@ func (h *Hub) Run(ctx context.Context) {
 		case <-ctx.Done():
 			h.closeInputs()
 			// Timeshift buffers' tuners stop, and their buffers go (D92).
+			// A request that comes while the HTTP server still serves its
+			// open requests starts nothing that nothing would then end.
 			h.mu.Lock()
+			h.stopping = true
+			h.tuners.Stop()
+			h.notes.Stop()
 			for _, s := range h.sessions {
 				if s.shift != nil {
 					h.end(s, "the server stopped")
@@ -868,6 +876,9 @@ func (h *Hub) admit(c claims, s *session) (*session, error) {
 	if open, ok := h.sessions[c.nonce]; ok && !open.shared {
 		return open, nil
 	}
+	if h.stopping {
+		return nil, errStopping
+	}
 	if !h.accountRoom(s.account, s.accountLimit, c.deviceID, now) {
 		return nil, ErrAccountLimit
 	}
@@ -943,6 +954,11 @@ func (h *Hub) resolve(ctx context.Context, sourceID int64, kind, ref string) (Re
 	if h.resolver == nil {
 		return Resolved{}, errors.New("the server cannot play this source's streams")
 	}
+	if h.isStopping() {
+		// Nothing would play what it found, and the source need not be
+		// asked.
+		return Resolved{}, errStopping
+	}
 	ctx, cancel := context.WithTimeout(ctx, resolveWait)
 	defer cancel()
 	res, err := h.resolver.Resolve(ctx, sourceID, kind, ref)
@@ -1009,6 +1025,8 @@ func (h *Hub) resolveFailed(w http.ResponseWriter, r *http.Request, what, name s
 	src := h.source(sourceID)
 	switch {
 	case r.Context().Err() != nil:
+	case errors.Is(err, errStopping):
+		http.Error(w, "the server is stopping", http.StatusServiceUnavailable)
 	case errors.Is(err, ErrAccountLimit):
 		h.refused(w, err, what, name, sourceID, deviceID)
 	case errors.Is(err, ErrBusy):
@@ -1320,6 +1338,16 @@ func resourceIndex(s string) (int, bool) {
 	n, err := strconv.Atoi(s)
 	return n, err == nil && n >= 0 && n < math.MaxInt32
 }
+
+// isStopping reports whether the server is stopping.
+func (h *Hub) isStopping() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.stopping
+}
+
+// errStopping says that a request came as the server stops.
+var errStopping = errors.New("hub: the server is stopping")
 
 // errEnded says that a request came for a session that has ended.
 var errEnded = errors.New("hub: the stream has ended")

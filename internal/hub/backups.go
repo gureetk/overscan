@@ -118,7 +118,7 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 				return
 			case errors.Is(err, errNotShared) && !own:
 				// It plays on a connection of its own, below.
-			case more && !errors.Is(err, ErrAccountLimit):
+			case more && !errors.Is(err, ErrAccountLimit) && !errors.Is(err, errStopping):
 				passOver(err.Error())
 				continue
 			default:
@@ -141,7 +141,7 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 			}
 			res, err := h.resolve(r.Context(), try.SourceID, PlaysChannel, try.StreamURL)
 			if err != nil {
-				if more {
+				if more && !errors.Is(err, errStopping) {
 					passOver(err.Error())
 					continue
 				}
@@ -176,7 +176,12 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 		}
 		if s.shift != nil {
 			if s == opening {
-				h.tuners.Go(func() { h.tune(s) })
+				if !h.tuners.Go(func() { h.tune(s) }) {
+					// The server stopped after the session opened, and
+					// ended it.
+					http.Error(w, "the server is stopping", http.StatusServiceUnavailable)
+					return
+				}
 				playing()
 			}
 			h.serveShift(w, r, s)
