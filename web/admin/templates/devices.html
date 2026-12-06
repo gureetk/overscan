@@ -69,7 +69,7 @@
       <span class="tile-icon accent">{{template "i-devices"}}</span>
       <div class="todo-text">
         <strong>{{if .Model}}{{.Model}}{{else}}A device of unknown model{{end}}</strong>
-        <span><span class="mac">{{.MAC}}</span> · seen {{ago .LastSeen $.Data.Now}}</span>
+        <span><span class="mac">{{.MAC}}</span> · seen {{ago .LastSeen $.Data.Now}}{{if .PairingCode}} · asked to pair {{ago .PairingAt $.Data.Now}}{{end}}</span>
         {{- if eq .Asks "replace"}}<span>Already paired{{with .Label}} as {{.}}{{end}}. A box without its secret asks to take its place.</span>
         {{- else if eq .Asks "pair"}}<span>Approved{{with .Label}} as {{.}}{{end}}, and not paired. A box asks to be paired under its address: approve only if the box in front of you shows this code. A Stalker client under this address stops working once a box is paired.</span>
         {{- else if eq .Asks "new"}}<span>Approve it if the box in front of you shows this code.</span>{{end}}

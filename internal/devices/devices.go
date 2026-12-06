@@ -42,27 +42,40 @@ func New(st *store.Store, log *slog.Logger) *Registry {
 	return &Registry{store: st, log: log, Now: time.Now}
 }
 
-// Contact returns the device with the given MAC address, which reports model
-// ("" if it reports none), and records the contact. An unknown device is
-// recorded as pending, unless MaxPending devices are pending already, and is
-// returned as pending either way.
+// Contact returns the device with the given MAC address, and records the
+// contact. An unknown device is recorded as pending with the model that it
+// reports ("" if it reports none), unless MaxPending devices are pending
+// already, and is returned as pending either way. The model of a device
+// that is known is not changed: anyone who knows an address can send it, so
+// Learn records the model once the request has shown the device's token or
+// secret.
 func (g *Registry) Contact(ctx context.Context, mac, model string) (store.Device, error) {
-	d, err := g.Known(ctx, mac, model)
+	d, err := g.Known(ctx, mac)
 	if errors.Is(err, store.ErrNotFound) {
 		return g.notePending(ctx, mac, model)
 	}
 	return d, err
 }
 
-// Known returns the device with the given MAC address, which reports model
-// ("" if it reports none), and records the contact, or store.ErrNotFound if
-// the device is unknown. Unlike Contact, it records no new device.
-func (g *Registry) Known(ctx context.Context, mac, model string) (store.Device, error) {
+// Known returns the device with the given MAC address, and records the
+// contact, or store.ErrNotFound if the device is unknown. Unlike Contact, it
+// records no new device.
+func (g *Registry) Known(ctx context.Context, mac string) (store.Device, error) {
 	d, err := g.store.Device(ctx, mac)
 	if err != nil {
 		return store.Device{}, err
 	}
-	return g.see(ctx, d, model), nil
+	return g.see(ctx, d, ""), nil
+}
+
+// Learn records the model that d reports ("" if it reports none), for a
+// request that has shown its token or its secret, and returns the updated
+// device.
+func (g *Registry) Learn(ctx context.Context, d store.Device, model string) store.Device {
+	if model == "" || model == d.Model {
+		return d
+	}
+	return g.see(ctx, d, model)
 }
 
 // notePending records an unknown device as pending, unless too many are
