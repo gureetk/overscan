@@ -1236,7 +1236,7 @@ func (h *Hub) goOn(w http.ResponseWriter, r *http.Request, s *session, continuou
 	// when a newer request takes the turn.
 	resp, err := h.get(ctx, s, target)
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, errEnded) {
 			return true
 		}
 		h.getFailed(w, s, err)

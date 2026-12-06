@@ -89,6 +89,9 @@ func (h *Hub) copyIn(parent context.Context, w http.ResponseWriter, s *session, 
 // so, unless w is nil. A live channel's stream is remembered as failing
 // (D109).
 func (h *Hub) getFailed(w http.ResponseWriter, s *session, err error) {
+	if errors.Is(err, errEnded) {
+		return // its session has ended: no one is there to tell, and the source did nothing
+	}
 	src := h.source(s.sourceID).Name
 	if s.kind == kindEntry {
 		h.markFailing(s.channelID)
@@ -225,9 +228,22 @@ type statusError struct {
 
 func (e *statusError) Error() string { return "the source answered " + e.status }
 
+// countUpstream counts a request to the source that s is about to make, and
+// reports false, counting nothing, if s has ended: nothing is asked for it.
+func (h *Hub) countUpstream(s *session) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s.ended {
+		return false
+	}
+	s.upstream.Add(1)
+	return true
+}
+
 // get requests target from upstream for s, with the source's user agent.
-// An answer other than 200 OK is a *statusError. Errors never quote the
-// address, which can hold credentials.
+// An answer other than 200 OK is a *statusError, and a session that has
+// ended is errEnded. Errors never quote the address, which can hold
+// credentials.
 //
 // It first waits for the answers of the source's ended streams to close,
 // so that the source never sees more streams than its limit, and counts
@@ -244,7 +260,14 @@ func (h *Hub) get(ctx context.Context, s *session, target string) (*http.Respons
 		ua = h.userAgent
 	}
 	req.Header.Set("User-Agent", ua)
-	s.upstream.Add(1)
+	// A session that ends from here on finds the request counted, and
+	// so puts itself among those whose answers are closing, which the
+	// stream that replaces it waits for; one that ended already is not asked
+	// for. Either way the source never sees a request that the hub has
+	// ended, a moment before its cancel lands.
+	if !h.countUpstream(s) {
+		return nil, errEnded
+	}
 	resp, err := h.clientFor(s).Do(req)
 	if err != nil {
 		s.upstream.Add(-1)
