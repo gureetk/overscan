@@ -5,6 +5,7 @@ package artwork
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -142,6 +144,27 @@ func TestLogo(t *testing.T) {
 	if file, contentType, err := c.Logo(ctx, p.URL+"/logo.webp", ""); err != nil || contentType != "image/webp" ||
 		!strings.HasSuffix(file, ".webp") {
 		t.Errorf("webp: %q %q %v", file, contentType, err)
+	}
+	// A picture that Overscan draws itself is not kept as WebP, which it
+	// could not read: it says why, and keeps nothing.
+	file, _, err = c.Get(ctx, CardKind, p.URL+"/logo.webp", "")
+	if !errors.Is(err, ErrUnusable) || !strings.Contains(err.Error(), "WebP") || file != "" {
+		t.Errorf("webp for a card: %q %v", file, err)
+	}
+	if entries, _ := filepath.Glob(filepath.Join(c.dir, "*-card.webp")); len(entries) != 0 {
+		t.Errorf("a WebP picture kept for a card: %v", entries)
+	}
+	// One that an earlier version kept is not used, and goes.
+	old := p.URL + "/logo.webp?kept"
+	stale := filepath.Join(c.dir, Key(old)+"-card.webp")
+	if err := os.WriteFile(stale, []byte("RIFF....WEBPVP8 "), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if file, _, err := c.Get(ctx, CardKind, old, ""); !errors.Is(err, ErrUnusable) || file != "" {
+		t.Errorf("a WebP picture kept for a card by an earlier version: %q %v", file, err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("the stale WebP picture is still there: %v", err)
 	}
 	for _, path := range []string{"/logo.svg", "/missing.png", "/huge.png"} {
 		_, _, err := c.Logo(ctx, p.URL+path, "")
