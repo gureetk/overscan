@@ -56,8 +56,11 @@ jobs:
       - name: Test
         # The largest packages take six to seven minutes under the race
         # detector, and a slow runner half as long again, which passes go
-        # test's own limit of ten minutes for a package.
-        run: go test -race -timeout 20m ./...
+        # test's own limit of ten minutes for a package. The tests run in
+        # a different order each time, so that one that needs another to
+        # have run first fails; go test prints the order's seed, and
+        # -shuffle with it runs the same order again.
+        run: go test -race -shuffle=on -timeout 20m ./...
 
       - name: Licence headers
         run: tools/check-spdx.sh
