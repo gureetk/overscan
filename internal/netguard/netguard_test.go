@@ -8,13 +8,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
 )
 
 func TestPublic(t *testing.T) {
 	for _, s := range []string{"8.8.8.8", "1.1.1.1", "192.0.2.10", "203.0.113.7", "2001:db8::1", "2606:4700::1111",
-		"::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1", "100.128.0.1", "172.32.0.1"} {
+		"::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1", "100.128.0.1", "172.32.0.1",
+		"2001:200::1", "2001:4860:4860::8888", "2a00:1450::1", "5f01::1", "100:0:0:2::1"} {
 		if !Public(netip.MustParseAddr(s)) {
 			t.Errorf("Public(%s) = false", s)
 		}
@@ -22,7 +24,9 @@ func TestPublic(t *testing.T) {
 	for _, s := range []string{"10.1.2.3", "172.16.0.9", "192.168.1.20", "127.0.0.1", "127.1.2.3", "::1", "fd12:3456::7",
 		"fe80::1%eth0", "169.254.169.254", "100.64.0.1", "0.0.0.0", "0.1.2.3", "::", "224.0.0.1", "ff02::1",
 		"255.255.255.255", "240.0.0.1", "192.0.0.8", "198.18.0.1", "::ffff:192.168.1.20", "::ffff:127.0.0.1",
-		"64:ff9b::c0a8:114", "64:ff9b::7f00:1", "2002:c0a8:114::1", "2002:7f00:1::1", "64:ff9b:1::1", "100::1"} {
+		"64:ff9b::c0a8:114", "64:ff9b::7f00:1", "2002:c0a8:114::1", "2002:7f00:1::1", "64:ff9b:1::1", "100::1",
+		"fec0::1", "fec0:0:0:1::5", "feff::1", "2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "2001:1::1", "2001:1ff::1",
+		"5f00::1", "5f00:1234::1", "100:0:0:1::1"} {
 		if Public(netip.MustParseAddr(s)) {
 			t.Errorf("Public(%s) = true", s)
 		}
@@ -109,3 +113,29 @@ func TestControl(t *testing.T) {
 type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A guarded client takes no proxy from the environment: with one, the check
+// would be made on the proxy's address, and not on the address that is
+// fetched.
+func TestGuardedClientsUseNoProxy(t *testing.T) {
+	// A fixed proxy, so that the test does not depend on the environment.
+	proxy := &url.URL{Scheme: "http", Host: "192.0.2.1:3128"}
+	base := &http.Client{Transport: &http.Transport{
+		Proxy: func(*http.Request) (*url.URL, error) { return proxy, nil },
+	}}
+	req, _ := http.NewRequest(http.MethodGet, "http://source.example/stream", nil)
+	if p, err := base.Transport.(*http.Transport).Proxy(req); err != nil || p == nil {
+		t.Fatalf("the unguarded client's proxy is %v, %v; the test needs one", p, err)
+	}
+	guarded := Client(base, true)
+	tr, ok := guarded.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("the guarded client's transport is %T", guarded.Transport)
+	}
+	if tr.Proxy != nil {
+		t.Error("a guarded client's transport has a proxy")
+	}
+	if base.Transport.(*http.Transport).Proxy == nil {
+		t.Error("the unguarded client lost its proxy")
+	}
+}
