@@ -41,7 +41,7 @@
   <section class="panel" aria-labelledby="transcode-title">
     <div class="panel-title"><span class="tile-icon accent">{{template "i-film"}}</span><h2 id="transcode-title">Converting and transcoding</h2></div>
     {{- if not .Data.CanConvert}}
-    <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>There is no ffmpeg and ffprobe to run, so films and episodes go to boxes as they are. Install ffmpeg on the server, then restart Overscan.</p>
+    <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>There is no ffmpeg, or no ffprobe, to run, so films and episodes go to boxes as they are. Install both on the server, then restart Overscan.</p>
     {{- else if not .Data.CanTranscode}}
     <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>This server's ffmpeg has no libx264, so it can convert sound but not transcode video. Install an ffmpeg built with it, then restart Overscan.</p>
     {{- else if not .Data.ToneMap}}

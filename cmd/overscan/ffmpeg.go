@@ -132,10 +132,11 @@ func encoderOf(ctx context.Context, path string) (hub.Encoder, error) {
 }
 
 // useEncoder tells the hub what the ffmpeg at ffmpegPath can do to
-// transcode the video of films and episodes that a box cannot play (D73),
-// which it does with ffprobe, at ffprobePath, and logs it.
-func useEncoder(ctx context.Context, h *hub.Hub, ffmpegPath, ffprobePath string, log *slog.Logger) {
-	if ffmpegPath == "" || ffprobePath == "" {
+// transcode video, and logs it. Live channels need no more than ffmpeg;
+// films and episodes that a box cannot play (D73) need ffprobe as well,
+// which the hub asks about for itself.
+func useEncoder(ctx context.Context, h *hub.Hub, ffmpegPath string, log *slog.Logger) {
+	if ffmpegPath == "" {
 		return
 	}
 	e, err := encoderOf(ctx, ffmpegPath)
@@ -144,11 +145,11 @@ func useEncoder(ctx context.Context, h *hub.Hub, ffmpegPath, ffprobePath string,
 		log.Warn("cannot ask ffmpeg what it can transcode with, so it does not transcode", "error", err)
 		return
 	case !e.H264:
-		log.Info("this ffmpeg has no libx264, so it cannot transcode the video of films that a box cannot play")
+		log.Info("this ffmpeg has no libx264, so it cannot transcode video on the processor")
 	case !e.ToneMap:
-		log.Info("ffmpeg can transcode the video of films that a box cannot play, where the Settings page lets it, but has no zscale filter to map a high dynamic range to the standard one")
+		log.Info("ffmpeg can transcode video on the processor, where the Settings page and the profiles let it, but has no zscale filter to map a high dynamic range to the standard one")
 	default:
-		log.Info("ffmpeg can transcode the video of films that a box cannot play, where the Settings page lets it")
+		log.Info("ffmpeg can transcode video on the processor, where the Settings page and the profiles let it")
 	}
 	if e.H264 && !e.HEVC {
 		log.Info("this ffmpeg has no libx265, so profiles that make HEVC send streams as their sources send them")

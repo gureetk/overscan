@@ -31,7 +31,7 @@ func TestOutputProfiles(t *testing.T) {
 	// Without ffmpeg: the account's page offers it, and says why it would do nothing.
 	page := ta.do("GET", "/admin/accounts/1", nil, c).Body.String()
 	mustContain(t, "the account's page", page, `<label for="live">Live streams</label>`, `<option value="source" selected>As the source sends it</option>`,
-		`<option value="h264-720p">H.264, up to 720p</option>`, "This server cannot transcode: it lacks ffmpeg and ffprobe")
+		`<option value="h264-720p">H.264, up to 720p</option>`, "This server cannot transcode: it lacks an ffmpeg with libx264")
 	if strings.Contains(ta.do("GET", "/admin/devices", nil, c).Body.String(), "<th>Live streams</th>") {
 		t.Error("the devices offer their own output profiles while the server cannot transcode")
 	}

@@ -268,7 +268,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	if err := streams.UseTimeshift(filepath.Join(cfg.DataDir, "timeshift")); err != nil {
 		log.Warn("cannot make the folder for timeshift buffers, so boxes cannot pause live TV", "error", err)
 	}
-	useEncoder(ctx, streams, ffmpegPath, ffprobePath, log)
+	useEncoder(ctx, streams, ffmpegPath, log)
 	// What the graphics can do for ffmpeg is tested in the background,
 	// with pictures that ffmpeg makes; until it ends, ffmpeg transcodes in
 	// software (D148).
