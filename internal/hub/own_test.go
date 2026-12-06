@@ -717,3 +717,21 @@ func TestOwnChannelScreensFollowChanges(t *testing.T) {
 		t.Errorf("the log does not say why:\n%s", h.logs.String())
 	}
 }
+
+// The headers alone of an own channel's playlist are refused as a request
+// for the playlist is: the channel plays as one stream.
+func TestHeadersOfAnOwnChannelsPlaylist(t *testing.T) {
+	h := newOwnHarness(t, 0)
+	link := h.front.URL + strings.TrimSuffix(h.hub.Link(7, h.entry), ".ts") + ".m3u8"
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		req, _ := http.NewRequest(method, link, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s of the playlist: %s, want 404", method, resp.Status)
+		}
+	}
+}

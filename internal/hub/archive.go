@@ -119,22 +119,23 @@ func (h *Hub) serveArchive(w http.ResponseWriter, r *http.Request, rest string) 
 		return
 	}
 	s := h.lookup(c.nonce)
+	if r.Method == http.MethodHead {
+		// Nothing plays for the headers alone, as for a live link's
+		// (headLive): no session opens, and no source is asked, so the
+		// answer says what a past programme is, a stream, and not how
+		// long it is.
+		if s == nil {
+			if _, ok := h.archiveEntry(w, r, c); !ok {
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "video/mp2t")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if s == nil {
-		if h.now().Unix() > c.expires {
-			http.Error(w, "this link has expired; ask for a new one", http.StatusForbidden)
-			return
-		}
-		entry, err := h.store.PlayableArchive(r.Context(), c.entryID)
-		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrNoArchive) {
-			http.Error(w, "this channel's archive is not available", http.StatusNotFound)
-			return
-		}
-		if err != nil {
-			h.log.Error("cannot look up a channel's archive", "entry", c.entryID, "error", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-		if !h.usesSource(w, r, c.deviceID, entry.SourceID, "this channel's archive is not available") {
+		entry, ok := h.archiveEntry(w, r, c)
+		if !ok {
 			return
 		}
 		opening := &session{token: token, channelID: entry.ChannelID, sourceID: entry.SourceID, channel: entry.Name,
@@ -160,6 +161,7 @@ func (h *Hub) serveArchive(w http.ResponseWriter, r *http.Request, rest string) 
 				opening.release = res.Hold()
 			}
 		}
+		var err error
 		s, err = h.admit(c, opening)
 		if s != opening && opening.release != nil {
 			// Refused, or another request opened the session first.
@@ -196,6 +198,31 @@ func (h *Hub) serveArchive(w http.ResponseWriter, r *http.Request, rest string) 
 	h.log.Debug("a player asked for a past programme from a time", "channel", s.channel, "device", s.deviceID,
 		"from", from.Format(time.RFC3339), "length", length)
 	h.copyIn(ctx, w, s, address, true)
+}
+
+// archiveEntry returns the channel whose archive the link c plays, for a
+// link with no session, or answers why not, and returns false: the link has
+// expired, the channel or its archive is gone, or the device's account does
+// not use its source.
+func (h *Hub) archiveEntry(w http.ResponseWriter, r *http.Request, c claims) (store.ArchiveEntry, bool) {
+	if h.now().Unix() > c.expires {
+		http.Error(w, "this link has expired; ask for a new one", http.StatusForbidden)
+		return store.ArchiveEntry{}, false
+	}
+	entry, err := h.store.PlayableArchive(r.Context(), c.entryID)
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrNoArchive) {
+		http.Error(w, "this channel's archive is not available", http.StatusNotFound)
+		return entry, false
+	}
+	if err != nil {
+		h.log.Error("cannot look up a channel's archive", "entry", c.entryID, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return entry, false
+	}
+	if !h.usesSource(w, r, c.deviceID, entry.SourceID, "this channel's archive is not available") {
+		return entry, false
+	}
+	return entry, true
 }
 
 // servePortalArchive serves a request for a portal's past programme, as part

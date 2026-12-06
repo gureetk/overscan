@@ -1098,29 +1098,81 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.holdOrStop(w, s, q.Get("stop") != "")
 		return
 	}
+	if r.Method == http.MethodHead {
+		h.headLive(w, r, c, s, continuous)
+		return
+	}
 	if s != nil && s.buffer() != nil {
 		h.serveShift(w, r, s)
 		return
 	}
 	if s == nil {
-		if h.now().Unix() > c.expires {
-			http.Error(w, "this link has expired; ask for a new one", http.StatusForbidden)
-			return
-		}
-		entry, err := h.store.PlayableEntry(r.Context(), c.entryID)
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "this channel is not available", http.StatusNotFound)
-			return
-		}
-		if err != nil {
-			h.log.Error("cannot look up a channel to play", "entry", c.entryID, "error", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
+		entry, ok := h.linkEntry(w, r, c)
+		if !ok {
 			return
 		}
 		h.openChannel(w, r, c, token, entry, continuous)
 		return
 	}
 	h.playOn(w, r, c, s, continuous)
+}
+
+// linkEntry returns the lineup entry that the link c plays, for a link with
+// no session, or answers why not, and returns false: the link has expired,
+// or its channel is gone.
+func (h *Hub) linkEntry(w http.ResponseWriter, r *http.Request, c claims) (store.PlayableEntry, bool) {
+	if h.now().Unix() > c.expires {
+		http.Error(w, "this link has expired; ask for a new one", http.StatusForbidden)
+		return store.PlayableEntry{}, false
+	}
+	entry, err := h.store.PlayableEntry(r.Context(), c.entryID)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "this channel is not available", http.StatusNotFound)
+		return entry, false
+	}
+	if err != nil {
+		h.log.Error("cannot look up a channel to play", "entry", c.entryID, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return entry, false
+	}
+	return entry, true
+}
+
+// headLive answers a request for the headers alone of a live link, whose
+// session is s if it has one. It plays nothing, so it opens no session, takes
+// no turn and asks no source, whether or not the link plays: a stream that it
+// copied would go to no one, and nothing would end it for as long as a player
+// that sent its request for the stream next on the same connection waited for
+// it (D166). A link that cannot play is refused as its stream would be.
+func (h *Hub) headLive(w http.ResponseWriter, r *http.Request, c claims, s *session, continuous bool) {
+	if s == nil {
+		entry, ok := h.linkEntry(w, r, c)
+		if !ok {
+			return
+		}
+		u, err := h.sourcesOf(r.Context(), c.deviceID)
+		if err != nil {
+			h.sourcesFailed(w, c.deviceID, err)
+			return
+		}
+		if !slices.ContainsFunc(append([]store.PlayableEntry{entry}, entry.Backups...), func(t store.PlayableEntry) bool {
+			return u.Uses(t.SourceID)
+		}) {
+			http.Error(w, "this channel is not available", http.StatusNotFound)
+			return
+		}
+		if !continuous && !c.cut && h.source(entry.SourceID).Own {
+			// A GET for its playlist is refused so.
+			http.Error(w, "this channel plays as one stream", http.StatusNotFound)
+			return
+		}
+	}
+	if continuous {
+		w.Header().Set("Content-Type", "video/mp2t")
+	} else {
+		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 // playOn plays an open session's link to a request that goes on with it:
@@ -1213,18 +1265,12 @@ func (h *Hub) startOver(s *session, c claims) {
 // however often its link is asked for. The newest plays, since a player
 // that connects again has given up the connection that it had, whether or
 // not it has closed it. The parts of an HLS stream are not links
-// themselves, and are fetched side by side.
-//
-// A request for the link's headers alone plays nothing. While the link
-// plays it takes no turn, and fails with errPlays: noPlace then answers it
-// without asking the source.
+// themselves, and are fetched side by side. A request for the link's
+// headers alone never gets here (headLive).
 func (h *Hub) linkTurn(w http.ResponseWriter, r *http.Request, s *session) (ctx context.Context, done func(), err error) {
 	h.mu.Lock()
 	playing := s.turn != nil
 	h.mu.Unlock()
-	if playing && r.Method == http.MethodHead {
-		return nil, nil, errPlays
-	}
 	if ctx, done, err = h.beginTurn(r.Context(), s, w); err == nil && playing {
 		h.log.Info("a stream's link was asked for again while it played, so the request before it ended",
 			s.what(), s.channel, "source", h.source(s.sourceID).Name, "device", s.deviceID)
@@ -1268,10 +1314,6 @@ func resourceIndex(s string) (int, bool) {
 
 // errEnded says that a request came for a session that has ended.
 var errEnded = errors.New("hub: the stream has ended")
-
-// errPlays says that a request for a live link's headers alone came while
-// the link played (D166).
-var errPlays = errors.New("hub: the link plays")
 
 // begin and finish bracket a request of s to upstream. A session that
 // has stopped holds none of its source's connections and is none of its
