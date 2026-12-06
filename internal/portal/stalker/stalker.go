@@ -96,7 +96,8 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		authFailed(w)
 		return
 	}
-	d, err := a.devices.Contact(ctx, mac, reportedModel(r))
+	model := reportedModel(r)
+	d, err := a.devices.Contact(ctx, mac, model)
 	if err != nil {
 		a.internalError(w, "look up device", err)
 		return
@@ -122,6 +123,8 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		authFailed(w)
 		return
 	}
+	// The token is the device's proof, and only then is its model kept.
+	d = a.devices.Learn(ctx, d, model)
 	// A blocked device learns that it is blocked from its profile, and
 	// nothing else. A device whose account has ended is refused as a
 	// blocked one, but still reads its end date from its profile and its

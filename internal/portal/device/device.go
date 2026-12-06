@@ -232,6 +232,7 @@ func (a *API) session(w http.ResponseWriter, r *http.Request) {
 		resp.State = store.DeviceBlocked
 		a.log.Debug("blocked device refused", "mac", d.MAC)
 	case d.Paired() && secretMatches(req.Secret, d.SecretHash) && d.State == store.DeviceApproved:
+		d = a.devices.Learn(ctx, d, model)
 		if err := a.startSession(ctx, &resp, d); err != nil {
 			a.internalError(w, "look up account", err)
 			return
@@ -339,7 +340,7 @@ func (a *API) authorized(next func(http.ResponseWriter, *http.Request, store.Dev
 			unauthorized(w)
 			return
 		}
-		d, err := a.devices.Known(r.Context(), c.mac, "")
+		d, err := a.devices.Known(r.Context(), c.mac)
 		if errors.Is(err, store.ErrNotFound) {
 			unauthorized(w)
 			return
