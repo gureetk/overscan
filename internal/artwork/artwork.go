@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"overscan.gureet.ca/internal/netguard"
+	"overscan.gureet.ca/internal/redirects"
 )
 
 // Limits.
@@ -117,7 +118,7 @@ func New(dir string, log *slog.Logger, version string) *Cache {
 	return &Cache{
 		dir:       dir,
 		log:       log,
-		client:    &http.Client{Timeout: fetchTimeout},
+		client:    redirects.Client(&http.Client{Timeout: fetchTimeout}),
 		userAgent: "Overscan/" + version,
 		now:       time.Now,
 		slots:     make(chan struct{}, maxFetches),

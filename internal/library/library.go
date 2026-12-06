@@ -39,6 +39,7 @@ import (
 	"overscan.gureet.ca/internal/adapters/plex"
 	"overscan.gureet.ca/internal/adapters/stalker"
 	"overscan.gureet.ca/internal/adapters/xtream"
+	"overscan.gureet.ca/internal/redirects"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
 	"overscan.gureet.ca/internal/subtitles"
@@ -133,7 +134,7 @@ func New(st *store.Store, log *slog.Logger, version string) *Library {
 	return &Library{
 		store:     st,
 		log:       log,
-		client:    &http.Client{Timeout: listTimeout},
+		client:    redirects.Client(&http.Client{Timeout: listTimeout}),
 		userAgent: "Overscan/" + version,
 		now:       time.Now,
 		base:      base,

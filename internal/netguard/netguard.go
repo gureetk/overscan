@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"overscan.gureet.ca/internal/clientaddr"
+	"overscan.gureet.ca/internal/redirects"
 )
 
 // notPublic are ranges that are not on the server's own networks, but are
@@ -101,15 +102,16 @@ var guarded sync.Map // *http.Transport → *http.Transport
 
 // Client returns c, or, if publicOnly, a client like it whose connections
 // may reach public addresses only. Its transport is a copy of c's, kept
-// for all such clients of c, which share its connections. A nil c is
-// http.DefaultClient. A transport that is not an *http.Transport cannot be
-// checked, so such a client refuses every request.
+// for all such clients of c, which share its connections. A nil c is a
+// client of the default settings, with the rule for redirects. A transport
+// that is not an *http.Transport cannot be checked, so such a client
+// refuses every request.
 func Client(c *http.Client, publicOnly bool) *http.Client {
 	if !publicOnly {
 		return c
 	}
 	if c == nil {
-		c = http.DefaultClient
+		c = redirects.Client(&http.Client{})
 	}
 	g := *c
 	g.Transport = guard(c.Transport)

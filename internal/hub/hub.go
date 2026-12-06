@@ -40,6 +40,7 @@ import (
 	"overscan.gureet.ca/internal/catchup"
 	"overscan.gureet.ca/internal/gpu"
 	"overscan.gureet.ca/internal/media"
+	"overscan.gureet.ca/internal/redirects"
 	"overscan.gureet.ca/internal/store"
 	"overscan.gureet.ca/internal/streaminfo"
 	"overscan.gureet.ca/internal/streamprofile"
@@ -237,8 +238,8 @@ func New(st *store.Store, log *slog.Logger, version string, sources map[int64]So
 	h := &Hub{
 		store:      st,
 		log:        log,
-		client:     &http.Client{Transport: transport}, // no overall timeout: live streams run on
-		transcodes: &http.Client{Transport: slow},
+		client:     redirects.Client(&http.Client{Transport: transport}), // no overall timeout: live streams run on
+		transcodes: redirects.Client(&http.Client{Transport: slow}),
 		key:        key,
 		userAgent:  DefaultUserAgent(version),
 		now:        time.Now,

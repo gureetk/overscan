@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"overscan.gureet.ca/internal/redirects"
 	"overscan.gureet.ca/internal/source"
 )
 
@@ -38,14 +39,14 @@ type pooled struct {
 // their contexts.
 func NewPool(client *http.Client) *Pool {
 	if client == nil {
-		client = &http.Client{Transport: &http.Transport{
+		client = redirects.Client(&http.Client{Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: 30 * time.Second,
 			MaxIdleConnsPerHost:   2,
 			IdleConnTimeout:       90 * time.Second,
-		}}
+		}})
 	}
 	return &Pool{http: client, clients: map[int64]pooled{}}
 }
