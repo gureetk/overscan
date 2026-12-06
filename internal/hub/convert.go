@@ -124,7 +124,7 @@ func (h *Hub) Prepare(ctx context.Context, deviceID int64, item store.PlayableIt
 	return h.prepare(ctx, deviceID, item, profile, subs, false)
 }
 
-// PreparePlayer returns the path of a new link that plays a film or an
+// PreparePlayer returns the path of a link that plays a film or an
 // episode for a player of an output or a Stalker client, which plays it as
 // it is (D75), unless its setting transcodes it always with a profile that
 // this server can make now: then ffmpeg transcodes it, at a constant rate
@@ -132,7 +132,7 @@ func (h *Hub) Prepare(ctx context.Context, deviceID int64, item store.PlayableIt
 // does.
 func (h *Hub) PreparePlayer(ctx context.Context, deviceID int64, item store.PlayableItem) (string, error) {
 	if tc, _ := h.titleTranscode(ctx, item); tc.Profile == "" || !h.CanConvert() {
-		return h.ItemLink(deviceID, item), nil
+		return h.playerItemLink(deviceID, item), nil
 	}
 	if link := h.playerLink(deviceID, item); link != "" {
 		return link, nil
