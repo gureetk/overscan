@@ -14,7 +14,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
+
+	"overscan.gureet.ca/internal/textclean"
 )
 
 // Kinds of stream.
@@ -250,29 +251,9 @@ func bitDepth(raw, pixFmt string) int {
 	return 0
 }
 
-// clean returns text from a file's tags fit to keep and show: valid UTF-8,
-// without control characters, trimmed, at most max bytes.
-func clean(s string, max int) string {
-	s = strings.ToValidUTF8(s, "")
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > max {
-		cut := max
-		for cut > 0 && !utf8Start(s[cut]) {
-			cut--
-		}
-		s = strings.TrimSpace(s[:cut])
-	}
-	return s
-}
-
-// utf8Start reports whether b starts a UTF-8 sequence.
-func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
+// clean returns text from a file's tags fit to keep and show, at most max
+// bytes: see textclean.Clean.
+func clean(s string, max int) string { return textclean.Clean(s, max) }
 
 // First returns the first stream of a kind that is not a picture, or nil.
 func (i Info) First(kind string) *Stream {

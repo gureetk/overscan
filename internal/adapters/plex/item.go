@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"overscan.gureet.ca/internal/textclean"
 )
 
 // Item is a film, a show or an episode.
@@ -115,7 +117,7 @@ func decodeItem(raw json.RawMessage) (Item, bool) {
 		Type:       strings.ToLower(clean(string(m.Type), 20)),
 		Year:       int(m.Year),
 		AgeRating:  clean(string(m.ContentRating), 20),
-		Plot:       strings.TrimSpace(strings.ToValidUTF8(string(m.Summary), "")),
+		Plot:       textclean.Marks(strings.TrimSpace(strings.ToValidUTF8(string(m.Summary), ""))),
 		Genres:     tags(m.Genre, 10),
 		Cast:       tags(m.Role, maxPeople),
 		Directors:  tags(m.Director, maxPeople),

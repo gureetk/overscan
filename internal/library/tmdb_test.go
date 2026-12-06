@@ -225,3 +225,10 @@ func TestTMDBRefusedKey(t *testing.T) {
 		t.Errorf("counts %d %d", found, missed)
 	}
 }
+
+// A text from TMDB keeps none of the marks that change the direction of text.
+func TestTMDBTextTakesDirectionMarksOut(t *testing.T) {
+	if got := clip("First‮ line\nSecond⁦ line⁩", 100); got != "First line\nSecond line" {
+		t.Errorf("clip: %+q", got)
+	}
+}

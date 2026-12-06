@@ -25,6 +25,7 @@ import (
 
 	"overscan.gureet.ca/internal/netguard"
 	"overscan.gureet.ca/internal/source"
+	"overscan.gureet.ca/internal/textclean"
 )
 
 // DefaultMaxBytes is the most that one answer may hold, unless a client
@@ -461,14 +462,9 @@ func withoutAddress(err error) error {
 	return err
 }
 
-// clean returns s on one line, without control characters, cut to n bytes.
-func clean(s string, n int) string {
-	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f || r == ' ' }), " ")
-	if len(s) > n {
-		s = strings.ToValidUTF8(s[:n], "")
-	}
-	return s
-}
+// clean makes text from a server fit to show: see textclean.Clean. It cuts
+// s to n bytes.
+func clean(s string, n int) string { return textclean.Clean(s, n) }
 
 // Subtitle is a text subtitle track that the server gives of a film or an
 // episode (D69): one in the file, or a file beside it. The server sends

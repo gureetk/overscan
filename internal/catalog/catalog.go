@@ -27,8 +27,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"overscan.gureet.ca/internal/adapters/folder"
 	"overscan.gureet.ca/internal/adapters/jellyfin"
@@ -41,6 +39,7 @@ import (
 	"overscan.gureet.ca/internal/netguard"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
+	"overscan.gureet.ca/internal/textclean"
 )
 
 // Limits on what a refresh reads.
@@ -1132,18 +1131,6 @@ func normalize(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
-// clean trims s, replaces control characters and runs of white space with
-// single spaces, and cuts it to maxTextLen bytes.
-func clean(s string) string {
-	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r)
-	}), " ")
-	if len(s) <= maxTextLen {
-		return s
-	}
-	n := maxTextLen
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return strings.TrimSpace(s[:n])
-}
+// clean makes text from a source fit to show: see textclean.Clean. It cuts
+// s to maxTextLen bytes.
+func clean(s string) string { return textclean.Clean(s, maxTextLen) }

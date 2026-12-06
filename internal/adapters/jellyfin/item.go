@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"overscan.gureet.ca/internal/textclean"
 )
 
 // itemJSON is an item as Jellyfin writes it: names in PascalCase, IDs as 32
@@ -58,7 +60,7 @@ func decodeItem(raw json.RawMessage) (Item, bool) {
 		Name:       clean(j.Name, 300),
 		Type:       j.Type,
 		AgeRating:  clean(j.OfficialRating, 20),
-		Plot:       strings.TrimSpace(strings.ToValidUTF8(j.Overview, "")),
+		Plot:       textclean.Marks(strings.TrimSpace(strings.ToValidUTF8(j.Overview, ""))),
 		Container:  Extension(j.Container),
 		Poster:     clean(j.ImageTags["Primary"], 64),
 		SeasonName: clean(j.SeasonName, 120),

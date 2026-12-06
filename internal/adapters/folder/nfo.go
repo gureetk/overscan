@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"overscan.gureet.ca/internal/textclean"
 )
 
 // Info is what an .nfo file beside a video says about it, in the format
@@ -210,13 +212,13 @@ func names(list []string, n int) []string {
 
 // short cleans a short piece of text: one line, at most maxShortLen bytes.
 func short(s string) string {
-	s = strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " ")
+	s = textclean.Marks(strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " "))
 	return truncate(s, maxShortLen)
 }
 
 // text cleans a longer piece of text, keeping its lines.
 func text(s string, n int) string {
-	s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
+	s = textclean.Marks(strings.TrimSpace(strings.ToValidUTF8(s, "")))
 	return truncate(s, n)
 }
 
