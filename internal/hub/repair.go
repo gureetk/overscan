@@ -463,6 +463,13 @@ func (r *repairSink) run() bool {
 	return true
 }
 
+// viewerWriteError is why a copy from ffmpeg to the player ended when a write
+// to the player failed, which is not a failure of ffmpeg.
+type viewerWriteError struct{ err error }
+
+func (e *viewerWriteError) Error() string { return "a write to the player failed: " + e.err.Error() }
+func (e *viewerWriteError) Unwrap() error { return e.err }
+
 // copyOut sends what ffmpeg writes to the player until ffmpeg stops or the
 // player goes away, which stops ffmpeg.
 func (r *repairSink) copyOut(stdout io.Reader) {
@@ -478,7 +485,7 @@ func (r *repairSink) copyOut(stdout io.Reader) {
 		if n > 0 {
 			r.sent.Store(true)
 			if _, werr := r.w.Write(buf[:n]); werr != nil {
-				err = werr
+				err = &viewerWriteError{werr}
 				r.stop()
 				break
 			}
@@ -569,6 +576,13 @@ func (r *repairSink) stopped() error {
 	err := r.wait()
 	if r.ctx.Err() != nil {
 		return r.ctx.Err()
+	}
+	// A write to the player failed, and ffmpeg was stopped for it: ffmpeg did
+	// nothing wrong, so nothing is tried again, and no job is marked as one
+	// that fails.
+	var viewer *viewerWriteError
+	if errors.As(err, &viewer) {
+		return viewer.err
 	}
 	if !r.sent.Load() && r.keeping {
 		if len(r.jobs) > 0 {
