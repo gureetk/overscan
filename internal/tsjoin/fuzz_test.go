@@ -5,6 +5,7 @@ package tsjoin
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -14,8 +15,10 @@ import (
 )
 
 // FuzzJoin joins whatever it is given, cut into pieces and written in
-// parts: the joiner must not fail, and what it sends must be whole
-// packets, each with its sync byte, whose continuity counters run on.
+// parts: the joiner must not fail, must not wait longer at once than
+// maxWait, and must send nothing of a piece that ends with no picture; and
+// what it sends must be whole packets, each with its sync byte, whose
+// continuity counters run on.
 func FuzzJoin(f *testing.F) {
 	// Small pieces, so that the fuzzer's mutations reach every part: a few
 	// pictures of a few bytes, each with a frame of sound.
@@ -37,13 +40,18 @@ func FuzzJoin(f *testing.F) {
 		size := int(part%4096) + 1
 		var out bytes.Buffer
 		start := time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC)
+		var longest time.Duration
 		j := New(context.Background(), &out, Options{Start: start, Lead: 3 * time.Second,
-			Now:   func() time.Time { return start },
-			Sleep: func(context.Context, time.Duration) error { return nil }})
+			Now: func() time.Time { return start },
+			Sleep: func(_ context.Context, d time.Duration) error {
+				longest = max(longest, d)
+				return nil
+			}})
 		each := len(data)/n + 1
 		for k := 0; k < n && k*each < len(data); k++ {
 			piece := data[k*each : min(len(data), (k+1)*each)]
 			j.Piece(time.Duration(k) * time.Second)
+			before := out.Len()
 			for len(piece) > 0 {
 				w := min(size, len(piece))
 				if _, err := j.Write(piece[:w]); err != nil {
@@ -51,7 +59,12 @@ func FuzzJoin(f *testing.F) {
 				}
 				piece = piece[w:]
 			}
-			_ = j.End()
+			if err := j.End(); errors.Is(err, ErrNoPicture) && out.Len() != before {
+				t.Fatalf("a piece with no picture sent %d bytes", out.Len()-before)
+			}
+		}
+		if longest > maxWait {
+			t.Fatalf("waited %v at once, more than %v", longest, maxWait)
 		}
 		b := out.Bytes()
 		if len(b)%packetSize != 0 {

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -285,6 +286,120 @@ func TestJoinPieceWithoutPicture(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Errorf("sent %d bytes of a piece without a picture", out.Len())
+	}
+}
+
+// waitLog is a joiner that records how long it waits, and moves its clock
+// by that.
+func waitLog(out io.Writer, start time.Time) (j *Joiner, longest, total *time.Duration) {
+	now := start
+	longest, total = new(time.Duration), new(time.Duration)
+	j = New(context.Background(), out, Options{Start: start, Lead: time.Second,
+		Now: func() time.Time { return now },
+		Sleep: func(_ context.Context, d time.Duration) error {
+			*longest = max(*longest, d)
+			*total += d
+			now = now.Add(d)
+			return nil
+		}})
+	return j, longest, total
+}
+
+// One picture whose timestamp puts it hours ahead, as a file with a wrong
+// one can have, is waited for no longer than maxWait, whatever the length of
+// its piece; the pictures after it, which go back to their own times, are
+// not held up.
+func TestJoinCutsTheWaitForAWildTimestamp(t *testing.T) {
+	var out bytes.Buffer
+	j, longest, total := waitLog(&out, time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC))
+	m := tstest.New()
+	m.Pictures(0, 9, "one")
+	m.Picture(10*3600*clockRate, tstest.Content(10, "one"))
+	m.Pictures(11, 12, "one")
+	j.Piece(0)
+	j.Write(m.Bytes())
+	if err := j.End(); err != nil {
+		t.Fatalf("End() = %v", err)
+	}
+	if *longest > maxWait || *total > maxWait+time.Second {
+		t.Errorf("waited %v at once, %v in all; the most is %v", *longest, *total, maxWait)
+	}
+}
+
+// A timestamp that jumps and goes on from there, as a file's can, is waited
+// for once: the pictures after it keep their cadence from it, and none of
+// them waits for the hours that the jump says.
+func TestJoinWaitsOnceForAJumpThatGoesOn(t *testing.T) {
+	var out bytes.Buffer
+	j, longest, total := waitLog(&out, time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC))
+	m := tstest.New()
+	m.Pictures(0, 9, "one")
+	for i := range 100 { // 4 s of pictures, 10 hours on
+		m.Picture(10*3600*clockRate+int64(i)*tstest.Frame, tstest.Content(10+i, "one"))
+	}
+	j.Piece(0)
+	j.Write(m.Bytes())
+	if err := j.End(); err != nil {
+		t.Fatalf("End() = %v", err)
+	}
+	// The wait for the jump, and the pictures after it at the pace they play.
+	if *longest > maxWait || *total > maxWait+4*time.Second {
+		t.Errorf("waited %v at once, %v in all; the most is %v and 4 s of pictures", *longest, *total, maxWait)
+	}
+	// And the next piece, placed after the last picture, waits for nothing.
+	before := *total
+	m = tstest.New()
+	m.Pictures(0, 9, "two")
+	j.Piece(0)
+	j.Write(m.Bytes())
+	j.End()
+	if *total-before > time.Second {
+		t.Errorf("the piece after waited %v", *total-before)
+	}
+}
+
+// A video PID that is the PMT's own is not one: its packets are tables, and
+// nothing is sent of a piece that names it.
+func TestJoinRefusesAVideoPIDOfATable(t *testing.T) {
+	var out bytes.Buffer
+	j := noWait(&out)
+	m := tstest.Bare()
+	pat := []byte{0x00, 0xB0, 13, 0x00, 0x01, 0xC1, 0, 0, 0x00, 0x01, 0xE0 | tstest.PMTPID>>8, tstest.PMTPID & 0xFF, 0, 0, 0, 0}
+	m.Packet(0, true, append([]byte{0}, pat...), 0)
+	streams := []byte{0x1B, 0xE0 | tstest.PMTPID>>8, tstest.PMTPID & 0xFF, 0xF0, 0}
+	pmt := append([]byte{0x02, 0xB0, byte(9 + len(streams) + 4), 0x00, 0x01, 0xC1, 0, 0, 0xE0 | tstest.PMTPID>>8, tstest.PMTPID & 0xFF, 0xF0, 0}, streams...)
+	m.Packet(tstest.PMTPID, true, append([]byte{0}, append(pmt, 0, 0, 0, 0)...), 0)
+	for i := range 5 {
+		pts := int64(i) * tstest.Frame
+		pes := append([]byte{0, 0, 1, 0xE0, 0, 0, 0x80, 0x80, 5, 0x21 | byte(pts>>29)&0x0E, byte(pts >> 22), 0x01 | byte(pts>>14)&0xFE, byte(pts >> 7), 0x01 | byte(pts<<1)&0xFE}, tstest.Content(i, "one")[:100]...)
+		m.Packet(tstest.PMTPID, true, pes, 0)
+	}
+	j.Piece(0)
+	if _, err := j.Write(m.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.End(); !errors.Is(err, ErrNoPicture) || out.Len() != 0 {
+		t.Errorf("End() = %v after %d bytes, want ErrNoPicture and none", err, out.Len())
+	}
+}
+
+func TestJoinSendsNothingOfAPieceWithoutAPicture(t *testing.T) {
+	var out bytes.Buffer
+	j := noWait(&out)
+	m := tstest.New()
+	// Sound for longer than the joiner holds a piece for, and no picture.
+	for i := range 2 * maxHold {
+		m.AudioFrame(int64(i)*clockRate/50, tstest.AudioContent(i, "one"))
+	}
+	j.Piece(0)
+	if _, err := j.Write(m.Bytes()); err != nil {
+		t.Fatalf("Write() = %v", err)
+	}
+	if err := j.End(); !errors.Is(err, ErrNoPicture) {
+		t.Errorf("End() = %v, want ErrNoPicture", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("sent %d bytes of a piece with sound alone", out.Len())
 	}
 }
 
