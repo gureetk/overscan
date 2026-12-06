@@ -193,6 +193,36 @@ func TestOwnChannelsAPI(t *testing.T) {
 	rec = ta.apiDo("PATCH", path, `{"logo": "file:///etc/passwd"}`, c, h...)
 	apiErrorOf(t, rec, http.StatusBadRequest, "bad_channel")
 
+	// A change whose picks or order are refused is checked first and saves
+	// none of it: not the name, and nothing is told of it.
+	hub.changed = nil
+	told := own.changed
+	for _, bad := range []string{
+		`"picks": [{"kind": "season", "title": 1}]`,
+		`"picks": [{"kind": "film", "title": 999999}]`,
+		fmt.Sprintf(`"picks": [{"kind": "film", "title": %d}]`, ids["Provider Harbour"]),
+		`"order": "backwards"`,
+	} {
+		rec = ta.apiDo("PATCH", path, `{"name": "Late Films", `+bad+`}`, c, h...)
+		apiErrorOf(t, rec, http.StatusBadRequest, "bad_channel")
+	}
+	if got, err := ta.st.OwnChannel(context.Background(), made.ID); err != nil || got.Name != "Evening Films" {
+		t.Errorf("after a refused change: %+v, %v", got, err)
+	}
+	if len(hub.changed) != 0 || own.changed != told {
+		t.Errorf("a refused change was told: hub %v, playout %d, was %d", hub.changed, own.changed, told)
+	}
+	// A change that is allowed saves the name, the picks and the order.
+	rec = ta.apiDo("PATCH", path, fmt.Sprintf(`{"name": "Late Films", "order": "shuffled", "picks": [{"kind": "series", "title": %d}]}`,
+		ids["Coastline"]), c, h...)
+	if got, err := ta.st.OwnChannel(context.Background(), made.ID); rec.Code != http.StatusOK || err != nil || got.Name != "Late Films" ||
+		got.Order != "shuffled" || len(got.Picks) != 1 || got.Picks[0].Kind != store.PickSeries {
+		t.Errorf("a change of the name, the order and the picks: %d %s, %+v, %v", rec.Code, rec.Body, got, err)
+	}
+	if rec = ta.apiDo("PATCH", path, `{"name": "Evening Films", "order": "listed"}`, c, h...); rec.Code != http.StatusOK {
+		t.Errorf("a change back: %d %s", rec.Code, rec.Body)
+	}
+
 	hub.changed = nil
 	rec = ta.apiDo("PUT", path+"/picks", fmt.Sprintf(`[{"kind": "series", "title": %d}]`, ids["Coastline"]), c, h...)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name": "Coastline"`) {

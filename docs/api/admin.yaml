@@ -3537,6 +3537,8 @@ paths:
         replace what its main list plays, as `PUT /own-channels/{id}/picks`
         does; with `order`, its main list plays in that order, and its
         schedule is laid out again from the end of the programme on now.
+        The picks and the order are checked before anything is saved: if
+        either is refused, the name and the other settings stay as they were.
       security:
         - session: []
           csrf: []

@@ -326,6 +326,53 @@ func ownEntry(t *testing.T, s *Store, id int64) int64 {
 // what a source that is turned off lists stays picked, plays again once it
 // is on, and is not offered to pick meanwhile. A title that its source no
 // longer lists locks nothing.
+// CheckOwnPicks refuses what SetOwnPicks refuses, with the same words, and
+// writes nothing.
+func TestCheckOwnPicksAgreesWithSetOwnPicks(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	titles, _, _, _ := ownLibrary(t, s)
+	id, err := s.AddOwnChannel(ctx, OwnChannel{Name: "Evening Films", Profile: "h264-720p", Rate: OwnRate24}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	many := make([]OwnPick, MaxOwnPicks+1)
+	for i := range many {
+		many[i] = OwnPick{Kind: PickFilm, TitleID: titles["Quiet Harbour"]}
+	}
+	for name, tc := range map[string]struct {
+		picks []OwnPick
+		ok    bool
+	}{
+		"a film and a series":       {[]OwnPick{{Kind: PickFilm, TitleID: titles["Quiet Harbour"]}, {Kind: PickSeries, TitleID: titles["Coastline"]}}, true},
+		"none":                      {nil, true},
+		"too many":                  {many, false},
+		"a title that is not there": {[]OwnPick{{Kind: PickFilm, TitleID: 999999}}, false},
+		"a provider's film":         {[]OwnPick{{Kind: PickFilm, TitleID: titles["Provider Film"]}}, false},
+		"a season below 0":          {[]OwnPick{{Kind: PickSeason, TitleID: titles["Coastline"], Season: -1}}, false},
+	} {
+		checked := s.CheckOwnPicks(ctx, tc.picks)
+		var pe, pe2 *PickError
+		if tc.ok != (checked == nil) || (!tc.ok && !errors.As(checked, &pe)) {
+			t.Errorf("%s: CheckOwnPicks says %v", name, checked)
+			continue
+		}
+		set := s.SetOwnPicks(ctx, id, tc.picks, at)
+		if tc.ok != (set == nil) || (!tc.ok && (!errors.As(set, &pe2) || pe.Text != pe2.Text)) {
+			t.Errorf("%s: CheckOwnPicks says %v, SetOwnPicks says %v", name, checked, set)
+		}
+	}
+	// Checking writes nothing: the last list that was set is the one kept.
+	if err := s.SetOwnPicks(ctx, id, []OwnPick{{Kind: PickFilm, TitleID: titles["Quiet Harbour"]}}, at); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.CheckOwnPicks(ctx, []OwnPick{{Kind: PickSeries, TitleID: titles["Coastline"]}})
+	if c, err := s.OwnChannel(ctx, id); err != nil || len(c.Picks) != 1 || c.Picks[0].Kind != PickFilm {
+		t.Errorf("after a check: %+v, %v", c.Picks, err)
+	}
+}
+
 func TestOwnChannelKeepsToSourcesThatAreOn(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()

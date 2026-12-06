@@ -783,6 +783,15 @@ func (a *Admin) apiChangeOwnChannel(w http.ResponseWriter, r *http.Request, s st
 		return
 	}
 	c, err := a.store.OwnChannel(r.Context(), id)
+	// The picks and the order are checked before the settings are saved, so
+	// that a change that is refused changes nothing, and the playout and
+	// the hub have nothing to be told.
+	if err == nil && body.Picks != nil {
+		err = a.store.CheckOwnPicks(r.Context(), ownPicks(body.Picks))
+	}
+	if err == nil && body.Order != nil {
+		err = store.CheckOwnOrder(*body.Order)
+	}
 	if err == nil {
 		body.apply(&c)
 		err = a.store.ChangeOwnChannel(r.Context(), c, a.now())
