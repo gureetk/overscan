@@ -141,6 +141,31 @@ func TestOwnChannelsAPI(t *testing.T) {
 	}
 	path := "own-channels/" + strconv.FormatInt(made.ID, 10)
 
+	// The profile that it plays with counts it among its uses.
+	var profile apiTranscodeProfile
+	rec = ta.apiDo("GET", "transcode-profiles/h264-720p", "", c)
+	if err := json.Unmarshal(rec.Body.Bytes(), &profile); err != nil || profile.Uses.OwnChannels != 1 ||
+		!strings.Contains(rec.Body.String(), `"own_channels": 1`) {
+		t.Errorf("the profile's uses: %d %s, %v", rec.Code, rec.Body, err)
+	}
+	var profiles struct{ Profiles []apiTranscodeProfile }
+	rec = ta.apiDo("GET", "transcode-profiles", "", c)
+	if err := json.Unmarshal(rec.Body.Bytes(), &profiles); err != nil {
+		t.Fatalf("the profiles: %d %s, %v", rec.Code, rec.Body, err)
+	}
+	var listed bool
+	for _, p := range profiles.Profiles {
+		if p.Name == "h264-720p" {
+			listed = true
+			if p.Uses.OwnChannels != 1 {
+				t.Errorf("the list's uses of the profile: %+v", p.Uses)
+			}
+		}
+	}
+	if !listed {
+		t.Errorf("the profile is not in the list: %s", rec.Body)
+	}
+
 	rec = ta.apiDo("GET", "own-channels", "", c)
 	var list []apiOwnChannel
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list) != 1 || list[0].Picks != nil {

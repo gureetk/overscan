@@ -140,11 +140,14 @@ type apiTranscodeUses struct {
 	Titles         int  `json:"titles"`
 	Shelves        int  `json:"shelves"`
 	FilmsAndSeries bool `json:"films_and_series"`
+	// OwnChannels counts the household's own channels whose stream it
+	// makes (D158).
+	OwnChannels int `json:"own_channels"`
 }
 
 func transcodeProfileBody(p streamprofile.Profile, u store.ProfileUses) apiTranscodeProfile {
 	out := apiTranscodeProfile{Name: p.Name, Fixed: !p.Made, Label: p.Label, Describes: p.Describe(),
-		Uses: apiTranscodeUses{u.Accounts, u.Devices, u.Channels, u.Groups, u.LiveTV, u.Titles, u.Shelves, u.FilmsAndSeries}}
+		Uses: apiTranscodeUses{u.Accounts, u.Devices, u.Channels, u.Groups, u.LiveTV, u.Titles, u.Shelves, u.FilmsAndSeries, u.OwnChannels}}
 	if p.Made {
 		out.Codec, out.MaxLines, out.Quality, out.MaxKbps = &p.Codec, &p.MaxLines, &p.Quality, &p.MaxKbps
 		out.FrameRate, out.Deinterlace, out.HDRToSDR, out.Sound = &p.FrameRate, &p.Deinterlace, &p.ToneMap, &p.Sound
