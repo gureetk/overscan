@@ -19,6 +19,7 @@ package hub
 
 import (
 	"cmp"
+	"container/list"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -197,14 +198,19 @@ type Hub struct {
 	playerLinks map[playerTitle]string
 	// cutLinks are the tokens of players' HLS of channels, so that a
 	// player that asks for a channel's playlist again goes on with its
-	// session (D153).
-	cutLinks map[playerEntry]string
+	// session (D153). There are at most maxCutLinks, the oldest out first:
+	// cutOrder lists their keys, the oldest at the front, and cutTidied is
+	// when the hub last looked for those that no longer hold.
+	cutLinks  map[playerEntry]*cutLink
+	cutOrder  *list.List
+	cutTidied time.Time
 	// stopped are the nonces of players' HLS that the hub stopped, until
 	// their tokens, which the players hold, expire: they start nothing.
-	stopped     map[uint64]time.Time
-	unrelayable map[int64]time.Time // channels whose HLS the relay could not follow, by ID, until when (D61)
-	shared      map[int64]*session  // the shared tuners that run, by channel ID (D93)
-	failing     map[int64]time.Time // channels whose streams failed to start, by ID, until when (D109)
+	stopped       map[uint64]time.Time
+	stoppedTidied time.Time
+	unrelayable   map[int64]time.Time // channels whose HLS the relay could not follow, by ID, until when (D61)
+	shared        map[int64]*session  // the shared tuners that run, by channel ID (D93)
+	failing       map[int64]time.Time // channels whose streams failed to start, by ID, until when (D109)
 	// closing are the ended sessions whose answers from their sources are
 	// not all closed yet.
 	closing map[*session]struct{}
@@ -242,7 +248,8 @@ func New(st *store.Store, log *slog.Logger, version string, sources map[int64]So
 
 		unrelayable: map[int64]time.Time{},
 		playerLinks: map[playerTitle]string{},
-		cutLinks:    map[playerEntry]string{},
+		cutLinks:    map[playerEntry]*cutLink{},
+		cutOrder:    list.New(),
 		stopped:     map[uint64]time.Time{},
 		shared:      map[int64]*session{},
 		failing:     map[int64]time.Time{},
