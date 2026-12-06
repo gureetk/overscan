@@ -1139,6 +1139,13 @@ func (h *Hub) lookup(nonce uint64) *session {
 // It serves /vod/<token>.<ext>, a film or an episode, and
 // /archive/<token>.ts, a past programme, too.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	sw := newStallWriter(w, playerStall)
+	defer sw.done()
+	h.route(sw, r)
+}
+
+// route serves a request for the hub's addresses.
+func (h *Hub) route(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	guard(w.Header())
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/vod/"); ok {
