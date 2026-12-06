@@ -366,6 +366,43 @@ func TestLastSeenIsWrittenAtMostOnceAMinute(t *testing.T) {
 	}
 }
 
+// A request that sends an address and no token proves nothing, so the model
+// that it reports is not kept; the model that comes with a token is.
+func TestModelIsKeptOnlyWithAToken(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.approve(macA)
+	model := func() string {
+		d, err := h.store.Device(ctx, macA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Model
+	}
+	asModel := func(m string) []string { return []string{"X-User-Agent", "Model: " + m + "; Link: Ethernet"} }
+
+	var js struct{ Token string }
+	h.js(h.call("type=stb&action=handshake&token=", macA, "", asModel("Made up")...), &js)
+	if got := model(); got != "" {
+		t.Errorf("the model after a handshake is %q, want none", got)
+	}
+	for _, token := range []string{"", "a wrong token"} {
+		h.now = h.now.Add(2 * time.Minute)
+		h.call("type=watchdog&action=get_events", macA, token, asModel("Made up")...)
+		if got := model(); got != "" {
+			t.Errorf("the model after a request with the token %q is %q, want none", token, got)
+		}
+	}
+	h.call("type=watchdog&action=get_events", macA, js.Token, asModel("MAG322")...)
+	if got := model(); got != "MAG322" {
+		t.Errorf("the model after a request with its token is %q, want MAG322", got)
+	}
+	h.call("type=watchdog&action=get_events", macA, "a wrong token", asModel("Made up")...)
+	if got := model(); got != "MAG322" {
+		t.Errorf("a request with a wrong token changed the model to %q", got)
+	}
+}
+
 func TestPostAndMethods(t *testing.T) {
 	h := newHarness(t)
 	h.approve(macA)
