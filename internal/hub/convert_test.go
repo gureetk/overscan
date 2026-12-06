@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -172,10 +173,15 @@ func TestConvertFilm(t *testing.T) {
 	}
 
 	// The box asks where the stream from 5 s starts: at the picture at
-	// 4 s, which is 4.021 s into the file, whose clocks start 21 ms early
-	// for the AAC track's priming.
-	if at := h.startAt(pb, "5"); at != 4.021 {
-		t.Errorf("start from 5 s at %v, want 4.021", at)
+	// 4 s, which is that far into the file counted from where its clocks
+	// start, which ffprobe says: a few milliseconds early, for the AAC
+	// track's priming, with some versions of ffmpeg, and not early with
+	// others.
+	clip := probeFile(t, h.files.content)
+	if want := 4 - clip.Start; math.Abs(clip.Start) > 0.1 {
+		t.Fatalf("the clip's clocks start at %v", clip.Start)
+	} else if at := h.startAt(pb, "5"); math.Abs(at-want) > 0.0015 {
+		t.Errorf("start from 5 s at %v, want %v", at, want)
 	}
 	if at := h.startAt(pb, "0"); at != 0 {
 		t.Errorf("start from 0 at %v", at)

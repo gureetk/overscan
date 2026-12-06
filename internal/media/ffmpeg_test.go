@@ -82,15 +82,18 @@ func TestConvertWithFFmpeg(t *testing.T) {
 	}
 
 	// Asked for 5 s in, the stream starts at the picture before: the test
-	// pattern has one every 2 s. The file's clocks start 21 ms before its
-	// start, for the AAC track's priming. Its video has B-frames, which
-	// make ffmpeg seek a little earlier than asked.
-	if info.Start != -0.021 {
+	// pattern has one every 2 s. The file's clocks start a few milliseconds
+	// before its start, for the AAC track's priming, with some versions of
+	// ffmpeg (21 ms with 6.1), and not before it with others, so the
+	// picture is at 4 s from where they start. Its video has B-frames,
+	// which make ffmpeg seek a little earlier than asked.
+	if math.Abs(info.Start) > 0.1 {
 		t.Fatalf("file starts at %v on its clocks", info.Start)
 	}
+	want := 4 - info.Start
 	at, ok := info.ParseKeyframe(run(t, ffprobe, info.KeyframeArgs(input, plan.Video, 5)...))
-	if !ok || math.Abs(at-4.021) > 1e-9 {
-		t.Fatalf("keyframe at %v, %v; want 4.021", at, ok)
+	if !ok || math.Abs(at-want) > 1e-6 {
+		t.Fatalf("keyframe at %v, %v; want %v", at, ok, want)
 	}
 	out := filepath.Join(dir, "out.ts")
 	stream := run(t, ffmpeg, plan.Args(input, at)...)
@@ -105,7 +108,7 @@ func TestConvertWithFFmpeg(t *testing.T) {
 		t.Errorf("made %s", got.Summary())
 	}
 	if got.Duration < 7.9 || got.Duration > 8.1 {
-		t.Errorf("made %v s, want the 8 s from the picture at 4.021 s", got.Duration)
+		t.Errorf("made %v s, want the 8 s from the picture at %v s", got.Duration, want)
 	}
 }
 
