@@ -196,11 +196,20 @@ func (s *Store) RemoveOwnBlock(ctx context.Context, id, block int64, at time.Tim
 	})
 }
 
+// CheckOwnOrder returns a *PickError unless order is one that a list plays
+// in.
+func CheckOwnOrder(order string) error {
+	if !ValidOrder(order) {
+		return &PickError{Text: "A list plays in the order listed, shuffled, or with its shows mixed."}
+	}
+	return nil
+}
+
 // SetOwnOrder sets the order in which an own channel's main list plays,
 // and lays its schedule out again from the end of the programme on at at.
 func (s *Store) SetOwnOrder(ctx context.Context, id int64, order string, at time.Time) error {
-	if !ValidOrder(order) {
-		return &PickError{Text: "A list plays in the order listed, shuffled, or with its shows mixed."}
+	if err := CheckOwnOrder(order); err != nil {
+		return err
 	}
 	return s.changeBlocks(ctx, id, at, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "UPDATE own_channels SET play_order = ? WHERE id = ?", order, id)

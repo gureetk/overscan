@@ -446,6 +446,37 @@ func (s *Store) SetOwnPicks(ctx context.Context, id int64, picks []OwnPick, at t
 	return s.setOwnPicks(ctx, id, 0, picks, at)
 }
 
+// tooManyPicks returns a *PickError if a list would have more picks than it
+// plays.
+func tooManyPicks(picks []OwnPick) error {
+	if len(picks) > MaxOwnPicks {
+		return &PickError{Text: fmt.Sprintf("A list plays at most %d picks.", MaxOwnPicks)}
+	}
+	return nil
+}
+
+// CheckOwnPicks returns a *PickError if SetOwnPicks would refuse picks, and
+// changes nothing, so that a change of several things can be refused before
+// any of them is saved.
+func (s *Store) CheckOwnPicks(ctx context.Context, picks []OwnPick) error {
+	if err := tooManyPicks(picks); err != nil {
+		return err
+	}
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		for _, p := range picks {
+			if err := checkPick(ctx, tx, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	var pe *PickError
+	if err != nil && !errors.As(err, &pe) {
+		return fmt.Errorf("store: check picks: %w", err)
+	}
+	return err
+}
+
 // SetOwnBlockPicks replaces what a block of an own channel plays, as
 // SetOwnPicks does for its main list. ErrNotFound says that the channel
 // has no such block.
@@ -459,8 +490,8 @@ func (s *Store) SetOwnBlockPicks(ctx context.Context, id, block int64, picks []O
 // setOwnPicks replaces the picks of an own channel's list: its main list
 // for block 0.
 func (s *Store) setOwnPicks(ctx context.Context, id, block int64, picks []OwnPick, at time.Time) error {
-	if len(picks) > MaxOwnPicks {
-		return &PickError{Text: fmt.Sprintf("A list plays at most %d picks.", MaxOwnPicks)}
+	if err := tooManyPicks(picks); err != nil {
+		return err
 	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, "UPDATE own_channels SET changed_at = ? WHERE id = ?", formatTime(at), id)
