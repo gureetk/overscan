@@ -5119,7 +5119,7 @@ components:
           description: The first sound track as AAC in stereo or Dolby Digital, or every sound track as the source sends it.
         uses:
           type: object
-          required: [accounts, devices, channels, groups, live_tv, titles, shelves, films_and_series]
+          required: [accounts, devices, channels, groups, live_tv, titles, shelves, films_and_series, own_channels]
           properties:
             accounts:
               type: integer
@@ -5139,6 +5139,9 @@ components:
             films_and_series:
               type: boolean
               description: Films and series as a whole name it.
+            own_channels:
+              type: integer
+              description: The household's own channels whose stream it makes (D158).
     TranscodeProfileSettings:
       type: object
       additionalProperties: false
