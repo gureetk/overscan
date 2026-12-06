@@ -383,8 +383,10 @@ func (h *Hub) ownProgramme(t *session, j *tsjoin.Joiner, prog store.OwnProgramme
 	s := itemSession(h.sign(c), item)
 	s.ownRead = true
 	if _, err := h.admit(c, s); err != nil {
-		h.log.Warn("the source of a programme of a channel of the household's own has no free connection; its card plays for its time",
-			append(about, "source", h.source(item.SourceID).Name, "error", err)...)
+		if !errors.Is(err, errStopping) {
+			h.log.Warn("the source of a programme of a channel of the household's own has no free connection; its card plays for its time",
+				append(about, "source", h.source(item.SourceID).Name, "error", err)...)
+		}
 		return
 	}
 	defer func() {

@@ -384,6 +384,8 @@ func (h *Hub) noPlace(w http.ResponseWriter, s *session, err error) {
 func (h *Hub) refused(w http.ResponseWriter, err error, what, name string, sourceID, deviceID int64) {
 	src := h.source(sourceID)
 	switch {
+	case errors.Is(err, errStopping):
+		http.Error(w, "the server is stopping", http.StatusServiceUnavailable)
 	case errors.Is(err, ErrAccountLimit):
 		h.log.Warn("stream refused: the account plays as many streams as it may", what, name, "source", src.Name,
 			"device", deviceID)
