@@ -191,3 +191,12 @@ func FuzzParseProbe(f *testing.F) {
 		_ = Decide(info, MAG322).Args("http://127.0.0.1:1/in/x", 1)
 	})
 }
+
+// Text from a source keeps none of the marks that change the direction of
+// text around it, as in every other place that cleans it (textclean).
+func TestCleanTakesDirectionMarksOut(t *testing.T) {
+	const marked = "Eve\u202ening \u2066News\u2069\u200f"
+	if got := clean(marked, 100); got != "Evening News" {
+		t.Errorf("got %+q", got)
+	}
+}

@@ -404,3 +404,24 @@ func FuzzDecodeItem(f *testing.F) {
 		}
 	})
 }
+
+// Text from a source keeps none of the marks that change the direction of
+// text around it, as in every other place that cleans it (textclean).
+func TestCleanTakesDirectionMarksOut(t *testing.T) {
+	const marked = "Eve\u202ening \u2066News\u2069\u200f"
+	if got := clean(marked, 100); got != "Evening News" {
+		t.Errorf("got %+q", got)
+	}
+}
+
+// A summary keeps its lines, and none of the marks that change the direction
+// of text.
+func TestSummaryTakesDirectionMarksOut(t *testing.T) {
+	it, ok := decodeItem(json.RawMessage(`{"ratingKey":"1","title":"Evening News","type":"movie","summary":"First‮ line\nSecond⁦ line⁩"}`))
+	if !ok {
+		t.Fatal("the item was not taken")
+	}
+	if it.Plot != "First line\nSecond line" {
+		t.Errorf("plot %+q", it.Plot)
+	}
+}

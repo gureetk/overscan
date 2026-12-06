@@ -220,3 +220,12 @@ func TestParseDate(t *testing.T) {
 		}
 	}
 }
+
+// Text from a source keeps none of the marks that change the direction of
+// text around it, as in every other place that cleans it (textclean).
+func TestCleanTakesDirectionMarksOut(t *testing.T) {
+	const marked = "Eve\u202ening \u2066News\u2069\u200f"
+	if got := clean(marked, 100); got != "Evening News" {
+		t.Errorf("got %+q", got)
+	}
+}

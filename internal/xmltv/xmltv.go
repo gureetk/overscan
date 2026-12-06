@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"overscan.gureet.ca/internal/textclean"
 )
 
 // Limits on what one element may hold. Longer text is cut, and a longer
@@ -441,19 +443,7 @@ func (p *parser) elementText() (string, error) {
 
 // Clean makes text fit to show and store: valid UTF-8 on one line, without
 // control characters, spaces collapsed, cut to at most n bytes.
-func Clean(s string, n int) string {
-	s = strings.ToValidUTF8(s, "")
-	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool {
-		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r < ' ' || r == 0x7f || r == 0xa0
-	}), " ")
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return strings.TrimSpace(s[:n])
-}
+func Clean(s string, n int) string { return textclean.Clean(s, n) }
 
 // ParseTime reads an XMLTV time: YYYYMMDDhhmmss, or a shorter start of it
 // down to the minute, then an optional zone as an offset such as +0100 or

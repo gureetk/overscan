@@ -115,3 +115,14 @@ func TestNFOTMDBID(t *testing.T) {
 		}
 	}
 }
+
+// What an NFO says keeps none of the marks that change the direction of
+// text.
+func TestNFOTextTakesDirectionMarksOut(t *testing.T) {
+	if got := short("Eve‮ning  ⁦News⁩"); got != "Evening News" {
+		t.Errorf("short: %+q", got)
+	}
+	if got := text("First‮ line\nSecond‏ line", 100); got != "First line\nSecond line" {
+		t.Errorf("text: %+q", got)
+	}
+}

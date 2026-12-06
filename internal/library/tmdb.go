@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"overscan.gureet.ca/internal/store"
+	"overscan.gureet.ca/internal/textclean"
 	"overscan.gureet.ca/internal/tmdb"
 )
 
@@ -245,7 +246,7 @@ func clip(s string, n int) string {
 			return ' '
 		}
 		return r
-	}, strings.TrimSpace(s))
+	}, textclean.Marks(strings.TrimSpace(s)))
 	if len(s) <= n {
 		return s
 	}

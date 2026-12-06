@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"overscan.gureet.ca/internal/netguard"
+	"overscan.gureet.ca/internal/textclean"
 )
 
 // DefaultModel is the model a client says it is when none is given: the
@@ -644,25 +645,9 @@ func withoutAddress(err error) error {
 	return err
 }
 
-// clean cuts s to at most n bytes of printable text.
-func clean(s string, n int) string {
-	s = strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f {
-			return -1
-		}
-		return r
-	}, s)
-	if len(s) > n {
-		s = s[:n]
-		for len(s) > 0 && s[len(s)-1]&0xc0 == 0x80 {
-			s = s[:len(s)-1]
-		}
-		if len(s) > 0 && s[len(s)-1] >= 0xc0 {
-			s = s[:len(s)-1]
-		}
-	}
-	return s
-}
+// clean makes text from a portal fit to show: see textclean.Clean. It cuts
+// s to at most n bytes.
+func clean(s string, n int) string { return textclean.Clean(s, n) }
 
 // resolve returns an address that the portal gives, which may be a path on
 // the portal, as an absolute http or https address; "" if it is neither.
