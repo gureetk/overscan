@@ -17,7 +17,7 @@ This is M12 as far as v1.5.0-alpha.4: channels, their guide, orders and blocks b
 - the **number** it would like in each lineup; where another channel has it, it goes after the highest;
 - a **profile**, which makes its stream ([transcoding.md](transcoding.md), *Profiles*): its codec, its quality, and its largest size, which is the channel's picture, 1080 lines where the profile keeps the source's size. Its sound is AAC in stereo, or Dolby Digital where the profile says so;
 - the **pictures a second**: 23.976, which suits most films and series, or 25 or 29.97, which suit programmes made for television. Every programme is made at that rate;
-- a **logo**, if you like: an address, shown with the channel in the lineups and on its card.
+- a **logo**, if you like: an address, shown with the channel in the lineups and on its card. The card draws PNG, JPEG and GIF logos. A WebP logo (a small one) can show in the lineups, but not on the card, which then has its plain ground.
 
 Its page opens once it is made. Search there for a film or a series, and add it; open a series' *Seasons and episodes* to add one season or one episode; or add a whole shelf. The channel plays what is listed, in order, and a series' or a season's episodes in their order, then from the top again. Move things up and down, or take them away; a change lays the schedule out again from the end of what plays now.
 

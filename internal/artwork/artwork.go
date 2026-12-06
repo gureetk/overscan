@@ -61,6 +61,10 @@ type Kind struct {
 	Name          string // in its path on Overscan, and its file's name
 	Width, Height int
 	JPEG          bool
+	// Drawn says that Overscan draws the picture itself, which it can do
+	// only with PNG, JPEG and GIF: a WebP picture is not kept as it came,
+	// for it would never be read.
+	Drawn bool
 }
 
 // The kinds of picture. A logo is about twice the size that the box's
@@ -74,7 +78,7 @@ var (
 	StillKind    = Kind{Name: "still", Width: 416, Height: 234, JPEG: true}
 	// CardKind is a channel's logo as the card of a channel of the
 	// household's own shows it, in the middle of its picture (D158).
-	CardKind = Kind{Name: "card", Width: 960, Height: 540}
+	CardKind = Kind{Name: "card", Width: 960, Height: 540, Drawn: true}
 )
 
 // jpegQuality is the quality that photographs are kept at.
@@ -253,7 +257,15 @@ func (c *Cache) GetWith(ctx context.Context, kind Kind, address string, read fun
 
 // kept returns the file kept for a picture, if there is one.
 func (c *Cache) kept(kind Kind, key string) (string, string, bool) {
-	for _, f := range kind.files(key) {
+	all := kind.files(key)
+	files := all[:]
+	if kind.Drawn {
+		// A WebP picture that an earlier version kept for a picture that
+		// Overscan draws would never be read: it is taken away.
+		os.Remove(filepath.Join(c.dir, all[1].name))
+		files = files[:1]
+	}
+	for _, f := range files {
 		file := filepath.Join(c.dir, f.name)
 		if _, err := os.Stat(file); err == nil {
 			return file, f.contentType, true
@@ -316,8 +328,13 @@ func (c *Cache) store(kind Kind, key string, read func() ([]byte, error)) error 
 		}
 		return c.write(kind.files(key)[0].name, out)
 	}
-	if isWebP(data) && len(data) <= maxPassBytes {
-		return c.write(kind.files(key)[1].name, data)
+	if isWebP(data) {
+		if kind.Drawn {
+			return fmt.Errorf("%w: it is a WebP picture, which Overscan cannot draw", ErrUnusable)
+		}
+		if len(data) <= maxPassBytes {
+			return c.write(kind.files(key)[1].name, data)
+		}
 	}
 	return ErrUnusable
 }
