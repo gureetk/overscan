@@ -571,3 +571,31 @@ func TestMemoryLimit(t *testing.T) {
 		t.Errorf("the environment over the file: %d, %v", cfg.MemoryLimitBytes(), err)
 	}
 }
+
+// A relative data_dir is made absolute where the configuration is loaded, so
+// that what is built on it, such as the address of an uploaded file, is an
+// absolute path.
+func TestRelativeDataDirIsMadeAbsolute(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for name, tc := range map[string]struct{ in, want string }{
+		"relative":   {"./data", filepath.Join(dir, "data")},
+		"bare":       {"data", filepath.Join(dir, "data")},
+		"with a dot": {"data/../more", filepath.Join(dir, "more")},
+		"absolute":   {"/srv/overscan", "/srv/overscan"},
+		"not clean":  {"/srv//overscan/", "/srv/overscan"},
+	} {
+		cfg, _, err := Load(writeFile(t, "data_dir: "+tc.in+"\n"), true, env(nil))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if cfg.DataDir != tc.want || !filepath.IsAbs(cfg.KeyPath()) || !filepath.IsAbs(cfg.RecordingsPath()) {
+			t.Errorf("%s: data_dir %q, key %q, recordings %q; want %q", name, cfg.DataDir, cfg.KeyPath(), cfg.RecordingsPath(), tc.want)
+		}
+	}
+	cfg, _, err := Load(writeFile(t, "data_dir: ./data\n"), true, env(map[string]string{"OVERSCAN_DATA_DIR": "./fromenv"}))
+	if err != nil || cfg.DataDir != filepath.Join(dir, "fromenv") || !filepath.IsAbs(cfg.KeyPath()) || !filepath.IsAbs(cfg.RecordingsPath()) {
+		t.Errorf("from the environment: data_dir %q, key %q, recordings %q, %v", cfg.DataDir, cfg.KeyPath(), cfg.RecordingsPath(), err)
+	}
+}

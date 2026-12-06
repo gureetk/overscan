@@ -44,7 +44,8 @@ listen: ":8080"
 # container of 512 MB that does not transcode.
 # memory_limit: "off"
 
-# Where Overscan keeps its database and the other files it writes.
+# Where Overscan keeps its database and the other files it writes. A
+# relative path is taken from where the server runs when it starts.
 data_dir: /var/lib/overscan
 
 # The key that encrypts the addresses in the database that can hold a

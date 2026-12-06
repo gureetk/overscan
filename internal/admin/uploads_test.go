@@ -324,3 +324,21 @@ func TestUploadGuide(t *testing.T) {
 		t.Errorf("the removed guide's file is still there: %v", err)
 	}
 }
+
+// A data directory given as a relative path still keeps uploads: their
+// address, which a source needs to be an absolute path, is made from where
+// the server runs.
+func TestUploadWithARelativeDataDir(t *testing.T) {
+	ta := newTestAdmin(t)
+	c, csrf, f := ta.withSources()
+	t.Chdir(t.TempDir())
+	ta.UseUploads("data")
+	playlist := []byte("#EXTM3U\n#EXTINF:-1 group-title=\"News\",One\nhttp://192.0.2.1/live/one.ts\n")
+	rec := ta.sendSourceForm("/admin/sources", sourceFormValues(csrf, "name", "uploaded", "test", "1"), "My Channels.m3u", playlist, c)
+	if rec.Code != http.StatusOK || len(f.tested) != 1 {
+		t.Fatalf("test: status %d, tested %+v\n%s", rec.Code, f.tested, rec.Body)
+	}
+	if tested := f.tested[0].URL; !filepath.IsAbs(tested) {
+		t.Errorf("the uploaded file's address %q is not an absolute path", tested)
+	}
+}
