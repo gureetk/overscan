@@ -319,6 +319,14 @@ func Load(path string, required bool, lookupEnv func(string) (string, bool)) (cf
 		}
 	}
 
+	// One absolute path for everything that builds on it: a relative
+	// data_dir would make the address of every upload a relative one, which
+	// a source refuses.
+	if cfg.DataDir != "" {
+		if abs, err := filepath.Abs(cfg.DataDir); err == nil {
+			cfg.DataDir = abs
+		}
+	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, false, fmt.Errorf("config: %w", err)
 	}

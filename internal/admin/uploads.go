@@ -124,8 +124,15 @@ func guideAddresses(ctx context.Context, st *store.Store) ([]string, error) {
 }
 
 // UseUploads gives the admin the data directory, in whose folders it keeps
-// uploaded files; without one, its forms take none.
-func (a *Admin) UseUploads(dataDir string) { a.uploads = dataDir }
+// uploaded files; without one, its forms take none. A relative directory
+// is taken from where the server runs now: a file's address must be an
+// absolute path.
+func (a *Admin) UseUploads(dataDir string) {
+	if abs, err := filepath.Abs(dataDir); err == nil && dataDir != "" {
+		dataDir = abs
+	}
+	a.uploads = dataDir
+}
 
 // uploadDir is the folder of uploaded files of a kind, "" for none.
 func (a *Admin) uploadDir(k uploadKind) string {
