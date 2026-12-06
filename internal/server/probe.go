@@ -109,8 +109,10 @@ func (s *Server) handleProbeReport(w http.ResponseWriter, r *http.Request) {
 
 	// Add what only the server sees: the HttpOnly cookie that the page's
 	// request brought from the run before, if any.
+	// JSON's null is valid and leaves the map nil, which has no room for
+	// what is added.
 	var full map[string]any
-	if err := json.Unmarshal(body, &full); err != nil {
+	if err := json.Unmarshal(body, &full); err != nil || full == nil {
 		http.Error(w, "the report is not a JSON object", http.StatusBadRequest)
 		return
 	}
