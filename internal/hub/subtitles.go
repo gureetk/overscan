@@ -5,7 +5,6 @@ package hub
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -44,6 +43,10 @@ func (h *Hub) serveSubtitle(w http.ResponseWriter, r *http.Request, s *session, 
 		return
 	}
 	cues, err := h.subtitleCues(r.Context(), s, n, (*tracks)[n])
+	if errors.Is(err, errNotPlaying) {
+		http.Error(w, "the subtitles are read while the title plays", http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		if r.Context().Err() == nil {
 			h.log.Warn("cannot read a title's subtitles", "title", s.channel, "source", h.source(s.sourceID).Name,
@@ -74,6 +77,9 @@ func (h *Hub) subtitleCues(ctx context.Context, s *session, n int, t subtitles.T
 	case t.File != "" && s.folder != "":
 		data, err = folder.ReadSidecar(s.folder, t.File)
 	case t.URL != "":
+		if !h.playing(s) {
+			return nil, errNotPlaying
+		}
 		data, err = h.fetchSubtitles(ctx, s, t.URL)
 	default:
 		err = errors.New("the track has no file or address")
@@ -93,28 +99,30 @@ func (h *Hub) subtitleCues(ctx context.Context, s *session, n int, t subtitles.T
 	return cues, nil
 }
 
+// errNotPlaying says that a title holds no place of its source's: it has
+// stopped, so its subtitles are not read from the source now.
+var errNotPlaying = errors.New("hub: the title is not playing")
+
+// playing reports whether s holds one of its source's places now: it plays,
+// or it was just let in and is about to.
+func (h *Hub) playing(s *session) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.holding(s, h.now())
+}
+
 // fetchSubtitles reads a subtitle track from a server's address, which
-// errors never quote.
+// errors never quote. The read is one of s's requests to its source, as a
+// film's are, so that the source's ended streams close first and it never
+// takes the place of a stream that plays.
 func (h *Hub) fetchSubtitles(ctx context.Context, s *session, address string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, subtitleTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	resp, err := h.get(ctx, s, address)
 	if err != nil {
-		return nil, errors.New("the subtitles' address is not valid")
-	}
-	ua := h.source(s.sourceID).UserAgent
-	if ua == "" {
-		ua = h.userAgent
-	}
-	req.Header.Set("User-Agent", ua)
-	resp, err := h.clientFor(s).Do(req)
-	if err != nil {
-		return nil, fetchError(err)
+		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the source answered %s", resp.Status)
-	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, subtitles.MaxBytes+1))
 	if err != nil {
 		return nil, fetchError(err)
