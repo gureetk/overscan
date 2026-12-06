@@ -554,6 +554,8 @@ export function describe(err: ApiError | null): string {
       return 'There are as many recordings to come as there may be. Cancel some first.';
     case 'overlaps':
       return 'The channel is already recording at that time.';
+    case 'being_recorded':
+      return "It is being recorded already, for another account.";
     case 'internal':
       return "The server failed. Its log says why.";
   }
