@@ -105,7 +105,14 @@ func (h *Hub) openChannel(w http.ResponseWriter, r *http.Request, c claims, toke
 			s, err := h.openShared(r.Context(), c, token, try)
 			switch {
 			case err == nil:
-				s.profile, s.profileBy = profile, profileBy
+				// Under the lock, which the Overview reads it with; and not
+				// again for a session that a repeated link found, whose
+				// profile is the same and which others may read.
+				h.mu.Lock()
+				if s.profile.Name != profile.Name || s.profileBy != profileBy {
+					s.profile, s.profileBy = profile, profileBy
+				}
+				h.mu.Unlock()
 				playing()
 				h.serveShift(w, r, s)
 				return
