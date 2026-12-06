@@ -527,7 +527,7 @@ paths:
                   description: The new label; an empty one clears it.
                 account_id:
                   type: integer
-                  description: The account it belongs to from now on.
+                  description: The account it belongs to from now on. What the device plays stops (D168).
                 profile_id:
                   type: integer
                   description: One of its account's profiles, which the device plays as from now on.
@@ -566,7 +566,7 @@ paths:
       tags: [devices]
       operationId: removeDevice
       summary: Remove a device
-      description: Forgets the device. If it connects again, it waits for approval again.
+      description: Forgets the device. What it plays stops (D168). If it connects again, it waits for approval again.
       security:
         - session: []
           csrf: []
@@ -651,7 +651,7 @@ paths:
       tags: [devices]
       operationId: blockDevice
       summary: Block a device
-      description: Refuses the device, adding it if it has not connected yet. A request to pair it is dropped; a paired box keeps its secret, for if it is approved again.
+      description: Refuses the device, adding it if it has not connected yet. A request to pair it is dropped; a paired box keeps its secret, for if it is approved again. What the device plays stops (D168).
       security:
         - session: []
           csrf: []
@@ -679,8 +679,8 @@ paths:
         approved with `approvePairing`. An approved device waits for
         approval again, with its account and its label, and a request to
         pair that waited under its address is dropped; a Stalker client
-        can use the address once it is approved with `approveDevice`. A
-        stream that the box plays goes on until it stops.
+        can use the address once it is approved with `approveDevice`. What
+        the box plays stops (D168).
       security:
         - session: []
           csrf: []

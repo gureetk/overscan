@@ -69,6 +69,7 @@ func newOwnHarness(t *testing.T, transcodes int) *ownHarness {
 	}
 	st.UseKey(secrets.NewRandomBox())
 	t.Cleanup(func() { _ = st.Close() })
+	approveDevices(t, st)
 	h.st = st
 	folder, err := st.AddSource(ctx, source.Settings{Name: "films", Type: source.TypeFolder, URL: dir})
 	if err != nil {

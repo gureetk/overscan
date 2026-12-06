@@ -156,6 +156,7 @@ func newArchiveHarness(t *testing.T, limit int) *archiveHarness {
 	}
 	st.UseKey(secrets.NewRandomBox())
 	t.Cleanup(func() { _ = st.Close() })
+	approveDevices(t, st)
 	h.store = st
 	one, err := st.AddSource(ctx, source.Settings{Name: "one", URL: "http://provider.example/one.m3u", MaxConnections: limit})
 	if err != nil {

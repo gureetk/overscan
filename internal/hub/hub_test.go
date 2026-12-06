@@ -82,6 +82,22 @@ func upstream(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// approveDevices approves the boxes numbered 1 to 20 for the household, so
+// that the device IDs that tests ask for links with are boxes that the hub
+// knows: it streams for none that is not approved.
+func approveDevices(t *testing.T, st *store.Store) {
+	t.Helper()
+	for i := 1; i <= 20; i++ {
+		d, err := st.ApproveDevice(context.Background(), fmt.Sprintf("00:1A:79:00:01:%02X", i), store.HouseholdAccount, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.ID != int64(i) {
+			t.Fatalf("box %d got the device ID %d", i, d.ID)
+		}
+	}
+}
+
 type harness struct {
 	t       *testing.T
 	hub     *Hub
@@ -136,6 +152,7 @@ func newHarnessWith(t *testing.T, limit int, base string, paths []string) *harne
 	}
 	st.UseKey(secrets.NewRandomBox())
 	t.Cleanup(func() { _ = st.Close() })
+	approveDevices(t, st)
 	srcID, err := st.AddSource(ctx, source.Settings{Name: "main", URL: "http://provider.example/main.m3u", MaxConnections: limit})
 	if err != nil {
 		t.Fatal(err)

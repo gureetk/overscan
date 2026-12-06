@@ -30,6 +30,9 @@ type Streams interface {
 	// StopSources ends what an account plays from sources it no longer
 	// uses (D114).
 	StopSources(accountID int64, u store.Sources, reason string) int
+	// StopDevice ends the streams of a box that was blocked, unpaired,
+	// removed or moved to another account.
+	StopDevice(deviceID int64, reason string) int
 	// StopStream ends the stream that Stream.ID names, and reports
 	// whether there was one (D138).
 	StopStream(id, reason string) bool

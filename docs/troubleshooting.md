@@ -42,7 +42,7 @@ What to check when something goes wrong, by what you see. [guide.md](guide.md) s
 
 **A box shows *Waiting for approval* without a code, and says that a request to pair under its MAC address waits already.** That request is kept for five minutes. It is the box's own if the box was restarted, or lost the server's answer, before it had kept its secret; otherwise another device asked under the same MAC address. If *Devices* shows a code that no box of yours shows, do not approve it. The box gets a code of its own within a few minutes, or at once after you remove the waiting device on *Devices*.
 
-**A box that was approved by its MAC address shows a code.** Approving a MAC address is for Stalker clients, and pairs nothing. Approve the code that the box shows. A box that was paired by mistake, or in place of a Stalker client, is unpaired on *Devices*, or with `overscan devices unpair <MAC>`. The device then waits for approval again: approve the code that the right box shows, or the MAC address for a Stalker client. A stream that the unpaired box plays goes on until it stops; *Overview* can stop it.
+**A box that was approved by its MAC address shows a code.** Approving a MAC address is for Stalker clients, and pairs nothing. Approve the code that the box shows. A box that was paired by mistake, or in place of a Stalker client, is unpaired on *Devices*, or with `overscan devices unpair <MAC>`. The device then waits for approval again: approve the code that the right box shows, or the MAC address for a Stalker client. What the unpaired box plays stops.
 
 **A box shows *This box is blocked*.** It was blocked on *Devices*: approve it again there.
 

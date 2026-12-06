@@ -29,7 +29,8 @@ var errNoViewer = errors.New("hub: the player that the link was given to is no l
 
 // viewer returns the account that a device's streams count against, and
 // that account's limit of streams at once, 0 for none. It reports false
-// for a player that the hub has forgotten, whose streams must not play as
+// for a player that the hub has forgotten, and for a box that is not
+// approved, or whose account cannot be told: their streams must not play as
 // no account's.
 func (h *Hub) viewer(ctx context.Context, deviceID int64) (account int64, limit int, ok bool) {
 	account, limit, ok, err := h.lookUpViewer(ctx, deviceID)
@@ -40,8 +41,9 @@ func (h *Hub) viewer(ctx context.Context, deviceID int64) (account int64, limit 
 	case deviceID < 0:
 		h.log.Error("cannot look up a recording's account", "recording", -deviceID, "error", err)
 	default:
-		h.log.Error("cannot look up a device's account; its streams count against no account's limit",
+		h.log.Error("cannot look up a device's account; its streams do not play until it can be told",
 			"device", deviceID, "error", err)
+		ok = false
 	}
 	return account, limit, ok
 }
@@ -68,7 +70,10 @@ func (h *Hub) lookUpViewer(ctx context.Context, deviceID int64) (account int64, 
 	if err != nil {
 		return 0, 0, true, err
 	}
-	return account, limit, true, nil
+	// A box that is not approved has no account: it was blocked or removed,
+	// and is no one's to stream for. The debug playlist, which plays as no
+	// account, is device 0.
+	return account, limit, account != 0, nil
 }
 
 // sourcesOf returns the sources that the account of a device's streams
@@ -155,6 +160,61 @@ func (h *Hub) StopSources(accountID int64, u store.Sources, reason string) int {
 		h.endScreen(s, reason)
 	}
 	return len(stop)
+}
+
+// StopDevice ends the streams of a box, and returns how many it ended: when
+// the administrator blocks, unpairs or removes it, or moves it to another
+// account, what it plays stops too.
+func (h *Hub) StopDevice(deviceID int64, reason string) int {
+	return h.stopDevice(deviceID, reason, func(*session) bool { return true })
+}
+
+// stopDevice ends the streams of a box that stale says to end.
+func (h *Hub) stopDevice(deviceID int64, reason string, stale func(*session) bool) int {
+	if deviceID <= 0 || IsPlayer(deviceID) {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var stop []*session
+	for _, s := range h.sessions {
+		if s.deviceID == deviceID && !s.shared && stale(s) {
+			stop = append(stop, s)
+		}
+	}
+	for _, s := range stop {
+		h.endScreen(s, reason)
+	}
+	return len(stop)
+}
+
+// stopUnapproved ends the streams of the boxes that are not approved any
+// more, or that belong to another account than the one that their streams
+// count against, whoever changed them: the command line changes the
+// database of a server that runs, and the hub is told nothing.
+func (h *Hub) stopUnapproved(ctx context.Context) {
+	type key struct{ device, account int64 }
+	h.mu.Lock()
+	seen := map[key]bool{}
+	for _, s := range h.sessions {
+		if !s.shared && s.deviceID > 0 && !IsPlayer(s.deviceID) {
+			seen[key{s.deviceID, s.account}] = true
+		}
+	}
+	h.mu.Unlock()
+	for k := range seen {
+		account, _, err := h.store.StreamsOf(ctx, k.device)
+		switch {
+		case err != nil:
+			h.log.Warn("cannot look up whether a box that plays is still approved", "device", k.device, "error", err)
+		case account == 0:
+			h.StopDevice(k.device, "the device is no longer approved")
+		case account != k.account:
+			// What it started since it moved counts against its new
+			// account, and plays on.
+			h.stopDevice(k.device, "the device moved to another account", func(s *session) bool { return s.account != account })
+		}
+	}
 }
 
 // endScreen ends a stream that the administrator stopped. It needs h.mu.

@@ -25,6 +25,7 @@ func (f fakeStreams) Encoder() hub.Encoder                          { return hub
 func (f fakeStreams) StopPlayers(func(hub.Player) bool, string) int { return 0 }
 func (f fakeStreams) StopSources(int64, store.Sources, string) int  { return 0 }
 func (f fakeStreams) StopCut(int64, string) int                     { return 0 }
+func (f fakeStreams) StopDevice(int64, string) int                  { return 0 }
 func (f fakeStreams) OwnChanged(context.Context, int64) int         { return 0 }
 func (f fakeStreams) StopStream(id, _ string) bool {
 	for _, s := range f {

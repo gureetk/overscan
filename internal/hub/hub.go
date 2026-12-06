@@ -132,6 +132,7 @@ type Hub struct {
 	sources    atomic.Pointer[map[int64]Source]
 	now        func() time.Time
 	sleep      func(context.Context, time.Duration) error // waits, or fails when the context is done
+	sweepEvery time.Duration                              // how often Run sweeps; 0 for sweepInterval
 
 	ffmpeg         string // repairs streams (D57), and converts films and episodes (D68); "" if none
 	repair         Repair // which streams it repairs
@@ -515,7 +516,11 @@ func (h *Hub) Streams() []Stream {
 // Run clears ended sessions away until ctx is done, and then stops serving
 // files to ffmpeg and ffprobe.
 func (h *Hub) Run(ctx context.Context) {
-	t := time.NewTicker(sweepInterval)
+	every := h.sweepEvery
+	if every <= 0 {
+		every = sweepInterval
+	}
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {
@@ -537,6 +542,7 @@ func (h *Hub) Run(ctx context.Context) {
 			h.sweep(h.now())
 			h.mu.Unlock()
 			h.stopEndedPlayers(ctx)
+			h.stopUnapproved(ctx)
 		}
 	}
 }
