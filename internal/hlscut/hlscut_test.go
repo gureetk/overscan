@@ -293,6 +293,45 @@ func TestClockJumps(t *testing.T) {
 	}
 }
 
+// TestGapsLongerThanASegment cuts a stream with a gap in its timestamps that
+// is longer than the longest segment, but short of a clock's jump: no
+// segment spans it, so none lasts longer than the longest, and the one
+// after it follows a discontinuity (RFC 8216 does not let a segment last
+// longer than the playlist's target duration).
+func TestGapsLongerThanASegment(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		gap       time.Duration
+		wantBreak bool
+	}{
+		{"six seconds", 6 * time.Second, true},
+		{"just over the longest", 5100 * time.Millisecond, true},
+		{"just under the longest", 4900 * time.Millisecond, false},
+		{"one second", time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStream()
+			pts := s.video(0, 8, 50, true)
+			s.video(pts+int64(tc.gap.Seconds()*clockRate), 12, 50, true)
+			b := s.b.Bytes()
+			segs := cutAll(b, 4*time.Second, 5*time.Second)
+			checkSegments(t, b, segs)
+			disc := 0
+			for i, seg := range segs {
+				if seg.Duration > 5*time.Second && tc.wantBreak {
+					t.Errorf("segment %d lasts %v, longer than the longest, 5s", i, seg.Duration)
+				}
+				if seg.Discontinuity {
+					disc++
+				}
+			}
+			if (disc == 1) != tc.wantBreak || disc > 1 {
+				t.Errorf("%d discontinuities in %v, want a break: %v", disc, durations(segs), tc.wantBreak)
+			}
+		})
+	}
+}
+
 // TestSoundAlone cuts a stream without pictures by its frames of sound.
 func TestSoundAlone(t *testing.T) {
 	s := newStream()
