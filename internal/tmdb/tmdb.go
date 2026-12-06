@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"overscan.gureet.ca/internal/redirects"
 )
 
 // DefaultBase is the address of TMDB's API, version 3.
@@ -63,7 +65,7 @@ type Client struct {
 // token. language, such as en-GB, may be empty for TMDB's own default.
 func New(key, language, userAgent string) *Client {
 	return &Client{key: strings.TrimSpace(key), language: language, base: DefaultBase, agent: userAgent,
-		http: &http.Client{Timeout: 20 * time.Second}}
+		http: redirects.Client(&http.Client{Timeout: 20 * time.Second})}
 }
 
 // WithBase returns the client asking another address, such as a test's.

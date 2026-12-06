@@ -21,6 +21,7 @@ import (
 	"overscan.gureet.ca/internal/hls"
 	"overscan.gureet.ca/internal/hub"
 	"overscan.gureet.ca/internal/mpegts"
+	"overscan.gureet.ca/internal/redirects"
 	"overscan.gureet.ca/internal/sniff"
 	"overscan.gureet.ca/internal/store"
 	"overscan.gureet.ca/internal/tsinfo"
@@ -65,8 +66,8 @@ func Source(ctx context.Context, client *http.Client, target, userAgent string) 
 	defer cancel()
 	c := *client
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 10 {
-			return errors.New("more than 10 redirects")
+		if err := redirects.Rule(req, via); err != nil {
+			return err
 		}
 		r.Hops = append(r.Hops, hop(req.Response, via[len(via)-1].URL, req.URL))
 		return nil

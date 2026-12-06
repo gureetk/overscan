@@ -39,6 +39,7 @@ import (
 	"overscan.gureet.ca/internal/catchup"
 	"overscan.gureet.ca/internal/guide"
 	"overscan.gureet.ca/internal/netguard"
+	"overscan.gureet.ca/internal/redirects"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
 )
@@ -96,7 +97,7 @@ func NewRefresher(st *store.Store, log *slog.Logger, version string) *Refresher 
 	return &Refresher{
 		store:      st,
 		log:        log,
-		client:     &http.Client{Timeout: fetchTimeout},
+		client:     redirects.Client(&http.Client{Timeout: fetchTimeout}),
 		userAgent:  "Overscan/" + version,
 		now:        time.Now,
 		guide:      guide.New(st, log, version),

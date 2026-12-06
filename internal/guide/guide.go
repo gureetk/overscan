@@ -28,6 +28,7 @@ import (
 
 	"overscan.gureet.ca/internal/adapters/stalker"
 	"overscan.gureet.ca/internal/netguard"
+	"overscan.gureet.ca/internal/redirects"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
 	"overscan.gureet.ca/internal/xmltv"
@@ -86,7 +87,7 @@ func New(st *store.Store, log *slog.Logger, version string) *Reader {
 	return &Reader{
 		store:     st,
 		log:       log,
-		client:    &http.Client{Timeout: fetchTimeout},
+		client:    redirects.Client(&http.Client{Timeout: fetchTimeout}),
 		userAgent: "Overscan/" + version,
 		now:       time.Now,
 		Interval:  DefaultInterval,
