@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"overscan.gureet.ca/internal/mpegts"
 	"overscan.gureet.ca/internal/streaminfo"
 )
 
@@ -45,24 +46,16 @@ func (h *Hub) noteFailed(s *session) {
 }
 
 // passed is told the data of a live channel's stream as it reaches its
-// player: the first notes that the channel plays, and the stream's details
-// are read from it until they are known.
+// player: the first notes that the channel plays, once the stream shows
+// that it is MPEG-TS, and the stream's details are read from it until they
+// are known.
 func (h *Hub) passed(s *session, b []byte) {
 	if s.kind != kindEntry || s.channelID == 0 || len(b) == 0 {
 		return
 	}
-	if s.played.CompareAndSwap(false, true) {
-		id, at, name, src := s.channelID, h.now(), s.channel, h.source(s.sourceID).Name
-		h.note("that a channel played", func(ctx context.Context) error {
-			was, err := h.store.NoteStreamPlayed(ctx, id, at)
-			if was {
-				h.log.Info("a channel hidden until it played again plays: it shows again", "channel", name, "source", src)
-			}
-			return err
-		})
-	}
 	s.detMu.Lock()
 	defer s.detMu.Unlock()
+	h.sniffPlayed(s, b)
 	if s.detected {
 		return
 	}
@@ -83,6 +76,48 @@ func (h *Hub) passed(s *session, b []byte) {
 	id, at := s.channelID, h.now()
 	h.note("what a channel's stream holds", func(ctx context.Context) error {
 		return h.store.NoteStreamDetails(ctx, id, d, at)
+	})
+}
+
+// newStream readies s for a stream that starts: what an earlier one of the
+// session showed of whether it is MPEG-TS does not decide this one, which a
+// source may answer better the next time.
+func (s *session) newStream() {
+	s.detMu.Lock()
+	defer s.detMu.Unlock()
+	s.sniff, s.notTS = nil, false
+}
+
+// sniffPlayed notes that a live channel plays once its stream is seen to be
+// MPEG-TS. What a source sends in place of a stream, such as an error page
+// with a status of 200, is not a channel that played, and does not show
+// again a channel that was hidden as failing (D138). It needs s.detMu.
+func (h *Hub) sniffPlayed(s *session, b []byte) {
+	if s.played.Load() || s.notTS {
+		return
+	}
+	if room := mpegts.StartBytes - len(s.sniff); room > 0 {
+		s.sniff = append(s.sniff, b[:min(len(b), room)]...)
+	}
+	_, ts, known := mpegts.Start(s.sniff)
+	if !known {
+		return
+	}
+	s.sniff = nil
+	id, at, name, src := s.channelID, h.now(), s.channel, h.source(s.sourceID).Name
+	if !ts {
+		s.notTS = true
+		h.log.Info("a channel's stream does not start as MPEG-TS, so the channel is not noted as played",
+			"channel", name, "source", src)
+		return
+	}
+	s.played.Store(true)
+	h.note("that a channel played", func(ctx context.Context) error {
+		was, err := h.store.NoteStreamPlayed(ctx, id, at)
+		if was {
+			h.log.Info("a channel hidden until it played again plays: it shows again", "channel", name, "source", src)
+		}
+		return err
 	})
 }
 

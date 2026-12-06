@@ -176,6 +176,9 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 		w.Header().Set("Content-Length", cl)
 	}
 	w.WriteHeader(http.StatusOK)
+	if continuous {
+		s.newStream()
+	}
 	dst := h.sink(ctx, w, s, continuous)
 	defer dst.close()
 	var out io.Writer = dst
