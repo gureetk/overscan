@@ -66,6 +66,11 @@ const (
 	// session holds none of its source's connections.
 	fileGrace = 6 * time.Hour
 
+	// maxStoppedFiles is how many sessions of films, episodes and past
+	// programmes that stopped one device may leave, each kept for fileGrace:
+	// when it makes one more, the one that stopped longest ago ends.
+	maxStoppedFiles = 16
+
 	// openingGrace is how long a session that was just let in keeps the
 	// place it was given before its first request to its source begins,
 	// so that the place is not given to another meanwhile. A session
@@ -210,6 +215,12 @@ type Hub struct {
 	// playerLinks are the tokens of players' transcodes of titles, so
 	// that a player's next request goes on with its session (D151).
 	playerLinks map[playerTitle]string
+	// itemLinks are the links of players' films and episodes that they play
+	// as they are, so that a player's next request for one goes on with its
+	// session; itemTidied is when the hub last looked for those that no
+	// longer hold.
+	itemLinks  map[playerTitle]*itemLink
+	itemTidied time.Time
 	// cutLinks are the tokens of players' HLS of channels, so that a
 	// player that asks for a channel's playlist again goes on with its
 	// session (D153). There are at most maxCutLinks, the oldest out first:
@@ -262,6 +273,7 @@ func New(st *store.Store, log *slog.Logger, version string, sources map[int64]So
 
 		unrelayable: map[int64]time.Time{},
 		playerLinks: map[playerTitle]string{},
+		itemLinks:   map[playerTitle]*itemLink{},
 		cutLinks:    map[playerEntry]*cutLink{},
 		cutOrder:    list.New(),
 		stopped:     map[uint64]time.Time{},
@@ -920,6 +932,9 @@ func (h *Hub) admit(c claims, s *session) (*session, error) {
 	s.started, s.lastActive, s.fresh = now, now, now
 	s.resources, s.indexes = map[int]string{}, map[string]int{}
 	h.sessions[c.nonce] = s
+	if s.kind != kindEntry {
+		h.trimStopped(s, now)
+	}
 	if !s.ownRead {
 		h.log.Info("stream started", s.what(), s.channel, "source", h.source(s.sourceID).Name, "device", s.deviceID)
 	}
@@ -928,6 +943,26 @@ func (h *Hub) admit(c claims, s *session) (*session, error) {
 			"channel", s.channel, "source", h.source(s.sourceID).Name)
 	}
 	return s, nil
+}
+
+// trimStopped ends the sessions of films, episodes and past programmes that
+// stopped, beyond maxStoppedFiles, that s's device has left, the one that
+// stopped longest ago first, since each is kept for fileGrace (D64). It
+// needs h.mu.
+func (h *Hub) trimStopped(s *session, now time.Time) {
+	var stopped []*session
+	for _, v := range h.sessions {
+		if v != s && v.deviceID == s.deviceID && v.kind != kindEntry && !v.shared && !v.active(now) {
+			stopped = append(stopped, v)
+		}
+	}
+	if len(stopped) <= maxStoppedFiles {
+		return
+	}
+	slices.SortFunc(stopped, func(a, b *session) int { return a.lastActive.Compare(b.lastActive) })
+	for _, v := range stopped[:len(stopped)-maxStoppedFiles] {
+		h.end(v, "the device left more stopped streams than it may")
+	}
 }
 
 // makeRoom reports whether a source can take a new stream for a device,
