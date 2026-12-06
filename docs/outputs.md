@@ -45,7 +45,7 @@ Some players play live TV better as HLS, a playlist of short segments that the p
 - with its Xtream login, at a channel's `.m3u8` address, `/live/<username>/<password>/<id>.m3u8`, which the login now offers beside `.ts`, or from `get.php` with `output=m3u8`;
 - with its playlist, from the playlist's address with `?output=m3u8` added, `/playlist/<token>.m3u?output=m3u8`, whose channels then have `.m3u8` addresses.
 
-The playlist without `output=m3u8`, and every `.ts` address, play as before. Boxes and Stalker apps always get one stream.
+The playlist without `output=m3u8`, and every `.ts` address, play as before. Boxes and Stalker apps always get one stream. With *HLS for players* on, a playlist address with no ending, `/playlist/<token>/<id>`, is taken for the `.ts` one: ask for `.m3u8` to get HLS. With it off, such an address is not found.
 
 Overscan cuts the HLS itself from the channel's one stream, at its keyframes, without transcoding it: segments of about 4 seconds, kept in a buffer on the server's disk, and a playlist of the newest six or so, so a player starts about 12 seconds behind live. The first player of a channel waits a few seconds for its first two segments. **All the HLS players of a channel share one connection to its source**, as the shared tuner's screens do, even while *Shared tuner* on *Settings* is off: turn the switch on only if your provider allows that. A player's HLS counts as one stream against the account's limit, and ends 30 seconds after the player stops asking for it.
 
