@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"fmt"
@@ -74,6 +75,24 @@ var hlsFirstWait = 30 * time.Second
 type playerEntry struct {
 	player int64
 	entry  int64
+}
+
+const (
+	// maxCutLinks is how many links to players' HLS the hub keeps. Each new
+	// user agent is a new player, and so a new link.
+	maxCutLinks = 4096
+	// cutTidyEvery is the shortest time between two looks through the links
+	// for those that no longer hold.
+	cutTidyEvery = time.Second
+)
+
+// cutLink is a token that CutLink gave a player, with what tells whether it
+// still holds without checking its signature.
+type cutLink struct {
+	token   string
+	nonce   uint64
+	expires int64
+	place   *list.Element // in Hub.cutOrder, which holds its playerEntry
 }
 
 // hlsFeed cuts a stream into segments and lists them: a shared tuner's
@@ -504,23 +523,53 @@ func (h *Hub) CutLink(playerID int64, entry store.PlayableEntry) string {
 	now := h.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if token, ok := h.cutLinks[key]; ok {
-		if c, ok := h.verify(token); ok && !h.wasStopped(c.nonce, now) {
-			if s := h.sessions[c.nonce]; (s != nil && !s.ended) || now.Unix() <= c.expires {
-				return "/live/" + token + ".m3u8"
+	if l, ok := h.cutLinks[key]; ok {
+		if h.cutLinkHolds(l, now) {
+			return "/live/" + l.token + ".m3u8"
+		}
+		h.dropCutLink(key)
+	}
+	if now.Sub(h.cutTidied) >= cutTidyEvery {
+		h.cutTidied = now
+		for k, l := range h.cutLinks {
+			if !h.cutLinkHolds(l, now) {
+				h.dropCutLink(k)
 			}
 		}
 	}
-	for k, token := range h.cutLinks {
-		c, ok := h.verify(token)
-		if s := h.sessions[c.nonce]; !ok || h.wasStopped(c.nonce, now) || ((s == nil || s.ended) && now.Unix() > c.expires) {
-			delete(h.cutLinks, k)
+	for len(h.cutLinks) >= maxCutLinks {
+		oldest := h.cutOrder.Front().Value.(playerEntry)
+		if l := h.cutLinks[oldest]; h.cutLinkHolds(l, now) {
+			// Its player may still hold it, and nothing that stops
+			// players' HLS will find it any more: it starts nothing
+			// from now.
+			h.stopCut(l.nonce)
 		}
+		h.dropCutLink(oldest)
 	}
-	token := h.sign(claims{kind: kindEntry, entryID: entry.EntryID, deviceID: playerID, expires: now.Add(linkTTL).Unix(),
-		nonce: mathrand.Uint64(), cut: true})
-	h.cutLinks[key] = token
+	nonce, expires := mathrand.Uint64(), now.Add(linkTTL).Unix()
+	token := h.sign(claims{kind: kindEntry, entryID: entry.EntryID, deviceID: playerID, expires: expires, nonce: nonce, cut: true})
+	h.cutLinks[key] = &cutLink{token: token, nonce: nonce, expires: expires, place: h.cutOrder.PushBack(key)}
 	return "/live/" + token + ".m3u8"
+}
+
+// cutLinkHolds reports whether a link that CutLink gave still holds: the
+// hub has not stopped it, and its session goes on or its minute has not
+// passed. It needs h.mu.
+func (h *Hub) cutLinkHolds(l *cutLink, now time.Time) bool {
+	if h.wasStopped(l.nonce, now) {
+		return false
+	}
+	s := h.sessions[l.nonce]
+	return (s != nil && !s.ended) || now.Unix() <= l.expires
+}
+
+// dropCutLink forgets the link that CutLink gave for a key. It needs h.mu.
+func (h *Hub) dropCutLink(key playerEntry) {
+	if l, ok := h.cutLinks[key]; ok {
+		h.cutOrder.Remove(l.place)
+		delete(h.cutLinks, key)
+	}
 }
 
 // serveCut serves a player's HLS of a channel: at /live/<token>.m3u8, the
@@ -720,9 +769,12 @@ func (h *Hub) StopCut(accountID int64, reason string) int {
 // while it could. It needs h.mu.
 func (h *Hub) stopCut(nonce uint64) {
 	now := h.now()
-	for n, until := range h.stopped {
-		if now.After(until) {
-			delete(h.stopped, n)
+	if now.Sub(h.stoppedTidied) >= cutTidyEvery {
+		h.stoppedTidied = now
+		for n, until := range h.stopped {
+			if now.After(until) {
+				delete(h.stopped, n)
+			}
 		}
 	}
 	h.stopped[nonce] = now.Add(linkTTL)
@@ -731,7 +783,7 @@ func (h *Hub) stopCut(nonce uint64) {
 // stopCutLinks stops the tokens of HLS that CutLink gave the players that
 // match, whether or not they have started anything yet. It needs h.mu.
 func (h *Hub) stopCutLinks(match func(Player) bool) {
-	for k, token := range h.cutLinks {
+	for k, l := range h.cutLinks {
 		p, ok := h.PlayerOf(k.player)
 		if !ok {
 			p = Player{ID: k.player}
@@ -739,10 +791,8 @@ func (h *Hub) stopCutLinks(match func(Player) bool) {
 		if !match(p) {
 			continue
 		}
-		if c, ok := h.verify(token); ok {
-			h.stopCut(c.nonce)
-		}
-		delete(h.cutLinks, k)
+		h.stopCut(l.nonce)
+		h.dropCutLink(k)
 	}
 }
 
