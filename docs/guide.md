@@ -21,7 +21,7 @@ The admin is at `http://<server>:8080/admin/`. Its pages are *Overview*, *Source
 - **Jellyfin or Plex:** the server's address with an API key or a token; their films and series appear on the boxes.
 - **A folder of films and series** on the server ([library-folders.md](library-folders.md)).
 - **Streams at once:** how many your account with the provider allows. Overscan never goes over it.
-- **Public addresses only:** for a provider on the internet, so that nothing it lists can make Overscan reach your home network (D121).
+- **Public addresses only:** for a provider on the internet, so that nothing it lists can make Overscan reach your home network (D121). Overscan then connects to the provider directly, not through a proxy that the server's environment names.
 - **What it brings:** every category, or only those you tick, for its live channels, films and series apart: the source's card → *Choose categories*. What it leaves out is not stored and has no guide. A new source can start with *Only those I tick, after its first read*, so that nothing reaches the lineup before you choose (D135).
 
 ## Move to a new provider

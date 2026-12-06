@@ -82,6 +82,8 @@ Channels of the household's own (D157) are written from public documentation onl
 
 Other sources are added here before they are used. No other project's code for laying out schedules, or for playing files out as a channel, is read: no media server's and no channel maker's. How Overscan lays out a schedule, joins files into one stream and fills its gaps is its own.
 
+Which addresses a source that is kept to public addresses may not reach (D121) comes from IANA's registries of IPv4 and IPv6 special-purpose addresses and the RFCs that they list, which are public standards data. No other project's code for such a check is read.
+
 The matrix in [compatibility.md](compatibility.md) says how to connect each app from its public documentation, and what each did from tests with the app, which are **Observed**. No app's code is read.
 
 ## Contributor rules

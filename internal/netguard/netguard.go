@@ -23,7 +23,15 @@ import (
 )
 
 // notPublic are ranges that are not on the server's own networks, but are
-// not public either: reserved, or for special uses.
+// not public either: reserved, or for special uses. They come from IANA's
+// registries of special-purpose addresses, for IPv4 and for IPv6, and cover
+// the blocks that those list as not globally reachable. The registries also
+// list a few small blocks inside these ranges that are reachable (such as
+// the anycast address of PCP); those are refused with the rest. The ranges
+// that are left out are those that the registries keep for documentation
+// (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32 and
+// 3fff::/20), which nothing routes, and which this repository's tests and
+// notes use for a source's public address.
 var notPublic = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),      // this network
 	netip.MustParsePrefix("192.0.0.0/24"),   // IETF protocol assignments
@@ -31,7 +39,10 @@ var notPublic = []netip.Prefix{
 	netip.MustParsePrefix("240.0.0.0/4"),    // reserved, and the broadcast address
 	netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64
 	netip.MustParsePrefix("100::/64"),       // discard-only
-	netip.MustParsePrefix("2001:2::/48"),    // benchmarking
+	netip.MustParsePrefix("100:0:0:1::/64"), // dummy prefix
+	netip.MustParsePrefix("2001::/23"),      // IETF protocol assignments, with Teredo (2001::/32) and benchmarking
+	netip.MustParsePrefix("5f00::/16"),      // segment routing SIDs
+	netip.MustParsePrefix("fec0::/10"),      // site-local, deprecated and still routed within a site
 }
 
 // The ranges that carry an IPv4 address inside an IPv6 one: the IPv4
@@ -130,6 +141,10 @@ func guard(rt http.RoundTripper) http.RoundTripper {
 		return g.(*http.Transport)
 	}
 	c := t.Clone()
+	// No proxy, whatever the environment names: the check is made on the
+	// address that a connection goes to, which with a proxy is the proxy's
+	// and not the one that is fetched.
+	c.Proxy = nil
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: control}
 	c.DialContext = dialer.DialContext
 	// Cleared, so that every connection goes through the check.
