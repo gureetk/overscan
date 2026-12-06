@@ -454,7 +454,7 @@ func (h *Hub) runProbe(ctx context.Context, args []string) ([]byte, error) {
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 			msg = msg[i+1:]
 		}
-		return nil, fmt.Errorf("ffprobe: %w: %s", err, msg)
+		return nil, fmt.Errorf("ffprobe: %w: %s", err, hideInputs(msg))
 	}
 	if stdout.over {
 		return nil, errors.New("ffprobe said too much")
@@ -614,22 +614,26 @@ func (h *Hub) convert(ctx context.Context, out http.ResponseWriter, s *session, 
 	s.converting.Add(1)
 	defer s.converting.Add(-1)
 
-	in, closeIn, err := h.openInput(ctx, s)
-	if err != nil {
-		h.log.Error("cannot give ffmpeg a title's file", append(about, "error", err)...)
-		http.Error(out, "internal error", http.StatusInternalServerError)
-		return
-	}
-	defer closeIn()
 	for i, a := range attempts {
 		if !a.take() {
 			continue
+		}
+		// Each attempt reads the file at an address of its own, which goes
+		// with it: what an earlier one left running cannot read the file
+		// of the next.
+		in, closeIn, err := h.openInput(ctx, s)
+		if err != nil {
+			a.give()
+			h.log.Error("cannot give ffmpeg a title's file", append(about, "error", err)...)
+			http.Error(out, "internal error", http.StatusInternalServerError)
+			return
 		}
 		instead := ""
 		if i+1 < len(attempts) {
 			instead = attempts[i+1].instead()
 		}
 		failed := h.runConvert(ctx, out, s, &a, in, from, about, instead)
+		closeIn()
 		a.give()
 		if !failed {
 			return

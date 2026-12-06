@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -42,9 +43,13 @@ type input struct {
 	ctx context.Context // the turn's
 	s   *session
 
-	mu  sync.Mutex
-	cur *fileTurn // its request to the source now, nil if none
+	mu     sync.Mutex
+	cur    *fileTurn // its request to the source now, nil if none
+	closed bool      // its address is taken away: a request that asks now is refused
 }
+
+// inputCloseWait is how long taking an input away waits for its request to end.
+const inputCloseWait = 5 * time.Second
 
 // openInput returns the address at which ffmpeg or ffprobe reads s's file
 // while ctx lasts, and a function that takes it away.
@@ -65,15 +70,38 @@ func (h *Hub) openInput(ctx context.Context, s *session) (string, func(), error)
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	secret := hex.EncodeToString(b)
+	inp := &input{ctx: ctx, s: s}
 	in.mu.Lock()
-	in.open[secret] = &input{ctx: ctx, s: s}
+	in.open[secret] = inp
 	in.mu.Unlock()
 	return "http://" + in.ln.Addr().String() + "/in/" + secret, func() {
 		in.mu.Lock()
 		delete(in.open, secret)
 		in.mu.Unlock()
+		// What ffmpeg left running must be over before the next run reads
+		// the source: its request is ended, and waited for (D64).
+		inp.mu.Lock()
+		inp.closed = true
+		cur := inp.cur
+		inp.mu.Unlock()
+		if cur != nil {
+			cur.end()
+			select {
+			case <-cur.done:
+			case <-time.After(inputCloseWait):
+			}
+		}
 	}, nil
 }
+
+// inputSecret is the part of an input's address that lets ffmpeg or ffprobe
+// read the file: ffmpeg names the whole address when it cannot open it.
+// A secret that a line's end cuts short is hidden as well.
+var inputSecret = regexp.MustCompile(`/in/[0-9a-f]+`)
+
+// hideInputs takes the secrets of inputs' addresses out of what ffmpeg or
+// ffprobe says, before any of it is logged or kept.
+func hideInputs(s string) string { return inputSecret.ReplaceAllString(s, "/in/…") }
 
 // closeInputs stops serving inputs, when the hub stops.
 func (h *Hub) closeInputs() {
@@ -100,6 +128,11 @@ func (h *Hub) serveInput(w http.ResponseWriter, r *http.Request) {
 	turn := newTurn(cancel, w)
 	defer context.AfterFunc(in.ctx, turn.end)()
 	in.mu.Lock()
+	if in.closed {
+		in.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
 	before := in.cur
 	in.cur = turn
 	in.mu.Unlock()

@@ -637,9 +637,10 @@ type messageTail struct {
 	log   interface{ Debug(string, ...any) }
 	about []any
 
-	mu      sync.Mutex
-	partial []byte
-	last    []string
+	mu       sync.Mutex
+	partial  []byte
+	skipping bool // the rest of a line that was too long, up to its end
+	last     []string
 }
 
 func (m *messageTail) Write(p []byte) (int, error) {
@@ -651,19 +652,28 @@ func (m *messageTail) Write(p []byte) (int, error) {
 		if i < 0 {
 			break
 		}
-		m.add(string(m.partial[:i]))
+		if m.skipping {
+			m.skipping = false
+		} else {
+			m.add(string(m.partial[:i]))
+		}
 		m.partial = m.partial[i+1:]
 	}
-	if len(m.partial) > maxMessage {
-		m.add(string(m.partial))
+	switch {
+	case m.skipping:
 		m.partial = m.partial[:0]
+	case len(m.partial) > maxMessage:
+		// A line is kept to maxMessage anyway: what follows is dropped,
+		// so that no part of a secret that the cut splits is kept.
+		m.add(string(m.partial))
+		m.partial, m.skipping = m.partial[:0], true
 	}
 	return len(p), nil
 }
 
 // add takes in one line. It needs m.mu.
 func (m *messageTail) add(line string) {
-	line = strings.TrimSpace(strings.ToValidUTF8(line, "?"))
+	line = strings.TrimSpace(hideInputs(strings.ToValidUTF8(line, "?")))
 	if line == "" {
 		return
 	}
@@ -683,7 +693,7 @@ func (m *messageTail) String() string {
 	defer m.mu.Unlock()
 	last := m.last
 	if len(m.partial) > 0 {
-		last = append(last[:len(last):len(last)], strings.TrimSpace(string(m.partial)))
+		last = append(last[:len(last):len(last)], strings.TrimSpace(hideInputs(string(m.partial))))
 	}
 	return strings.Join(last, " | ")
 }
