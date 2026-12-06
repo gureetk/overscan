@@ -212,9 +212,9 @@ func (h *Hub) proxyFirst(w http.ResponseWriter, r *http.Request, s *session, tar
 		started()
 		h.serve(ctx, w, s, target, continuous, resp)
 		return true
-	case ctx.Err() != nil:
-		// The player went away, or asked for the link again: there is no
-		// one to play to.
+	case ctx.Err() != nil || errors.Is(err, errEnded):
+		// The player went away, or asked for the link again, or the
+		// session ended: there is no one to play to.
 		return true
 	case last:
 		h.getFailed(w, s, err)

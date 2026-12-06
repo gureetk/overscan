@@ -344,7 +344,7 @@ func (h *Hub) serveFile(w http.ResponseWriter, r *http.Request, s *session) {
 	if err != nil {
 		var refused *statusError
 		switch {
-		case ctx.Err() != nil:
+		case ctx.Err() != nil || errors.Is(err, errEnded):
 		case errors.As(err, &refused):
 			h.log.Warn("a title's source refused it", s.what(), s.channel, "source", src, "status", refused.status)
 			http.Error(w, "the source answered "+refused.status, http.StatusBadGateway)
@@ -459,7 +459,9 @@ func (h *Hub) fetchFile(ctx context.Context, s *session, address, rangeAsked, if
 			req.Header.Set("If-Range", ifRange)
 		}
 	}
-	s.upstream.Add(1)
+	if !h.countUpstream(s) {
+		return nil, errEnded
+	}
 	resp, err := h.clientFor(s).Do(req)
 	if err != nil {
 		s.upstream.Add(-1)

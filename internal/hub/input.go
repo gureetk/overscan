@@ -138,7 +138,7 @@ func (h *Hub) serveInput(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var refused *statusError
 		switch {
-		case ctx.Err() != nil:
+		case ctx.Err() != nil || errors.Is(err, errEnded):
 		case errors.As(err, &refused):
 			h.log.Warn("a title's source refused it", "title", s.channel, "source", h.source(s.sourceID).Name,
 				"status", refused.status)
