@@ -57,7 +57,9 @@ func TestRelayOfALongPlaylist(t *testing.T) {
 	if f.hitsOf("/a") != 0 {
 		t.Error("fetched a segment far from the live edge")
 	}
-	if peak > 32 {
+	// About 24 MiB on a developer's machine and 34 on a CI runner; without
+	// the cap on a playlist's segments, 96.
+	if peak > 48 {
 		t.Errorf("took %.0f MiB", peak)
 	}
 }
