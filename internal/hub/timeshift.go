@@ -107,6 +107,9 @@ type shift struct {
 	// nanoseconds, left where the hub can set it without the buffer's lock;
 	// applyKeep takes it up.
 	want atomic.Int64
+	// writeFailed says that a write has failed and none has gone through
+	// since, so that the log says it once.
+	writeFailed atomic.Bool
 
 	// The scan for places to start from: the bytes of a packet that a
 	// write cut short, whether the scan follows the stream's packets, and
@@ -280,6 +283,7 @@ func (b *shift) Write(p []byte) (int, error) {
 		p = p[k:]
 	}
 	b.wrote = b.now()
+	b.writeFailed.Store(false)
 	b.cond.Broadcast()
 	return n, nil
 }
