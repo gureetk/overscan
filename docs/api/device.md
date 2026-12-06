@@ -369,7 +369,7 @@ Either answer may list the subtitles that the page can load ([D69](../decisions.
               {"language": "fre", "title": "Signs", "forced": true, "url": "http://192.0.2.10:8080/vod/<token>/sub/1.srt"}]
 ```
 
-`language`, `title`, `forced`, `hearing` (for the deaf and hard of hearing) and `default` are there where known. `url` gives the track as SubRip in UTF-8, whatever its own format; for a stream through ffmpeg, the page adds `?t=` and the time the stream started at, and gets the subtitles moved earlier by as much. The session that the link starts serves them, so they stop working with it.
+`language`, `title`, `forced`, `hearing` (for the deaf and hard of hearing) and `default` are there where known. `url` gives the track as SubRip in UTF-8, whatever its own format; for a stream through ffmpeg, the page adds `?t=` and the time the stream started at, and gets the subtitles moved earlier by as much. The session that the link starts serves them, so they stop working with it. A track that the source's own server holds is read while the title plays, as it takes one of the source's connections: asked for while the title is paused and holds none, a track not read before is answered `503`, and the page says that the subtitles could not be loaded, until the title plays again; tracks read before, and those in a folder, still work.
 
 #### `PUT /api/device/v1/movies/{id}/progress`, and `PUT /api/device/v1/episodes/{id}/progress`
 
