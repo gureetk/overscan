@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"overscan.gureet.ca/internal/media"
 	"overscan.gureet.ca/internal/store"
@@ -293,4 +294,59 @@ func (h *Hub) keepPlayerLink(playerID int64, item store.PlayableItem, link strin
 		}
 	}
 	h.playerLinks[playerTitle{playerID, item.Kind, item.ID}] = token
+}
+
+// itemLink is a link that PreparePlayer gave a player for a title that it
+// plays as it is.
+type itemLink struct {
+	path    string
+	nonce   uint64
+	expires int64
+}
+
+// itemTidyEvery is the shortest time between two looks through a hub's item
+// links for those that no longer hold.
+const itemTidyEvery = time.Second
+
+// playerItemLink returns the path of a link that plays item as it is for a
+// player of an output: the one that it was given while its session lasts,
+// so that the player's next request, for another range as at a seek, goes on
+// with the session, which holds the source's one connection and the
+// session's place at a time (D64), instead of leaving a session for each
+// request, each kept for six hours after it stops. A session whose
+// title has changed where it is read from is not gone on with.
+func (h *Hub) playerItemLink(playerID int64, item store.PlayableItem) string {
+	key := playerTitle{playerID, item.Kind, item.ID}
+	c := h.itemClaims(playerID, item)
+	now := h.now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if l, ok := h.itemLinks[key]; ok {
+		if s := h.sessions[l.nonce]; s != nil && !s.ended && s.sourceID == item.SourceID &&
+			readFrom(s) == item.StreamURL && s.folder == item.Folder && s.file == item.File {
+			return l.path
+		}
+		delete(h.itemLinks, key)
+	}
+	if now.Sub(h.itemTidied) >= itemTidyEvery {
+		h.itemTidied = now
+		for k, l := range h.itemLinks {
+			if h.sessions[l.nonce] == nil && now.Unix() > l.expires {
+				delete(h.itemLinks, k)
+			}
+		}
+	}
+	path := "/vod/" + h.sign(c) + "." + item.Container
+	h.itemLinks[key] = &itemLink{path: path, nonce: c.nonce, expires: c.expires}
+	return path
+}
+
+// readFrom returns the address that a session's title was opened from: the
+// title's own, which a source that resolves it replaces with the address that
+// it gave for it, kept as the session's reference.
+func readFrom(s *session) string {
+	if s.ref != "" {
+		return s.ref
+	}
+	return s.streamURL
 }
