@@ -390,14 +390,16 @@ func (f *hlsFeed) ready(ctx context.Context) (bool, int) {
 }
 
 // window returns the segments that the media playlist lists: the newest,
-// at least hlsWindow of them, lasting at least three target durations. It
-// needs f.mu. Since a new segment only adds to the end, the first never
-// moves back.
-func (f *hlsFeed) window() []hlsSegment {
+// at least hlsWindow of them, lasting at least three target durations, but
+// none that starts before offset from, the first byte that the buffer still
+// keeps, since a request for one would find it gone. It needs f.mu. Since a
+// new segment only adds to the end, and the buffer lets go from its start,
+// the first never moves back.
+func (f *hlsFeed) window(from int64) []hlsSegment {
 	var total time.Duration
 	least := 3 * time.Duration(f.target) * time.Second
 	i := len(f.segs)
-	for i > 0 && (len(f.segs)-i < hlsWindow || total < least) {
+	for i > 0 && f.segs[i-1].Off >= from && (len(f.segs)-i < hlsWindow || total < least) {
 		i--
 		total += f.segs[i].Duration
 	}
@@ -407,23 +409,31 @@ func (f *hlsFeed) window() []hlsSegment {
 // mediaPlaylist returns the feed's live playlist, whose segments are
 // named by their sequence numbers, beside it.
 func (f *hlsFeed) mediaPlaylist() string {
+	// The buffer's lock before the feed's, never inside it.
+	from := int64(0)
+	if f.b != nil {
+		from = f.b.firstKept()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	segs := f.window()
+	segs := f.window(from)
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n")
 	fmt.Fprintf(&b, "#EXT-X-TARGETDURATION:%d\n", f.target)
+	// The sequences of the first segment that the playlist lists, or, when
+	// the buffer keeps none, of the next one.
+	seq, before := f.next, f.discs
 	if len(segs) > 0 {
-		fmt.Fprintf(&b, "#EXT-X-MEDIA-SEQUENCE:%d\n", segs[0].seq)
+		seq, before = segs[0].seq, segs[0].discs
 		// The discontinuities before the first segment that the playlist
 		// lists, whose tags it no longer shows.
-		before := segs[0].discs
 		if segs[0].Discontinuity {
 			before--
 		}
-		if before > 0 {
-			fmt.Fprintf(&b, "#EXT-X-DISCONTINUITY-SEQUENCE:%d\n", before)
-		}
+	}
+	fmt.Fprintf(&b, "#EXT-X-MEDIA-SEQUENCE:%d\n", seq)
+	if before > 0 {
+		fmt.Fprintf(&b, "#EXT-X-DISCONTINUITY-SEQUENCE:%d\n", before)
 	}
 	for _, s := range segs {
 		if s.Discontinuity {
