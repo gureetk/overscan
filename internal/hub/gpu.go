@@ -213,19 +213,13 @@ func (h *Hub) noteGPUDecodeFailed(channelID int64) {
 }
 
 // takeGPU counts a transcode on the graphics for deviceID, if fewer than
-// limit run for other devices, and reports whether it did; endGPU counts
-// it out. A device's own transcodes do not count against it, so that a
-// box that changes channel is not held up by the stream that it leaves.
+// limit wait for it (loadOf), and reports whether it did; endGPU counts it
+// out. One of a device's own does not count against it, so that a box that
+// changes channel is not held up by the stream that it leaves.
 func (h *Hub) takeGPU(deviceID int64, limit int) bool {
 	h.encodeMu.Lock()
 	defer h.encodeMu.Unlock()
-	n := 0
-	for id, c := range h.gpuEncodes {
-		if id != deviceID {
-			n += c
-		}
-	}
-	if n >= limit {
+	if loadOf(h.gpuEncodes, deviceID) >= limit {
 		return false
 	}
 	h.gpuEncodes[deviceID]++

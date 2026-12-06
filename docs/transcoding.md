@@ -25,7 +25,7 @@ Live TV as a whole (*Settings* → *Transcoding*), a group (its *Transcoding…*
 
 The narrowest setting wins: a channel's over its group's, and a group's over live TV's. A channel's setting belongs to the channel at its source, so it holds in every lineup. Recordings and the debug playlist always get the source's stream.
 
-Every transcode takes one of a number at a time, and a stream that finds none free plays as its source sends it; the log says so. In software, that number is *Settings* → *Transcode video on this server*, which films and series share. On graphics, it is the *Graphics* card's.
+Every transcode takes one of a number at a time, and a stream that finds none free plays as its source sends it; the log says so. A device that changes channel starts the next transcode before it ends the one that it leaves, so the server may run its number and one for a moment (D169). In software, that number is *Settings* → *Transcode video on this server*, which films and series share. On graphics, it is the *Graphics* card's.
 
 Players that get a channel as HLS ([outputs.md](outputs.md), *HLS for players*) share its transcode: one for each channel and profile, however many of them watch, which takes one of the number at a time and ends with its last player. Each box and each player that gets one stream has a transcode of its own (D155).
 
