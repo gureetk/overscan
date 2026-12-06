@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"overscan.gureet.ca/internal/hls"
@@ -31,8 +32,9 @@ import (
 type fakeHLS struct {
 	srv       *httptest.Server
 	playlists map[string]func(load int) string
-	key       []byte // at /key
-	iv        []byte // nil to use the segment's sequence number
+	key       []byte                      // at /key
+	iv        []byte                      // nil to use the segment's sequence number
+	custom    map[string]http.HandlerFunc // answers of a test's own, by path
 
 	mu       sync.Mutex
 	loads    map[string]int
@@ -64,6 +66,8 @@ func (f *fakeHLS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case status != 0:
 		http.Error(w, "refused", status)
+	case f.custom[p] != nil:
+		f.custom[p](w, r)
 	case p == "/redirect":
 		http.Redirect(w, r, "/channel?token=abc", http.StatusFound)
 	case playlist != nil:
@@ -308,6 +312,57 @@ func TestRelayDecryptsAES128(t *testing.T) {
 	}
 }
 
+// An encrypted segment reaches the player as it comes, a chunk at a time,
+// and not when the whole of it has come: the relay holds no more of it than
+// a chunk and the last block, however large the segment.
+func TestRelayDecryptsASegmentAsItComes(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	iv := bytes.Repeat([]byte{0x5A}, 16)
+	plain := make([]byte, 3*relayChunk+5)
+	for i := range plain {
+		plain[i] = byte(i*7 + i/251)
+	}
+	enc := encrypt(key, iv, plain)
+	release := make(chan struct{})
+	var once sync.Once
+	letGo := func() { once.Do(func() { close(release) }) }
+	defer letGo()
+	f := newFakeHLS(t, map[string]func(int) string{"/channel": func(int) string {
+		pl := livePlaylist(100, []string{"/big/100.ts"})
+		return strings.Replace(pl, "#EXTINF", `#EXT-X-KEY:METHOD=AES-128,URI="/key",IV=0x`+strings.Repeat("5a", 16)+"\n#EXTINF", 1)
+	}})
+	f.key = key
+	f.custom = map[string]http.HandlerFunc{"/big/100.ts": func(w http.ResponseWriter, r *http.Request) {
+		half := 2 * relayChunk
+		_, _ = w.Write(enc[:half])
+		_ = http.NewResponseController(w).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = w.Write(enc[half:])
+	}}
+	h := relayHarness(t, f, "/channel")
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(h.link(7, "channel"))
+	if err != nil {
+		t.Fatalf("nothing came before the segment ended: %v", err)
+	}
+	defer resp.Body.Close()
+	got := make([]byte, len(plain))
+	if _, err := io.ReadFull(resp.Body, got[:relayChunk]); err != nil {
+		t.Fatalf("the segment's first chunk: %v", err)
+	}
+	letGo()
+	if _, err := io.ReadFull(resp.Body, got[relayChunk:]); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, plain) {
+		t.Error("the decrypted segment differs from what was encrypted")
+	}
+}
+
 func TestRelayPicksAVariant(t *testing.T) {
 	variant := func(name string) func(int) string {
 		return func(load int) string {
@@ -529,13 +584,51 @@ func TestRelayLeavesWhatItCannotPlayToThePlayer(t *testing.T) {
 	}
 }
 
+// decryptAll runs data through the relay's decryption and returns what the
+// player would get, and the error that ended it.
+func decryptAll(t *testing.T, data, key, iv []byte) ([]byte, error) {
+	t.Helper()
+	return decryptFrom(t, bytes.NewReader(data), key, iv)
+}
+
+// decryptFrom is decryptAll for a body that is read as it comes.
+func decryptFrom(t *testing.T, body io.Reader, key, iv []byte) ([]byte, error) {
+	t.Helper()
+	out := make(chan []byte)
+	r := &relay{out: out}
+	var got []byte
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for c := range out {
+			got = append(got, c...)
+			chunks.Put((*[relayChunk]byte)(c[:relayChunk]))
+		}
+	}()
+	err := r.sendDecrypted(context.Background(), body, key, iv)
+	close(out)
+	<-done
+	return got, err
+}
+
 func TestDecrypt(t *testing.T) {
 	key := []byte("0123456789abcdef")
 	iv := make([]byte, 16)
-	for _, plain := range []string{"", "fifteen bytes!!", "sixteen bytes!!!", "a little more than two blocks"} {
-		got, err := decrypt(encrypt(key, iv, []byte(plain)), key, iv)
+	long := func(n int) string {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = byte(i*7 + i/251)
+		}
+		return string(b)
+	}
+	// The sizes around a chunk, where the last block is held back across
+	// the chunks, and a segment of several.
+	for _, plain := range []string{"", "fifteen bytes!!", "sixteen bytes!!!", "a little more than two blocks",
+		long(relayChunk - 17), long(relayChunk - 16), long(relayChunk - 1), long(relayChunk), long(relayChunk + 1),
+		long(3*relayChunk + 5), long(2 * relayChunk)} {
+		got, err := decryptAll(t, encrypt(key, iv, []byte(plain)), key, iv)
 		if err != nil || string(got) != plain {
-			t.Errorf("%q: %q, %v", plain, got, err)
+			t.Errorf("%d bytes: got %d bytes, %v", len(plain), len(got), err)
 		}
 	}
 
@@ -545,14 +638,22 @@ func TestDecrypt(t *testing.T) {
 	enc := bytes.Clone(data)
 	block, _ := aes.NewCipher(key)
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(enc, enc)
-	if got, err := decrypt(enc, key, iv); err != nil || !bytes.Equal(got, data) {
+	if got, err := decryptAll(t, enc, key, iv); err != nil || !bytes.Equal(got, data) {
 		t.Errorf("bad padding: %v, %v", got, err)
 	}
 
-	if _, err := decrypt([]byte("not whole blocks"+"!"), key, iv); err == nil {
+	if _, err := decryptAll(t, []byte("not whole blocks"+"!"), key, iv); err == nil {
 		t.Error("decrypted a segment that is not whole blocks")
 	}
-	if _, err := decrypt(nil, key, iv); err == nil {
+	if _, err := decryptAll(t, nil, key, iv); err == nil {
 		t.Error("decrypted an empty segment")
+	}
+
+	// A body that the connection cut short, as the HTTP client reports it,
+	// is not a whole segment, even where it stops at a block.
+	whole := encrypt(key, iv, []byte(long(100)))
+	cut := io.MultiReader(bytes.NewReader(whole[:48]), iotest.ErrReader(io.ErrUnexpectedEOF))
+	if got, err := decryptFrom(t, cut, key, iv); err == nil {
+		t.Errorf("a segment cut short ended well, with %d bytes", len(got))
 	}
 }
