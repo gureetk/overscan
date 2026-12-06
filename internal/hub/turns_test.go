@@ -170,3 +170,57 @@ func TestInputRequestsComeOneAtATime(t *testing.T) {
 		t.Errorf("the third request: %d", code)
 	}
 }
+
+// Taking an input away ends the request that ffmpeg left running, and waits
+// until it is over, so that the next run does not read the source beside
+// it (D64); an input that is away answers nothing.
+func TestClosingAnInputWaitsForItsRequest(t *testing.T) {
+	h := newItemHarness(t, 1)
+	s := itemSession("token", h.film)
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	defer s.cancel()
+	address, closeIn, err := h.hub.openInput(s.ctx, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := address[strings.LastIndex(address, "/")+1:]
+	h.hub.inputs.mu.Lock()
+	in := h.hub.inputs.open[secret]
+	h.hub.inputs.mu.Unlock()
+
+	var ended atomic.Bool
+	turn := newTurn(func() { ended.Store(true) }, nil)
+	in.mu.Lock()
+	in.cur = turn
+	in.mu.Unlock()
+
+	closed := make(chan struct{})
+	go func() { closeIn(); close(closed) }()
+	waitFor(t, "the request to be ended", ended.Load)
+	select {
+	case <-closed:
+		t.Fatal("the input was taken away while its request still ran")
+	case <-time.After(200 * time.Millisecond):
+	}
+	turn.finish()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the input was not taken away once its request was over")
+	}
+	resp, err := http.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a request of an input that is away: %d", resp.StatusCode)
+	}
+	// And one that was let in just before cannot start a request after it.
+	in.mu.Lock()
+	closedFlag := in.closed
+	in.mu.Unlock()
+	if !closedFlag {
+		t.Error("the input is not marked as away")
+	}
+}
