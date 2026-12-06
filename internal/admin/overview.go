@@ -52,15 +52,14 @@ func (a *Admin) UseStreams(s Streams) { a.streams = s }
 // canRepair reports whether channels set to be repaired go through ffmpeg.
 func (a *Admin) canRepair() bool { return a.streams != nil && a.streams.CanRepair() }
 
-// transcoder says whether this server's ffmpeg can transcode the video of
-// films and episodes that a box cannot play (D73), and map a high dynamic
-// range to the standard one; if it cannot, missing names what it lacks.
+// transcoder says whether this server's ffmpeg can transcode video on the
+// processor, and map a high dynamic range to the standard one; if it cannot,
+// missing names what it lacks. Live channels need nothing else; films and
+// episodes that a box cannot play (D73) need ffprobe as well, which the
+// Settings page says on its own.
 func (a *Admin) transcoder() (can, toneMap bool, missing string) {
-	switch {
-	case a.streams == nil || !a.streams.CanConvert():
-		return false, false, "ffmpeg and ffprobe"
-	case !a.streams.Encoder().H264:
-		return false, false, "libx264"
+	if a.streams == nil || !a.streams.Encoder().H264 {
+		return false, false, "an ffmpeg with libx264"
 	}
 	return true, a.streams.Encoder().ToneMap, ""
 }

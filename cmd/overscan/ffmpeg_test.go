@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,5 +80,18 @@ func TestEncoderOf(t *testing.T) {
 		} else {
 			t.Logf("%s: %+v", path, e)
 		}
+	}
+}
+
+// TestEncoderNeedsNoFFprobe: live channels are transcoded in software with
+// ffmpeg alone; it is films and episodes that need ffprobe too.
+func TestEncoderNeedsNoFFprobe(t *testing.T) {
+	h := hub.New(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", nil)
+	useEncoder(context.Background(), h, fakeFFmpeg(t, encoderList, filterList, false), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if got := h.Encoder(); got != (hub.Encoder{H264: true, ToneMap: true}) {
+		t.Errorf("encoder %+v", got)
+	}
+	if h.CanTranscode() {
+		t.Error("films can be transcoded without ffprobe")
 	}
 }

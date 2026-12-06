@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"overscan.gureet.ca/internal/hub"
@@ -30,10 +31,19 @@ func TestTranscodeSetting(t *testing.T) {
 
 	// Without ffmpeg, or with one that lacks libx264, it cannot.
 	mustContain(t, "the settings without ffmpeg", settings(), `<h2 id="transcode-title">Converting and transcoding</h2>`,
-		"There is no ffmpeg and ffprobe to run, so films and episodes go to boxes as they are.",
+		"There is no ffmpeg, or no ffprobe, to run, so films and episodes go to boxes as they are.",
 		`<select id="transcode" name="at_once" aria-describedby="transcode-text" disabled>`,
 		`<input class="switch" type="checkbox" id="convert" name="convert" value="1" checked disabled aria-describedby="convert-text">`,
 		`<option value="0" selected>Off</option>`, "Off: films and episodes whose video a box cannot play")
+	// With ffmpeg and libx264 but no ffprobe, live channels can be
+	// transcoded: the setting is open, and the Transcoding page does not
+	// say that the server cannot. Films and episodes still need ffprobe.
+	ta.UseStreams(transcoder{encoder: hub.Encoder{H264: true, ToneMap: true}})
+	mustContain(t, "the settings without ffprobe", settings(), "There is no ffmpeg, or no ffprobe, to run, so films and episodes go to boxes as they are.",
+		`<select id="transcode" name="at_once" aria-describedby="transcode-text">`)
+	if page := ta.do("GET", "/admin/transcoding", nil, c).Body.String(); strings.Contains(page, "This server cannot transcode") {
+		t.Errorf("the Transcoding page, with ffmpeg but no ffprobe: %s", page)
+	}
 	ta.UseStreams(transcoder{convert: true})
 	mustContain(t, "the settings without libx264", settings(), "This server's ffmpeg has no libx264, so it can convert sound but not transcode video.",
 		`<input class="switch" type="checkbox" id="convert" name="convert" value="1" checked aria-describedby="convert-text">`)
