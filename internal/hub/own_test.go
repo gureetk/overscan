@@ -600,10 +600,16 @@ func TestOwnChannelTriesTheCardAgain(t *testing.T) {
 func screen(link string) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	// A connection of its own, used once: Go's client sends a GET again, by
+	// itself, when a connection that it reused is closed before the answer
+	// begins, as the hub does when it ends a screen, and the second request
+	// would be a screen of its own.
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	go func() {
 		defer close(done)
+		defer client.CloseIdleConnections()
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return
 		}
@@ -700,7 +706,7 @@ func TestOwnChannelScreensFollowChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := h.hub.OwnChanged(ctx, h.ownID); n != 1 {
-		t.Errorf("OwnChanged ended %d screens, want Sam's", n)
+		t.Errorf("OwnChanged ended %d screens, want Sam's\n%s", n, h.logs.String())
 	}
 	h.waitScreens(7)
 
@@ -709,7 +715,7 @@ func TestOwnChannelScreensFollowChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := h.hub.OwnChanged(ctx, h.ownID); n != 1 {
-		t.Errorf("OwnChanged ended %d screens of the removed channel, want 1", n)
+		t.Errorf("OwnChanged ended %d screens of the removed channel, want 1\n%s", n, h.logs.String())
 	}
 	if streams := h.hub.Streams(); len(streams) != 0 {
 		t.Errorf("streams of the removed channel: %+v", streams)
