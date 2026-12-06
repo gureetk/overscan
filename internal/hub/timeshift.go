@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -99,6 +100,13 @@ type shift struct {
 	ok     http.Header
 	tuning bool // the tuner's request to the source runs now
 	closed bool
+	// tunes is tuning, kept where the hub's counts can read it without the
+	// buffer's lock, which a write to a slow disk holds.
+	tunes atomic.Bool
+	// want is the most that keepAtLeast has asked the buffer to keep, in
+	// nanoseconds, left where the hub can set it without the buffer's lock;
+	// applyKeep takes it up.
+	want atomic.Int64
 
 	// The scan for places to start from: the bytes of a packet that a
 	// write cut short, whether the scan follows the stream's packets, and
@@ -171,11 +179,17 @@ func (b *shift) close() {
 	b.cond.Broadcast()
 }
 
+// closeSoon closes the buffer without waiting for its lock, which a write
+// to a slow disk holds: for the hub, which ends a session under its own lock
+// that every stream's start, stop and count waits for.
+func (b *shift) closeSoon() { go b.close() }
+
 // begin readies the buffer for a request of the tuner to the source.
 func (b *shift) begin() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.header, b.status, b.tuning = http.Header{}, 0, true
+	b.tunes.Store(true)
 	// A new request starts a new stream, whose packets the scan finds
 	// again.
 	b.carry, b.aligned = nil, false
@@ -186,6 +200,7 @@ func (b *shift) done() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.tuning = false
+	b.tunes.Store(false)
 	if b.status == 0 {
 		b.status = http.StatusBadGateway
 	}
@@ -201,11 +216,7 @@ func (b *shift) refused(status int) {
 }
 
 // isTuning reports whether the tuner's request to the source runs now.
-func (b *shift) isTuning() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.tuning
-}
+func (b *shift) isTuning() bool { return b.tunes.Load() }
 
 // written returns how many bytes of the stream have come.
 func (b *shift) written() int64 {
@@ -277,6 +288,7 @@ func (b *shift) Write(p []byte) (int, error) {
 // no longer keeps: those older than keep, and those over its size or the
 // disk's free space. It needs b.mu.
 func (b *shift) grow() (*shiftChunk, error) {
+	b.applyKeep()
 	now := b.now()
 	short := false
 	if free, ok := b.free(b.dir); ok && free < shiftMinFree {
@@ -555,15 +567,26 @@ func (b *shift) keeps(off, n int64) bool {
 func (b *shift) keeping() time.Duration {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.applyKeep()
 	return b.keep
 }
 
 // keepAtLeast makes the buffer keep at least d of the stream from now on,
-// and room for it.
+// and room for it. It does not wait for the buffer's lock, which a write to
+// a slow disk holds, since the hub calls it under its own: the buffer takes
+// it up at its next new file.
 func (b *shift) keepAtLeast(d time.Duration) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if d > b.keep {
+	for {
+		cur := b.want.Load()
+		if int64(d) <= cur || b.want.CompareAndSwap(cur, int64(d)) {
+			return
+		}
+	}
+}
+
+// applyKeep takes up what keepAtLeast asked for. It needs b.mu.
+func (b *shift) applyKeep() {
+	if d := time.Duration(b.want.Load()); d > b.keep {
 		b.keep = d
 		b.most = max(int64(d.Seconds()*shiftRate), 2*shiftChunkBytes)
 	}
