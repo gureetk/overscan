@@ -197,6 +197,9 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 		n, rerr := body.Read(buf)
 		if n > 0 {
 			if _, werr := out.Write(buf[:n]); werr != nil {
+				if _, direct := dst.(directSink); direct {
+					h.bufferWriteFailed(ctx, w, s, werr)
+				}
 				return
 			}
 			dst.flush()
@@ -221,6 +224,21 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 			return
 		}
 	}
+}
+
+// bufferWriteFailed says in the log, once until a write goes through again,
+// that a stream's copy into a buffer failed, as when the disk is full beyond
+// what the buffer can free by dropping its own oldest file: the tuner then
+// asks its source again, and the log would say nothing of why. A failed write
+// to a player is not said: the player went away. Nor is one through ffmpeg,
+// whose own end is the likelier cause.
+func (h *Hub) bufferWriteFailed(ctx context.Context, w http.ResponseWriter, s *session, err error) {
+	b, ok := w.(*shift)
+	if !ok || ctx.Err() != nil || errors.Is(err, errShiftClosed) || !b.writeFailed.CompareAndSwap(false, true) {
+		return
+	}
+	h.log.Warn("a channel's buffer cannot be written, so its stream stops and the source is asked for it again",
+		"channel", s.channel, "source", h.source(s.sourceID).Name, "error", err)
 }
 
 // statusError is an upstream answer other than 200 OK.
