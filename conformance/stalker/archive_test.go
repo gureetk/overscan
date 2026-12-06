@@ -90,14 +90,20 @@ func TestArchive(t *testing.T) {
 		t.Fatalf("no programme that has ended, or none to come: %+v %+v", past, toCome)
 	}
 
+	// A stream that another test closed may take a moment to let go of the
+	// source's one connection, and which test ran before this one is not
+	// fixed.
 	var l link
-	c.js(&l, "tv_archive", "create_link", "cmd", "auto /media/"+past.ID+".mpg", "series", "", "forced_storage", "undefined",
-		"disable_ad", "0", "download", "0")
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		c.js(&l, "tv_archive", "create_link", "cmd", "auto /media/"+past.ID+".mpg", "series", "", "forced_storage", "undefined",
+			"disable_ad", "0", "download", "0")
+		if l.Error != "limit" || time.Now().After(deadline) {
+			break
+		}
+	}
 	if l.Error != "" || !hasPrefix(l.Cmd, "ffmpeg ", "ffrt ", "auto ") {
 		t.Fatalf("the link of %s: %+v", past.Name, l)
 	}
-	// A stream that another test closed may take a moment to let go of the
-	// source's one connection.
 	var resp *http.Response
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		resp = play(t, l)
