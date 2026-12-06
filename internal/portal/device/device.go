@@ -71,6 +71,7 @@ const (
 	errRecorded     = "recorded"        // the programme has been recorded already
 	errTooMany      = "too_many"        // the household has as many recordings to come as it may
 	errOverlaps     = "overlaps"        // the channel records at that time already (D101)
+	errTaken        = "being_recorded"  // another account's box has the programme recorded already (D173)
 )
 
 // API is the device API, an http.Handler for the paths under Prefix.

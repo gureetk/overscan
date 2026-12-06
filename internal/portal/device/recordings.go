@@ -205,7 +205,9 @@ func (a *API) record(w http.ResponseWriter, r *http.Request, d store.Device) {
 	if !p.Start.After(now) {
 		// A programme on now that the channel already records.
 		if rec, err := a.store.ActiveRecording(ctx, req.Channel, now); err == nil {
-			writeJSON(w, http.StatusOK, recordingOf(rec))
+			if !a.ofAnother(w, rec, acct) {
+				writeJSON(w, http.StatusOK, recordingOf(rec))
+			}
 			return
 		} else if !errors.Is(err, store.ErrNotFound) {
 			a.internalError(w, "look up a recording", err)
@@ -221,6 +223,9 @@ func (a *API) record(w http.ResponseWriter, r *http.Request, d store.Device) {
 		a.internalError(w, "schedule a recording", err)
 		return
 	}
+	if rec.State != store.RecordingDone && a.ofAnother(w, rec, acct) {
+		return
+	}
 	if rec.State == store.RecordingDone {
 		// Stopped while it recorded, which kept what it had written: the
 		// rest of a programme on now is a recording of its own, from now.
@@ -234,6 +239,9 @@ func (a *API) record(w http.ResponseWriter, r *http.Request, d store.Device) {
 			a.internalError(w, "schedule a recording", err)
 			return
 		}
+		if a.ofAnother(w, rec, acct) {
+			return
+		}
 	}
 	if a.recorder != nil && !rec.Start.After(now) {
 		a.recorder.Wake()
@@ -241,6 +249,17 @@ func (a *API) record(w http.ResponseWriter, r *http.Request, d store.Device) {
 	a.log.Info("a box scheduled a recording", "title", rec.Title, "channel", rec.Channel,
 		"start", rec.Start.UTC().Format(time.DateTime), "device", d.ID)
 	writeJSON(w, http.StatusOK, recordingOf(rec))
+}
+
+// ofAnother says that rec is another account's, and answers that the
+// programme is being recorded already, with nothing of the recording: the
+// server records a programme once, for everyone who uses the lineup (D173).
+func (a *API) ofAnother(w http.ResponseWriter, rec store.Recording, acct store.Account) bool {
+	if rec.AccountID == acct.ID {
+		return false
+	}
+	writeError(w, http.StatusConflict, errTaken)
+	return true
 }
 
 // roomForOneMore checks that a household may have one more recording to
@@ -277,7 +296,7 @@ func (a *API) recordUntil(r *http.Request, d store.Device) (string, error) {
 // for a box that keeps its setting, records until stopped (D99); with no
 // programme, until it is stopped. One that runs until stopped ends after
 // the household's most hours. A channel that records already gives the
-// recording it has.
+// account's own recording, and refuses, as being recorded, another's (D173).
 func (a *API) recordNow(w http.ResponseWriter, r *http.Request, d store.Device, acct store.Account, entry store.PlayableEntry, req recordRequest) {
 	ctx := r.Context()
 	if entry.Locked && acct.PINHash != "" && !a.pinOK(w, r, d, acct, req.PIN) {
@@ -285,7 +304,9 @@ func (a *API) recordNow(w http.ResponseWriter, r *http.Request, d store.Device, 
 	}
 	now := a.now()
 	if rec, err := a.store.ActiveRecording(ctx, req.Channel, now); err == nil {
-		writeJSON(w, http.StatusOK, recordingOf(rec))
+		if !a.ofAnother(w, rec, acct) {
+			writeJSON(w, http.StatusOK, recordingOf(rec))
+		}
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
 		a.internalError(w, "look up a recording", err)
@@ -322,6 +343,9 @@ func (a *API) recordNow(w http.ResponseWriter, r *http.Request, d store.Device, 
 		a.internalError(w, "start a recording", err)
 		return
 	}
+	if a.ofAnother(w, rec, acct) {
+		return
+	}
 	if a.recorder != nil {
 		a.recorder.Wake()
 	}
@@ -354,8 +378,10 @@ func (a *API) recordTimed(w http.ResponseWriter, r *http.Request, d store.Device
 	if entry.Locked && acct.PINHash != "" && !a.pinOK(w, r, d, acct, req.PIN) {
 		return
 	}
-	if _, err := a.store.OverlappingRecording(ctx, req.Channel, start, stop); err == nil {
-		writeError(w, http.StatusConflict, errOverlaps)
+	if rec, err := a.store.OverlappingRecording(ctx, req.Channel, start, stop); err == nil {
+		if !a.ofAnother(w, rec, acct) {
+			writeError(w, http.StatusConflict, errOverlaps)
+		}
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
 		a.internalError(w, "look up a recording", err)
@@ -387,6 +413,9 @@ func (a *API) recordTimed(w http.ResponseWriter, r *http.Request, d store.Device
 		Channel: entry.Name, Title: title, Start: start, Stop: stop, Timed: true, CreatedAt: now})
 	if err != nil {
 		a.internalError(w, "schedule a recording", err)
+		return
+	}
+	if a.ofAnother(w, rec, acct) {
 		return
 	}
 	if rec.State != store.RecordingScheduled {
