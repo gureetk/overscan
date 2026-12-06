@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -42,10 +44,6 @@ const (
 	// segmentIdleTimeout is how long a segment may send nothing before the
 	// relay gives up on it.
 	segmentIdleTimeout = 20 * time.Second
-
-	// maxEncryptedSegmentBytes caps an encrypted segment, which the relay
-	// decrypts whole.
-	maxEncryptedSegmentBytes = 64 << 20
 
 	// playlistFailures and segmentFailures are how many loads of the
 	// playlist, and how many segments, may fail in a row before the relay
@@ -378,18 +376,7 @@ func (r *relay) segment(ctx context.Context, seg hls.Segment) error {
 	if key == nil {
 		return r.send(ctx, body)
 	}
-	data, err := io.ReadAll(io.LimitReader(body, maxEncryptedSegmentBytes+1))
-	if err != nil {
-		return err
-	}
-	if len(data) > maxEncryptedSegmentBytes {
-		return errors.New("the encrypted segment is too large")
-	}
-	plain, err := decrypt(data, key, seg.IV())
-	if err != nil {
-		return err
-	}
-	return r.emit(ctx, plain)
+	return r.sendDecrypted(ctx, body, key, seg.IV())
 }
 
 // send passes a segment's body to the player as it arrives.
@@ -413,6 +400,88 @@ func (r *relay) send(ctx context.Context, body io.Reader) error {
 			return err
 		}
 	}
+}
+
+// sendDecrypted passes an AES-128-CBC segment's body to the player as it
+// arrives, decrypted a chunk at a time, so that the relay holds no more of
+// a segment than one chunk and the last block. That block is held back, to
+// take off the PKCS#7 padding at the end. Padding that is not valid is
+// left, since some sources pad wrongly, and a few stray bytes at the end of
+// a segment do less harm than a lost one. A body that is not whole blocks
+// is an error, found at its end, when the blocks before it have gone.
+func (r *relay) sendDecrypted(ctx context.Context, body io.Reader, key, iv []byte) error {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return err
+	}
+	mode := cipher.NewCBCDecrypter(block, iv)
+	var held [aes.BlockSize]byte
+	haveHeld, size := false, 0
+	ends := &eofReader{r: body}
+	for {
+		buf := chunks.Get().(*[relayChunk]byte)
+		n, err := io.ReadFull(ends, buf[:])
+		// The body ends where it says so, not where the connection broke
+		// off, which reads as an unexpected end of its own.
+		last := ends.eof && (err == io.EOF || err == io.ErrUnexpectedEOF)
+		if err != nil && !last {
+			chunks.Put(buf)
+			return err
+		}
+		if n%aes.BlockSize != 0 {
+			chunks.Put(buf)
+			return fmt.Errorf("the encrypted segment has %d bytes, not whole blocks", size+n)
+		}
+		size += n
+		out := 0
+		if n > 0 {
+			mode.CryptBlocks(buf[:n], buf[:n])
+			tail := [aes.BlockSize]byte(buf[n-aes.BlockSize : n])
+			out = n - aes.BlockSize
+			if haveHeld {
+				// The block held back goes first.
+				copy(buf[aes.BlockSize:n], buf[:n-aes.BlockSize])
+				copy(buf[:aes.BlockSize], held[:])
+				out = n
+			}
+			held, haveHeld = tail, true
+		}
+		if out > 0 {
+			select {
+			case r.out <- buf[:out]:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		} else {
+			chunks.Put(buf)
+		}
+		if last {
+			break
+		}
+	}
+	if !haveHeld {
+		return errors.New("the encrypted segment has 0 bytes, not whole blocks")
+	}
+	keep := aes.BlockSize
+	if pad := int(held[aes.BlockSize-1]); pad > 0 && pad <= aes.BlockSize &&
+		slices.Equal(held[aes.BlockSize-pad:], bytes.Repeat([]byte{byte(pad)}, pad)) {
+		keep -= pad
+	}
+	return r.emit(ctx, held[:keep])
+}
+
+// eofReader reads r and notes whether it has said that it ended, as io.EOF.
+type eofReader struct {
+	r   io.Reader
+	eof bool
+}
+
+func (e *eofReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err == io.EOF {
+		e.eof = true
+	}
+	return n, err
 }
 
 // emit passes data to the player.
@@ -454,31 +523,6 @@ func (r *relay) key(ctx context.Context, uri string) ([]byte, error) {
 	}
 	r.keys[uri] = k
 	return k, nil
-}
-
-// decrypt decrypts an AES-128-CBC segment in place and removes its PKCS#7
-// padding. Padding that is not valid is left, since some sources pad
-// wrongly, and a few stray bytes at the end of a segment do less harm than
-// a lost segment.
-func decrypt(data, key, iv []byte) ([]byte, error) {
-	if len(data) == 0 || len(data)%aes.BlockSize != 0 {
-		return nil, fmt.Errorf("the encrypted segment has %d bytes, not whole blocks", len(data))
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	cipher.NewCBCDecrypter(block, iv).CryptBlocks(data, data)
-	pad := int(data[len(data)-1])
-	if pad == 0 || pad > aes.BlockSize {
-		return data, nil
-	}
-	for _, b := range data[len(data)-pad:] {
-		if int(b) != pad {
-			return data, nil
-		}
-	}
-	return data[:len(data)-pad], nil
 }
 
 // idleReader cancels a request whose body sends nothing for a while. Only
