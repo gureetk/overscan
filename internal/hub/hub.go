@@ -693,12 +693,16 @@ type session struct {
 	cancel    context.CancelFunc
 	bytes     atomic.Int64
 	upstream  atomic.Int32 // its answers from its source that are open
-	// played says that its stream reached its player, for a live channel;
-	// details are what its stream holds, once read, by detector under
-	// detMu (D138).
+	// played says that its stream reached its player as MPEG-TS, for a
+	// live channel: sniff is the stream's start until that is known, and
+	// notTS says that it was not MPEG-TS. Details are what its stream
+	// holds, once read, by detector. sniff, notTS, detector and detected
+	// are under detMu (D138).
 	played    atomic.Bool
 	details   atomic.Pointer[streaminfo.Details]
 	detMu     sync.Mutex
+	sniff     []byte
+	notTS     bool
 	detector  *streaminfo.Detector
 	detected  bool
 	repairing atomic.Int32 // its requests going through ffmpeg now

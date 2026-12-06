@@ -141,6 +141,7 @@ func (h *Hub) relayHLS(ctx context.Context, w http.ResponseWriter, s *session, t
 	}
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.WriteHeader(http.StatusOK)
+	s.newStream()
 	dst := h.sink(ctx, w, s, true)
 	defer dst.close()
 	filter := h.repeatFilter(dst, s)
