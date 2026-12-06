@@ -22,9 +22,11 @@ import (
 type Graphics interface {
 	// GPU returns what the last test found, and whether one has run.
 	GPU() (gpu.Found, bool)
-	// TestGPU tests the graphics again, and uses what it finds; it
-	// reports false if a test runs already.
-	TestGPU(ctx context.Context) (gpu.Found, bool)
+	// TestGPUInBackground starts a test of the graphics again, which
+	// uses what it finds, and ends by itself after the limit and with
+	// the server. It reports false if a test runs already, or the
+	// server stops.
+	TestGPUInBackground(limit time.Duration) bool
 	// GPUTesting reports whether a test runs now.
 	GPUTesting() bool
 }
@@ -34,7 +36,7 @@ type Graphics interface {
 func (a *Admin) UseGraphics(g Graphics) { a.graphics = g }
 
 // gpuTestWait caps a test that the administrator asks for: it goes on in
-// the background.
+// the background, until the server stops.
 const gpuTestWait = 15 * time.Minute
 
 // graphicsData is what the Transcoding page shows of the graphics.
@@ -147,18 +149,10 @@ func (a *Admin) setGPUTranscodes(ctx context.Context, n int) error {
 // testGraphics starts a test of the graphics in the background, and
 // reports false if one runs already, or none can.
 func (a *Admin) testGraphics() bool {
-	if a.graphics == nil || a.graphics.GPUTesting() {
+	if a.graphics == nil || !a.graphics.TestGPUInBackground(gpuTestWait) {
 		return false
 	}
 	a.log.Info("the graphics tested again in the admin")
-	started := make(chan struct{})
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), gpuTestWait)
-		defer cancel()
-		close(started)
-		a.graphics.TestGPU(ctx)
-	}()
-	<-started
 	return true
 }
 
@@ -181,7 +175,11 @@ func (a *Admin) gpuTranscodesForm(w http.ResponseWriter, r *http.Request, s stor
 func (a *Admin) testGraphicsForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	notice := "Overscan is testing the graphics now; this page shows what it finds in a few seconds."
 	if !a.testGraphics() {
-		notice = "Overscan is testing the graphics already."
+		if a.graphics != nil && a.graphics.GPUTesting() {
+			notice = "Overscan is testing the graphics already."
+		} else {
+			notice = "Overscan cannot test the graphics now: the server is starting or stopping."
+		}
 	}
 	a.transcodingDone(w, r, s, nil, notice, transcodeProfileForm{P: newTranscodeProfile()}, false)
 }

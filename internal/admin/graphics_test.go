@@ -46,6 +46,7 @@ type fakeGraphics struct {
 	tested bool
 	next   gpu.Found
 	tests  int
+	limit  time.Duration
 	done   chan struct{}
 }
 
@@ -55,16 +56,17 @@ func (f *fakeGraphics) GPU() (gpu.Found, bool) {
 	return f.found, f.tested
 }
 
-func (f *fakeGraphics) TestGPU(context.Context) (gpu.Found, bool) {
+func (f *fakeGraphics) TestGPUInBackground(limit time.Duration) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.found, f.tested = f.next, true
 	f.tests++
+	f.limit = limit
 	if f.done != nil {
 		close(f.done)
 		f.done = nil
 	}
-	return f.found, true
+	return true
 }
 
 func (f *fakeGraphics) GPUTesting() bool { return false }
@@ -151,6 +153,15 @@ func TestGraphicsPage(t *testing.T) {
 		t.Fatal("the test did not run")
 	}
 	mustContain(t, "after the test", page(), "No graphics to transcode on")
+	g.mu.Lock()
+	limit := g.limit
+	g.mu.Unlock()
+	if limit != gpuTestWait {
+		t.Errorf("the test was given the limit %v, want %v", limit, gpuTestWait)
+	}
+	if !strings.Contains(logs.String(), `msg="the graphics tested again in the admin"`) {
+		t.Errorf("logs:\n%s", logs.String())
+	}
 }
 
 func TestGraphicsInTheAPI(t *testing.T) {

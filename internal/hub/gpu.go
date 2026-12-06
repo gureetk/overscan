@@ -4,7 +4,9 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	"overscan.gureet.ca/internal/gpu"
 	"overscan.gureet.ca/internal/streaminfo"
@@ -29,17 +31,48 @@ import (
 // on, until the graphics are tested again.
 
 // UseGPUTest gives the hub the options that it tests the graphics with,
-// for TestGPU. It is called before the hub serves anything.
-func (h *Hub) UseGPUTest(o gpu.Options) { h.gpuTest = o }
+// for the test, and has Run test them when it starts. It is called before
+// the hub serves anything.
+func (h *Hub) UseGPUTest(o gpu.Options) {
+	h.mu.Lock()
+	h.gpuTest, h.gpuAtStart = o, true
+	h.mu.Unlock()
+}
 
-// TestGPU tests what the server's graphics can do, logs it, and uses it. It
-// reports false, without testing, if a test runs already.
-func (h *Hub) TestGPU(ctx context.Context) (gpu.Found, bool) {
-	if !h.gpuTesting.CompareAndSwap(false, true) {
-		return gpu.Found{}, false
+// TestGPUInBackground tests what the server's graphics can do in the
+// background, logs it, and uses it. It reports false, without testing, if a
+// test runs already, or the hub does not run or has stopped. The test
+// ends with Run's context, and Run waits for it. A limit above 0 ends the
+// test if it takes longer.
+func (h *Hub) TestGPUInBackground(limit time.Duration) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.runCtx == nil || h.runCtx.Err() != nil || !h.gpuTesting.CompareAndSwap(false, true) {
+		return false
 	}
+	ctx, cancel := h.runCtx, func() {}
+	if limit > 0 {
+		ctx, cancel = context.WithTimeout(ctx, limit)
+	}
+	h.gpuWork.Go(func() {
+		defer cancel()
+		h.runGPUTest(ctx)
+	})
+	return true
+}
+
+// runGPUTest tests the graphics, with gpuTesting set, and clears it. A test
+// that ctx cancels, as when the server stops, is not taken for a result.
+func (h *Hub) runGPUTest(ctx context.Context) gpu.Found {
 	defer h.gpuTesting.Store(false)
-	f := gpu.Test(ctx, h.gpuTest)
+	h.mu.Lock()
+	o := h.gpuTest
+	h.mu.Unlock()
+	f := gpu.Test(ctx, o)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		h.log.Info("the test of the graphics stopped before it ended, because the server stops")
+		return f
+	}
 	switch {
 	case f.Off:
 		h.log.Info("the graphics are off in the configuration, so ffmpeg transcodes in software")
@@ -57,7 +90,7 @@ func (h *Hub) TestGPU(ctx context.Context) (gpu.Found, bool) {
 			"frame_rate", f.Rate, "hdr_to_sdr", f.ToneMap, "failed", strings.Join(failed, "; "), "took", f.Took)
 	}
 	h.UseGPU(f)
-	return f, true
+	return f
 }
 
 // GPUTesting reports whether the graphics are being tested now.

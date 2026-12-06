@@ -184,6 +184,7 @@ func Test(ctx context.Context, o Options) Found {
 		now = o.Now
 	}
 	t := &tester{o: o, f: Found{At: now(), Encodes: map[string]Encode{}, Decodes: map[string]bool{}}}
+	t.noFFmpeg = o.FFmpeg == "" && o.Run == nil
 	if t.o.Run == nil {
 		t.o.Run = t.runFFmpeg
 	}
@@ -200,6 +201,10 @@ type tester struct {
 	o   Options
 	f   Found
 	dir string // the clips' directory
+
+	// noFFmpeg says that there was neither an ffmpeg to run nor a stand-in
+	// for it, before Test gave the tester its own way to run one.
+	noFFmpeg bool
 }
 
 func (t *tester) step(name string, err error, said string) bool {
@@ -236,7 +241,7 @@ func (t *tester) test(ctx context.Context) {
 		t.f.Why = "The configuration turns the graphics off."
 		return
 	}
-	if t.o.FFmpeg == "" && t.o.Run == nil {
+	if t.noFFmpeg {
 		t.f.Why = "There is no ffmpeg to use the graphics with."
 		return
 	}

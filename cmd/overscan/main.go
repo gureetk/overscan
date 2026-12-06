@@ -270,10 +270,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	}
 	useEncoder(ctx, streams, ffmpegPath, ffprobePath, log)
 	// What the graphics can do for ffmpeg is tested in the background,
-	// with pictures that ffmpeg makes; until it ends, ffmpeg transcodes in
-	// software (D148).
+	// with pictures that ffmpeg makes, once the hub runs; until it ends,
+	// ffmpeg transcodes in software (D148). The hub's Run waits for the
+	// test, as for the rest of the background work.
 	streams.UseGPUTest(gpu.Options{FFmpeg: ffmpegPath, Device: cfg.GPU})
-	go streams.TestGPU(ctx)
 	refresher := catalog.NewRefresher(st, log, version)
 	refresher.AllowEmpty(cfg.RecordingsPath())
 	// Guides of the household's own fill the channels whose sources give

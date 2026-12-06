@@ -213,6 +213,18 @@ func TestNoGraphics(t *testing.T) {
 	}
 }
 
+// TestNoFFmpegSaysSo tests with no ffmpeg and no stand-in for it: the test
+// says that there is none, and does not try to run one.
+func TestNoFFmpegSaysSo(t *testing.T) {
+	found := Test(context.Background(), Options{DevDir: devDir(t)})
+	if found.Usable() || !strings.Contains(found.Why, "There is no ffmpeg") {
+		t.Errorf("found %+v", found)
+	}
+	if len(found.Steps) != 0 {
+		t.Errorf("steps %+v, want none", found.Steps)
+	}
+}
+
 func TestPermissionDenied(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens any file")
