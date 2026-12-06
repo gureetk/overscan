@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"overscan.gureet.ca/internal/hls"
@@ -111,6 +112,15 @@ func (h *Hub) getFailed(w http.ResponseWriter, s *session, err error) {
 // serve plays what a stream's source answered with, resp, to w.
 func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, target string, continuous bool, resp *http.Response) {
 	src := h.source(s.sourceID).Name
+	// A live stream whose source goes silent, with its connection open,
+	// ends after liveSilence, so that whoever reads it asks again: a
+	// buffer's tuner, a recording or a player. A past programme, which
+	// would start again from its beginning, is left as it was.
+	var silent *silentBody
+	if continuous && s.aired.IsZero() {
+		silent = newSilentBody(resp.Body, liveSilence)
+		resp.Body = silent
+	}
 	defer resp.Body.Close()
 
 	body := bufio.NewReaderSize(resp.Body, copyBufferBytes)
@@ -208,6 +218,9 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 				after := h.now().Sub(started).Round(100 * time.Millisecond)
 				if rerr == io.EOF {
 					h.log.Info("the source ended a stream", s.what(), s.channel, "source", src, "after", after, "bytes", sent)
+				} else if silent != nil && silent.fired.Load() {
+					h.log.Warn("a stream's source sent nothing for a while, so the hub ended the request",
+						s.what(), s.channel, "source", src, "after", after, "bytes", sent, "silence", liveSilence)
 				} else {
 					h.log.Warn("a stream's source broke off", s.what(), s.channel, "source", src, "after", after, "bytes", sent, "error", fetchError(rerr))
 				}
@@ -383,4 +396,40 @@ func extension(p string) string {
 		}
 	}
 	return ext
+}
+
+// liveSilence is how long a live stream's source may send nothing before
+// the hub ends the request. A variable so that tests can shorten it.
+var liveSilence = 30 * time.Second
+
+// silentBody closes an answer from a source that sends nothing for a
+// while, which makes its reader's next read fail. Only the time spent
+// waiting for the source counts.
+type silentBody struct {
+	rc    io.ReadCloser
+	wait  time.Duration
+	timer *time.Timer
+	fired atomic.Bool
+}
+
+func newSilentBody(rc io.ReadCloser, wait time.Duration) *silentBody {
+	b := &silentBody{rc: rc, wait: wait}
+	b.timer = time.AfterFunc(wait, func() {
+		b.fired.Store(true)
+		_ = rc.Close()
+	})
+	b.timer.Stop()
+	return b
+}
+
+func (b *silentBody) Read(p []byte) (int, error) {
+	b.timer.Reset(b.wait)
+	n, err := b.rc.Read(p)
+	b.timer.Stop()
+	return n, err
+}
+
+func (b *silentBody) Close() error {
+	b.timer.Stop()
+	return b.rc.Close()
 }
