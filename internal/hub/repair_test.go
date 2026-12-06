@@ -5,6 +5,7 @@ package hub
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -47,8 +48,9 @@ func fakeFFmpeg(mode string, args []string) int {
 		fmt.Fprintf(os.Stderr, "unexpected arguments %q\n", args)
 		return 2
 	}
-	// The shell that runs the fake adds PWD; Overscan should pass nothing.
-	if env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "PWD=") }); len(env) != 0 {
+	// The shell that runs the fake adds what it sets for itself; Overscan
+	// should pass nothing.
+	if env := slices.DeleteFunc(os.Environ(), shellMade); len(env) != 0 {
 		fmt.Fprintf(os.Stderr, "an environment: %q\n", env)
 		return 2
 	}
@@ -70,15 +72,30 @@ func fakeFFmpeg(mode string, args []string) int {
 	return 2
 }
 
+// shellMade says that a variable of the environment is one that a shell
+// sets for itself: dash sets PWD, and bash, where it is /bin/sh, also SHLVL
+// and _, and may set OLDPWD.
+func shellMade(v string) bool {
+	name, _, _ := strings.Cut(v, "=")
+	return slices.Contains([]string{"PWD", "OLDPWD", "SHLVL", "_"}, name)
+}
+
 // fakeFFmpegPath writes a script that runs the fake ffmpeg in mode.
 func fakeFFmpegPath(t *testing.T, mode string) string {
+	t.Helper()
+	return fakeFFmpegPathIn(t, "/bin/sh", mode)
+}
+
+// fakeFFmpegPathIn writes a script, for the shell at the path, that runs
+// the fake ffmpeg in mode.
+func fakeFFmpegPathIn(t *testing.T, shell, mode string) string {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "ffmpeg")
-	script := fmt.Sprintf("#!/bin/sh\nexec '%s' fake-ffmpeg %s \"$@\"\n", self, mode)
+	script := fmt.Sprintf("#!%s\nexec '%s' fake-ffmpeg %s \"$@\"\n", shell, self, mode)
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -586,5 +603,44 @@ func TestRepairOfHLSWithFFmpeg(t *testing.T) {
 	}
 	if r.Lost != 0 || r.SyncLosses != 0 {
 		t.Errorf("repaired: %d packets lost, out of step %d times", r.Lost, r.SyncLosses)
+	}
+}
+
+// TestFakeFFmpegInEveryShell: the stand-in for ffmpeg forgives what a shell
+// sets for itself, in dash and in bash, which Fedora and Arch have as
+// /bin/sh, and still refuses an environment that Overscan passed.
+func TestFakeFFmpegInEveryShell(t *testing.T) {
+	var shells []string
+	for _, name := range []string{"sh", "dash", "bash"} {
+		if path, err := exec.LookPath(name); err == nil {
+			shells = append(shells, path)
+		}
+	}
+	if len(shells) == 0 {
+		t.Skip("no shell")
+	}
+	for _, shell := range shells {
+		t.Run(filepath.Base(shell), func(t *testing.T) {
+			path := fakeFFmpegPathIn(t, shell, "copy")
+			run := func(env []string) (out, stderr string, err error) {
+				var e strings.Builder
+				cmd := exec.Command(path, repairArgs...)
+				cmd.Env = env
+				cmd.Stdin = strings.NewReader("stream")
+				cmd.Stderr = &e
+				b, err := cmd.Output()
+				return string(b), e.String(), err
+			}
+			if out, stderr, err := run([]string{}); err != nil || out != fakeMark+"stream" {
+				t.Errorf("with nothing passed: %q, %v, %q", out, err, stderr)
+			}
+			// It refuses for that reason, with its exit status, and not for
+			// any other.
+			_, stderr, err := run([]string{"HOME=/root"})
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.Contains(stderr, "an environment") {
+				t.Errorf("a variable that Overscan passed: %v, %q", err, stderr)
+			}
+		})
 	}
 }
