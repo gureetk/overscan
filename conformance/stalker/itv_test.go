@@ -126,6 +126,19 @@ func (c *client) createLink(cmd string) link {
 	return l
 }
 
+// createLinkWhenFree asks for a link until the source has a free connection:
+// a stream that another test closed may take a moment to let go of the
+// source's one, and which test ran before this one is not fixed.
+func (c *client) createLinkWhenFree(cmd string) link {
+	c.t.Helper()
+	l := c.createLink(cmd)
+	for deadline := time.Now().Add(10 * time.Second); l.Error == "limit" && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+		l = c.createLink(cmd)
+	}
+	return l
+}
+
 // play opens the stream a link names, as a player does: the last word of
 // its cmd.
 func play(t *testing.T, l link) *http.Response {
@@ -146,7 +159,7 @@ func play(t *testing.T, l link) *http.Response {
 func TestCreateLink(t *testing.T) {
 	c := signedIn(t)
 	ch := c.allChannels()[0]
-	l := c.createLink(ch.Cmd)
+	l := c.createLinkWhenFree(ch.Cmd)
 	if l.Error != "" || !hasPrefix(l.Cmd, "ffmpeg ", "ffrt ", "auto ") {
 		t.Fatalf("link %+v", l)
 	}
@@ -181,14 +194,8 @@ func TestNoLinkReasons(t *testing.T) {
 	}
 
 	// The fixture's source allows one connection. While box A watches, box
-	// B is refused; a stream that another test closed may take a moment to
-	// let go of it.
-	var l link
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		if l = a.createLink(channels[0].Cmd); l.Error != "limit" || time.Now().After(deadline) {
-			break
-		}
-	}
+	// B is refused.
+	l := a.createLinkWhenFree(channels[0].Cmd)
 	if l.Error != "" {
 		t.Fatalf("box A: %+v", l)
 	}
