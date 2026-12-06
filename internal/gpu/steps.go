@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"overscan.gureet.ca/internal/streamprofile"
 )
@@ -39,6 +40,7 @@ func (t *tester) list(ctx context.Context, which string) (map[string]bool, error
 	cmd := exec.CommandContext(ctx, t.o.FFmpeg, "-hide_banner", "-"+which)
 	cmd.Env = []string{}
 	cmd.Dir = "/"
+	cmd.WaitDelay = killDelay
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("%s -%s: %w", t.o.FFmpeg, which, err)
@@ -62,6 +64,11 @@ func (t *tester) has(filters ...string) bool {
 	return true
 }
 
+// killDelay is how long a run of ffmpeg may take to end once it is cut short:
+// a child of ffmpeg that holds its output must not keep the server's stop
+// waiting.
+const killDelay = time.Second
+
 // runFFmpeg runs ffmpeg with args, with nothing from Overscan's
 // environment, and returns what it wrote to standard error.
 func (t *tester) runFFmpeg(ctx context.Context, args []string) (string, error) {
@@ -70,6 +77,7 @@ func (t *tester) runFFmpeg(ctx context.Context, args []string) (string, error) {
 	cmd := exec.CommandContext(ctx, t.o.FFmpeg, args...)
 	cmd.Env = []string{}
 	cmd.Dir = "/"
+	cmd.WaitDelay = killDelay
 	var stderr bytes.Buffer
 	cmd.Stderr = &limited{w: &stderr, n: 64 << 10}
 	err := cmd.Run()

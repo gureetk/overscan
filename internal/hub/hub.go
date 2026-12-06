@@ -163,6 +163,12 @@ type Hub struct {
 	// runs now.
 	gpuTest    gpu.Options
 	gpuTesting atomic.Bool
+	// gpuAtStart says that Run tests the graphics when it starts. gpuWork
+	// are the tests that run in the background, which Run waits for;
+	// runCtx is Run's context, nil until it runs; both under mu.
+	gpuAtStart bool
+	gpuWork    sync.WaitGroup
+	runCtx     context.Context
 
 	// shiftDir holds the timeshift buffers of boxes' live channels (D92);
 	// "" if there are none. tuners are the buffers' tuners that run.
@@ -513,10 +519,19 @@ func (h *Hub) Streams() []Stream {
 }
 
 // Run clears ended sessions away until ctx is done, and then stops serving
-// files to ffmpeg and ffprobe.
+// files to ffmpeg and ffprobe. It tests the graphics at its start, if the
+// hub was given the options to (UseGPUTest), and returns only after a test
+// of the graphics has ended.
 func (h *Hub) Run(ctx context.Context) {
 	t := time.NewTicker(sweepInterval)
 	defer t.Stop()
+	h.mu.Lock()
+	h.runCtx = ctx
+	atStart := h.gpuAtStart
+	h.mu.Unlock()
+	if atStart {
+		h.TestGPUInBackground(0)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -529,6 +544,9 @@ func (h *Hub) Run(ctx context.Context) {
 				}
 			}
 			h.mu.Unlock()
+			// No test of the graphics starts from here: it needs h.mu, and
+			// sees the context done.
+			h.gpuWork.Wait()
 			h.tuners.Wait()
 			h.notes.Wait()
 			return
