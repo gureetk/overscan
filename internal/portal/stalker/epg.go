@@ -100,7 +100,8 @@ func (a *API) deviceZone(r *http.Request) *time.Location {
 // parameter names, in the lineup of d's account, between from and to, with
 // the account, and placeholders where the setting asks for them (D142). A
 // channel that d does not see has none, nor does one of sources that the
-// account does not use (D114).
+// account does not use (D114), nor a locked one once the account has a PIN
+// (D55).
 func (a *API) entryProgrammes(r *http.Request, d store.Device, from, to time.Time) (int64, store.Account, []store.Programme, error) {
 	acct, err := a.store.Account(r.Context(), d.AccountID)
 	if err != nil {
@@ -112,6 +113,14 @@ func (a *API) entryProgrammes(r *http.Request, d store.Device, from, to time.Tim
 	}
 	if acct.Sources.Only {
 		if err := a.store.AccountSees(r.Context(), acct, entryID); errors.Is(err, store.ErrNotFound) {
+			return entryID, acct, nil, nil
+		} else if err != nil {
+			return 0, acct, nil, err
+		}
+	}
+	if acct.PINHash != "" {
+		locked, err := a.store.EntryLocked(r.Context(), acct.LineupID, entryID)
+		if errors.Is(err, store.ErrNotFound) || err == nil && !sees(acct, locked) {
 			return entryID, acct, nil, nil
 		} else if err != nil {
 			return 0, acct, nil, err
@@ -166,12 +175,18 @@ func (a *API) getEPGInfo(w http.ResponseWriter, r *http.Request, d store.Device)
 		a.internalError(w, "read the guide", err)
 		return
 	}
-	if acct.Sources.Only {
-		// Only the channels of the sources that the account uses (D114).
-		seen, err := a.store.AccountEntries(r.Context(), acct)
+	if acct.Sources.Only || acct.PINHash != "" {
+		// Only the channels that the client is shown: those of the
+		// sources that the account uses (D114), and not the locked ones
+		// once it has a PIN (D55).
+		channels, _, err := a.lineup(r, d)
 		if err != nil {
 			a.internalError(w, "read the guide", err)
 			return
+		}
+		seen := make(map[int64]bool, len(channels))
+		for _, c := range channels {
+			seen[c.EntryID] = true
 		}
 		maps.DeleteFunc(byEntry, func(id int64, _ []store.Programme) bool { return !seen[id] })
 	}
