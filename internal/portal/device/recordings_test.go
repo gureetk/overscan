@@ -472,3 +472,130 @@ func TestRecordingByTime(t *testing.T) {
 		t.Errorf("listed %+v", list.Recordings)
 	}
 }
+
+// twoAccounts is a harness with a recorder and two boxes: A's, of the
+// household's account, and B's, of another account that uses the same
+// lineup. It returns the channels' IDs and the boxes' tokens.
+func twoAccounts(t *testing.T) (h *harness, ids map[string]int64, tokenA, tokenB string) {
+	t.Helper()
+	h = newHarness(t)
+	ids = h.addGuide()
+	h.approve(macA)
+	h.approve(macB)
+	ctx := context.Background()
+	guests, err := h.store.AddAccount(ctx, "guests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.SetDeviceAccount(ctx, macB, guests.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.SetRecordingsCap(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	h.api.UseRecorder(&fakeRecorder{})
+	return h, ids, h.session(macA).Token, h.session(macB).Token
+}
+
+// The server records a programme once, for everyone who uses the lineup: a
+// box of another account that asks for what an account has recorded or
+// scheduled already is told so, and is handed nothing of it (D173).
+func TestAnotherAccountsRecordingIsNotHandedOver(t *testing.T) {
+	h, ids, tokenA, tokenB := twoAccounts(t)
+	ch := ids["Channel 0"]
+	next := h.now.Add(1).Truncate(3600e9).Add(3600e9).Unix() // P3 begins at the next hour
+	// The answer holds the error and nothing of the recording.
+	refused := func(what, token, body string) {
+		t.Helper()
+		var got map[string]any
+		if code := h.call("POST", Prefix+"recordings", token, body, &got); code != http.StatusConflict ||
+			len(got) != 1 || got["error"] != errTaken {
+			t.Errorf("%s: %d %v", what, code, got)
+		}
+	}
+	listed := func(token string) []recording {
+		var list struct{ Recordings []recording }
+		h.call("GET", Prefix+"recordings", token, "", &list)
+		return list.Recordings
+	}
+
+	// A programme to come, which the first account scheduled.
+	body := fmt.Sprintf(`{"channel":%d,"start":%d}`, ch, next)
+	var first recording
+	if code := h.call("POST", Prefix+"recordings", tokenA, body, &first); code != http.StatusOK || first.State != store.RecordingScheduled {
+		t.Fatalf("scheduled: %d %+v", code, first)
+	}
+	refused("the same programme", tokenB, body)
+	if got := listed(tokenB); len(got) != 0 {
+		t.Errorf("the second account lists %+v", got)
+	}
+	if got := listed(tokenA); len(got) != 1 || got[0].ID != first.ID || got[0].State != store.RecordingScheduled {
+		t.Errorf("the first account lists %+v", got)
+	}
+
+	// Called off, it is free: the second account's is a recording of its own.
+	h.call("DELETE", fmt.Sprintf("%srecordings/%d", Prefix, first.ID), tokenA, "", &first)
+	var second recording
+	if code := h.call("POST", Prefix+"recordings", tokenB, body, &second); code != http.StatusOK || second.State != store.RecordingScheduled {
+		t.Fatalf("scheduled after it was called off: %d %+v", code, second)
+	}
+	if got := listed(tokenA); len(got) != 0 {
+		t.Errorf("the first account lists %+v", got)
+	}
+	h.call("DELETE", fmt.Sprintf("%srecordings/%d", Prefix, second.ID), tokenB, "", &second)
+
+	// The channel from now on, and at a time that overlaps it.
+	var now recording
+	if code := h.call("POST", Prefix+"recordings", tokenA, fmt.Sprintf(`{"channel":%d,"now":true}`, ch), &now); code != http.StatusOK {
+		t.Fatalf("now: %d %+v", code, now)
+	}
+	refused("the channel now", tokenB, fmt.Sprintf(`{"channel":%d,"now":true}`, ch))
+	refused("the programme on now", tokenB, fmt.Sprintf(`{"channel":%d,"start":%d}`, ch, h.now.Unix()))
+	refused("a time inside it", tokenB, fmt.Sprintf(`{"channel":%d,"start":%d,"stop":%d}`, ch, h.now.Add(time.Minute).Unix(), h.now.Add(10*time.Minute).Unix()))
+	if got := listed(tokenA); len(got) != 1 || got[0].ID != now.ID {
+		t.Errorf("the first account lists %+v", got)
+	}
+	// The same account's other box is given what the account has.
+	var again recording
+	if code := h.call("POST", Prefix+"recordings", tokenA, fmt.Sprintf(`{"channel":%d,"now":true}`, ch), &again); code != http.StatusOK || again.ID != now.ID {
+		t.Errorf("again: %d %+v", code, again)
+	}
+}
+
+// A recording that is under way is the first account's still; one that was
+// stopped, which kept what it had written, leaves the rest of the programme
+// to whoever asks next, as a recording of its own (D173).
+func TestAnotherAccountsRecordingUnderWayAndStopped(t *testing.T) {
+	h, ids, tokenA, tokenB := twoAccounts(t)
+	ctx := context.Background()
+	ch := ids["Channel 0"]
+	onNow := fmt.Sprintf(`{"channel":%d,"start":%d}`, ch, h.now.Unix()) // P2 is on now
+	var first recording
+	if code := h.call("POST", Prefix+"recordings", tokenA, onNow, &first); code != http.StatusOK {
+		t.Fatalf("the first account's: %d %+v", code, first)
+	}
+	if err := h.store.SetRecordingState(ctx, first.ID, store.RecordingRecording, "", "", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	for what, body := range map[string]string{"the programme on now": onNow, "the channel from now on": fmt.Sprintf(`{"channel":%d,"now":true}`, ch)} {
+		var got map[string]any
+		if code := h.call("POST", Prefix+"recordings", tokenB, body, &got); code != http.StatusConflict || len(got) != 1 || got["error"] != errTaken {
+			t.Errorf("%s, while it is under way: %d %v", what, code, got)
+		}
+	}
+	// Stopped a minute in: what it wrote is kept, and the rest is the second
+	// account's.
+	h.now = h.now.Add(time.Minute)
+	if err := h.store.SetRecordingState(ctx, first.ID, store.RecordingDone, "", "", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	var rest recording
+	if code := h.call("POST", Prefix+"recordings", tokenB, onNow, &rest); code != http.StatusOK || rest.ID == first.ID {
+		t.Errorf("the rest of the programme: %d %+v", code, rest)
+	}
+	var list struct{ Recordings []recording }
+	h.call("GET", Prefix+"recordings", tokenB, "", &list)
+	if len(list.Recordings) != 1 || list.Recordings[0].ID != rest.ID {
+		t.Errorf("the second account lists %+v", list.Recordings)
+	}
+}
