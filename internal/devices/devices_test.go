@@ -65,7 +65,7 @@ func TestContactRecordsUnknownDevicesAsPending(t *testing.T) {
 func TestKnownRecordsNoNewDevice(t *testing.T) {
 	g, st, _ := newRegistry(t, io.Discard)
 	ctx := context.Background()
-	if _, err := g.Known(ctx, testMAC, "MAG322"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := g.Known(ctx, testMAC); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown device: %v", err)
 	}
 	if n, err := st.CountDevices(ctx, store.DevicePending); err != nil || n != 0 {
@@ -74,7 +74,7 @@ func TestKnownRecordsNoNewDevice(t *testing.T) {
 	if _, err := st.ApproveDevice(ctx, testMAC, 1, "Living room"); err != nil {
 		t.Fatal(err)
 	}
-	if d, err := g.Known(ctx, testMAC, ""); err != nil || d.State != store.DeviceApproved || d.Label != "Living room" {
+	if d, err := g.Known(ctx, testMAC); err != nil || d.State != store.DeviceApproved || d.Label != "Living room" {
 		t.Errorf("approved device: %+v, %v", d, err)
 	}
 }
@@ -122,19 +122,57 @@ func TestLastSeenIsWrittenAtMostOnceAMinute(t *testing.T) {
 	}
 
 	*now = start.Add(30 * time.Second)
-	if d, err := g.Known(ctx, testMAC, ""); err != nil || !d.LastSeen.Equal(start) {
+	if d, err := g.Known(ctx, testMAC); err != nil || !d.LastSeen.Equal(start) {
 		t.Errorf("after 30 s: last seen %v, %v; want %v", d.LastSeen, err, start)
 	}
-	// A different model is written at once.
-	if d, err := g.Known(ctx, testMAC, "MAG324"); err != nil || d.Model != "MAG324" || !d.LastSeen.Equal(*now) {
-		t.Errorf("new model: %+v, %v", d, err)
+	// A different model is written at once, once the request has shown its
+	// token or its secret.
+	d, err := g.Known(ctx, testMAC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d = g.Learn(ctx, d, "MAG324"); d.Model != "MAG324" || !d.LastSeen.Equal(*now) {
+		t.Errorf("new model: %+v", d)
 	}
 
 	*now = start.Add(2 * time.Minute)
-	if _, err := g.Known(ctx, testMAC, ""); err != nil {
+	if _, err := g.Known(ctx, testMAC); err != nil {
 		t.Fatal(err)
 	}
 	if d, err := st.Device(ctx, testMAC); err != nil || !d.LastSeen.Equal(*now) {
 		t.Errorf("after 2 min: last seen %v, %v; want %v", d.LastSeen, err, *now)
+	}
+}
+
+// A request that names a known device's address and nothing more records no
+// model for it, and writes nothing within the minute: anyone can send an
+// address, so the model that comes with it is kept only once the request
+// has shown the device's token or secret (Learn).
+func TestAnAskerWithoutProofRecordsNoModel(t *testing.T) {
+	g, st, now := newRegistry(t, io.Discard)
+	ctx := context.Background()
+	start := *now
+	if _, err := g.Contact(ctx, testMAC, "MAG322"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		*now = start.Add(time.Duration(i+1) * time.Second)
+		d, err := g.Contact(ctx, testMAC, fmt.Sprintf("Made up %d", i))
+		if err != nil || d.Model != "MAG322" || !d.LastSeen.Equal(start) {
+			t.Fatalf("contact %d: %+v, %v", i, d, err)
+		}
+	}
+	if d, err := st.Device(ctx, testMAC); err != nil || d.Model != "MAG322" || !d.LastSeen.Equal(start) {
+		t.Errorf("stored device %+v, %v", d, err)
+	}
+	d, _ := g.Known(ctx, testMAC)
+	if d = g.Learn(ctx, d, "MAG324"); d.Model != "MAG324" {
+		t.Errorf("after proof: %+v", d)
+	}
+	if got, _ := st.Device(ctx, testMAC); got.Model != "MAG324" {
+		t.Errorf("stored model %q after proof", got.Model)
+	}
+	if d := g.Learn(ctx, d, ""); d.Model != "MAG324" {
+		t.Errorf("a request that reports no model changed it: %+v", d)
 	}
 }

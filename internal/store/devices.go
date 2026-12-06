@@ -266,8 +266,9 @@ func (s *Store) checkAccount(ctx context.Context, accountID int64) error {
 // address, which reports model ("" if it reports none), at the given time:
 // the box shows code and keeps the secret whose hash is secretHash. A device
 // not seen before is added as pending. The request replaces any earlier one
-// for the device. It returns ErrCodeTaken if another device's request has the
-// code.
+// for the device. A device's model is set from a request only if it has none
+// yet: the request has shown no proof, so it changes no model that is known.
+// It returns ErrCodeTaken if another device's request has the code.
 func (s *Store) RequestPairing(ctx context.Context, mac, model, code, secretHash string, at time.Time) (Device, error) {
 	m, err := ParseMAC(mac)
 	if err != nil {
@@ -278,7 +279,7 @@ func (s *Store) RequestPairing(ctx context.Context, mac, model, code, secretHash
 		VALUES (?1, ?2, ?3, ?4, ?5, ?3)
 		ON CONFLICT (mac) DO UPDATE SET
 			last_seen = excluded.last_seen,
-			model = CASE WHEN excluded.model <> '' THEN excluded.model ELSE devices.model END,
+			model = CASE WHEN devices.model = '' THEN excluded.model ELSE devices.model END,
 			pairing_code = excluded.pairing_code,
 			pairing_hash = excluded.pairing_hash,
 			pairing_at = excluded.pairing_at

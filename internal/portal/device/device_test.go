@@ -152,8 +152,14 @@ func (h *harness) call(method, path, token, body string, v any) int {
 // sends the secret the box keeps, and keeps any new one it gets.
 func (h *harness) session(mac string) sessionResponse {
 	h.t.Helper()
+	return h.sessionAs(mac, "MAG322")
+}
+
+// sessionAs starts a session as a box that reports the given model.
+func (h *harness) sessionAs(mac, model string) sessionResponse {
+	h.t.Helper()
 	key, _ := store.ParseMAC(mac)
-	body, err := json.Marshal(sessionRequest{MAC: mac, Model: "MAG322", Secret: h.secrets[key]})
+	body, err := json.Marshal(sessionRequest{MAC: mac, Model: model, Secret: h.secrets[key]})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -725,5 +731,39 @@ func TestPlayAccountLimit(t *testing.T) {
 	}
 	if code, _ := h.errorCode("POST", fmt.Sprintf("%schannels/%d/play", Prefix, list.Channels[1].ID), tokenA); code != http.StatusOK {
 		t.Errorf("the same box, another channel: status %d", code)
+	}
+}
+
+// Anyone who knows a box's address can send it, so an asker that holds no
+// secret changes neither the model that is known for it nor how much is
+// written: one request to pair is recorded and logged while it is kept, and
+// the model changes when the box shows its secret.
+func TestAskersWithoutTheSecretChangeNoModel(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.approve(macA)
+	if s := h.session(macA); s.Token == "" {
+		t.Fatalf("the paired box: %+v", s)
+	}
+	secret := h.secrets[macA]
+	delete(h.secrets, macA)
+	for i := range 30 {
+		h.now = h.now.Add(time.Second)
+		h.sessionAs(macA, fmt.Sprintf("Made up %d", i))
+	}
+	d, err := h.store.Device(ctx, macA)
+	if err != nil || d.Model != "MAG322" {
+		t.Errorf("the box's model is %q, %v; want MAG322", d.Model, err)
+	}
+	if n := strings.Count(h.logs.String(), "device asks to be paired"); n != 2 {
+		// One for the box's own first request, and one for the askers'.
+		t.Errorf("%d requests to pair were logged, want 2:\n%s", n, h.logs.String())
+	}
+	h.secrets[macA] = secret
+	if s := h.sessionAs(macA, "MAG324"); s.Token == "" {
+		t.Fatalf("the box with its secret: %+v", s)
+	}
+	if d, err := h.store.Device(ctx, macA); err != nil || d.Model != "MAG324" {
+		t.Errorf("after the box showed its secret its model is %q, %v", d.Model, err)
 	}
 }

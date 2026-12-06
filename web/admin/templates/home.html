@@ -19,7 +19,7 @@
       <span class="tile-icon accent">{{template "i-devices"}}</span>
       <div class="todo-text">
         <strong>{{if eq .Asks "replace"}}{{with .Label}}{{.}}{{else}}A paired box{{end}} asks to pair again{{else if eq .Asks "pair"}}A box asks to be paired under the address of {{with .Label}}{{.}}{{else}}an approved device{{end}}{{else}}A {{if .PairingCode}}box{{else}}device{{end}} is waiting for approval{{end}}</strong>
-        <span>{{with .Model}}{{.}} · {{end}}<span class="mac">{{.MAC}}</span> · seen {{ago .LastSeen $.Data.Now}}</span>
+        <span>{{with .Model}}{{.}} · {{end}}<span class="mac">{{.MAC}}</span> · seen {{ago .LastSeen $.Data.Now}}{{if .PairingCode}} · asked to pair {{ago .PairingAt $.Data.Now}}{{end}}</span>
       </div>
       {{- if .PairingCode}}
       <div class="todo-code"><small>Code on its screen</small><span class="code">{{.Code}}</span></div>

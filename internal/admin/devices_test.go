@@ -77,6 +77,32 @@ func TestDevicesPage(t *testing.T) {
 	}
 }
 
+// A waiting box's request to pair says when it was made, on the devices
+// page and on the overview, so that the administrator can tell the box in
+// front of them from a request that has waited.
+func TestAWaitingRequestSaysWhenItWasMade(t *testing.T) {
+	ta := newTestAdmin(t)
+	ta.setPassword("correct horse")
+	c, _ := ta.signIn("correct horse")
+	ta.waitingDevices()
+	if _, err := ta.st.RequestPairing(context.Background(), "00:1A:79:00:00:03", "MAG322", "864209",
+		store.HashSecret("an older secret"), ta.clock.Add(-3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/admin/devices", "/admin/devices/waiting", "/admin/"} {
+		body := ta.do("GET", path, nil, c).Body.String()
+		for _, want := range []string{"asked to pair just now", "asked to pair 3 minutes ago"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+		// The Stalker client that sent no request to pair has no such time.
+		if n := strings.Count(body, "asked to pair"); n != 2 {
+			t.Errorf("%s says when %d requests were made, want 2", path, n)
+		}
+	}
+}
+
 func TestPairABoxByItsCode(t *testing.T) {
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
