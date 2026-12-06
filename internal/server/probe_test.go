@@ -149,6 +149,8 @@ func TestProbeReportRejectsBadBodies(t *testing.T) {
 	for name, body := range map[string]string{
 		"not JSON":  "hello",
 		"an array":  "[1, 2]",
+		"a number":  "5",
+		"null":      "null",
 		"too large": `{"padding":"` + strings.Repeat("x", maxProbeReportBytes) + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
