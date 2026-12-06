@@ -825,7 +825,7 @@ func (h *Hub) end(s *session, reason string) {
 		s.release()
 	}
 	if s.shift != nil {
-		s.shift.close()
+		s.shift.closeSoon()
 	}
 	delete(h.sessions, s.nonce)
 	if s.shared {
