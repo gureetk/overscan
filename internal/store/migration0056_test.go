@@ -4,7 +4,10 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +58,27 @@ func TestMigration0056OwnChannels(t *testing.T) {
 		WHERE name = 'main'`,
 		`INSERT INTO accounts (id, name, lineup_id, username, max_streams) VALUES (5, 'family', 1, 'family', 2)`,
 		`INSERT INTO account_sources (account_id, source_id) SELECT 5, id FROM sources WHERE name IN ('main', 'den')`,
+		// A row of each kind of thing that names a source, in the tables
+		// that the catalog and the library do not fill themselves.
+		`INSERT OR IGNORE INTO categories (source_id, kind, name, position) SELECT id, 'live', 'Sport', 9 FROM sources WHERE name = 'one'`,
+		`INSERT OR IGNORE INTO lineup_groups (lineup_id, name) VALUES (1, 'Mine')`,
+		`INSERT OR IGNORE INTO lineup_categories (lineup_id, source_id, category, group_id)
+			SELECT 1, s.id, 'News', g.id FROM sources s, lineup_groups g WHERE s.name = 'one' AND g.name = 'Mine'`,
+		`INSERT OR IGNORE INTO source_guides (source_id, generation, read_at, read_from, read_error, channels, programmes)
+			SELECT id, 3, '2026-12-04T09:00:00Z', 'abc123', 'no guide today', 4, 40 FROM sources WHERE name = 'one'`,
+		`INSERT OR IGNORE INTO programmes (source_id, generation, channel_id, start, stop, title, subtitle, description, category)
+			SELECT c.source_id, 3, c.id, 1796378400, 1796382000, 'Evening News', 'Today', 'What happened.', 'News'
+			FROM channels c JOIN sources s ON s.id = c.source_id WHERE s.name = 'one' AND c.name = 'Channel A'`,
+		`INSERT OR IGNORE INTO library_reads (source_id, kind, generation, read_at, tried_at, read_error, titles)
+			SELECT id, 'movie', 2, '2026-12-04T09:30:00Z', '2026-12-04T09:31:00Z', '', 1 FROM sources WHERE name = 'den'`,
+		`INSERT OR IGNORE INTO tmdb_titles (source_id, kind, key, tmdb_id, details, checked_at)
+			SELECT id, 'movie', 'f1', 603, '{"overview":"A film."}', 1796378400 FROM sources WHERE name = 'den'`,
+		`INSERT OR IGNORE INTO source_categories (source_id, kind, source_key, name, position, items, ticked, listed_at)
+			SELECT id, 'live', 'News', 'News', 1, 2, 1, '2026-12-04T10:00:00Z' FROM sources WHERE name = 'one'`,
+		`INSERT OR IGNORE INTO source_category_choices (source_id, kind, only_ticked, tick_new, changed_at)
+			SELECT id, 'live', 1, 0, '2026-12-04T10:00:00Z' FROM sources WHERE name = 'one'`,
+		`INSERT OR IGNORE INTO picture_checks (source_id, address, checked_at)
+			SELECT id, 'http://img.example/gone.jpg', '2026-12-04T10:00:00Z' FROM sources WHERE name = 'den'`,
 	} {
 		if _, err := old.db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -84,12 +108,44 @@ func TestMigration0056OwnChannels(t *testing.T) {
 		return out
 	}
 	sources := func(s *Store) [][]any { return table(s, "SELECT "+columns+" FROM sources ORDER BY id", 20) }
-	named := func(s *Store) [][]any {
-		return table(s, `SELECT (SELECT count(*) FROM channels), (SELECT count(*) FROM lineup_entries),
-			(SELECT count(*) FROM source_secrets), (SELECT count(*) FROM titles), (SELECT count(*) FROM library_categories),
-			(SELECT group_concat(source_id) FROM (SELECT source_id FROM account_sources ORDER BY source_id))`, 6)
+	// Every table that names a source, as SQLite says: asked of the old
+	// database, so that a table made later is not in the list, and one
+	// made before that is covered without a change to this test.
+	var naming []string
+	for _, tb := range tablesOf(t, old) {
+		for _, fk := range foreignKeysOf(t, old, tb) {
+			if fk == "sources" {
+				naming = append(naming, tb)
+				break
+			}
+		}
+	}
+	if len(naming) < 14 {
+		t.Fatalf("tables that name a source: %v", naming)
+	}
+	// Each is compared whole, with the columns that it had, and holds a row.
+	names := map[string][]string{}
+	for _, tb := range naming {
+		names[tb] = columnsOf(t, old, tb)
+	}
+	named := func(s *Store) map[string][]string {
+		out := map[string][]string{}
+		for tb, cols := range names {
+			var rows []string
+			for _, row := range table(s, "SELECT "+strings.Join(cols, ", ")+" FROM "+tb, len(cols)) {
+				rows = append(rows, fmt.Sprint(row))
+			}
+			slices.Sort(rows)
+			out[tb] = rows
+		}
+		return out
 	}
 	beforeSources, beforeNamed := sources(old), named(old)
+	for tb, rows := range beforeNamed {
+		if len(rows) == 0 {
+			t.Errorf("the test has no row in %s, which names a source", tb)
+		}
+	}
 	old.Close()
 
 	s := openTest(t, path)
@@ -99,8 +155,13 @@ func TestMigration0056OwnChannels(t *testing.T) {
 	if after := sources(s); !reflect.DeepEqual(after, beforeSources) {
 		t.Errorf("the sources changed:\n%v\n%v", after, beforeSources)
 	}
-	if after := named(s); !reflect.DeepEqual(after, beforeNamed) {
-		t.Errorf("what names the sources changed:\n%v\n%v", after, beforeNamed)
+	// This is after the whole history of migrations, not after 0056 alone:
+	// a later one that changes one of these tables would show here too.
+	afterNamed := named(s)
+	for tb, was := range beforeNamed {
+		if now := afterNamed[tb]; !slices.Equal(now, was) {
+			t.Errorf("%s changed:\n%v\n%v", tb, now, was)
+		}
 	}
 	if _, ok, err := s.OwnSource(ctx); ok || err != nil {
 		t.Errorf("a built-in source after the upgrade: %v, %v", ok, err)
@@ -123,4 +184,61 @@ func TestMigration0056OwnChannels(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO sources (name, type) VALUES ('other', 'tuner')`); err == nil {
 		t.Error("a source of an unknown type was made")
 	}
+}
+
+// tablesOf returns the names of the tables of s's database.
+func tablesOf(t *testing.T, s *Store) []string {
+	t.Helper()
+	rows, err := s.db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// foreignKeysOf returns the tables that table's foreign keys refer to.
+func foreignKeysOf(t *testing.T, s *Store, table string) []string {
+	t.Helper()
+	rows, err := s.db.Query("SELECT \"table\" FROM pragma_foreign_key_list(?)", table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var to string
+		if err := rows.Scan(&to); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, to)
+	}
+	return out
+}
+
+// columnsOf returns the names of table's columns.
+func columnsOf(t *testing.T, s *Store, table string) []string {
+	t.Helper()
+	rows, err := s.db.Query("SELECT name FROM pragma_table_info(?) ORDER BY cid", table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, name)
+	}
+	return out
 }
