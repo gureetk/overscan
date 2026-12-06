@@ -58,6 +58,43 @@ func TestFavourites(t *testing.T) {
 	}
 }
 
+// EntryLocked says whether an entry needs the parental PIN, through its own
+// lock or its group's, and refuses one that devices do not see.
+func TestEntryLocked(t *testing.T) {
+	s, src, at := lineupSetup(t)
+	ctx := context.Background()
+	apply(t, s, src, at, grouped("a/News", "b/Sports", "c/Sports", "d/Films", "e/Films"))
+	a, b, c, d, e := entryOf(t, s, "a"), entryOf(t, s, "b"), entryOf(t, s, "c"), entryOf(t, s, "d"), entryOf(t, s, "e")
+	if err := s.SetEntriesLocked(ctx, DefaultLineupID, []int64{a.ID}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetLineupGroupLocked(ctx, DefaultLineupID, b.GroupID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetEntriesVisibility(ctx, DefaultLineupID, []int64{e.ID}, Hidden); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		entry int64
+		want  bool
+	}{{"locked by itself", a.ID, true}, {"locked with its group", b.ID, true}, {"in the locked group", c.ID, true}, {"not locked", d.ID, false}} {
+		if got, err := s.EntryLocked(ctx, DefaultLineupID, tc.entry); err != nil || got != tc.want {
+			t.Errorf("%s: %v, %v; want %v", tc.name, got, err, tc.want)
+		}
+	}
+	for name, tc := range map[string]struct{ lineup, entry int64 }{
+		"hidden":          {DefaultLineupID, e.ID},
+		"missing":         {DefaultLineupID, 999999},
+		"another lineup":  {DefaultLineupID + 1, a.ID},
+		"no entry at all": {DefaultLineupID, 0},
+	} {
+		if got, err := s.EntryLocked(ctx, tc.lineup, tc.entry); !errors.Is(err, ErrNotFound) || got {
+			t.Errorf("%s: %v, %v; want ErrNotFound", name, got, err)
+		}
+	}
+}
+
 func TestWatched(t *testing.T) {
 	s, src, at := lineupSetup(t)
 	ctx := context.Background()

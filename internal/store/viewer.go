@@ -36,6 +36,21 @@ func (s *Store) EntryShown(ctx context.Context, lineupID, entryID int64) error {
 	return nil
 }
 
+// EntryLocked reports whether a lineup's entry that devices see needs the
+// account's parental PIN, and returns ErrNotFound if devices do not see it.
+func (s *Store) EntryLocked(ctx context.Context, lineupID, entryID int64) (bool, error) {
+	var locked bool
+	err := s.db.QueryRowContext(ctx, "SELECT "+lockedEntry+lineupEntryJoins+" WHERE e.lineup_id = ? AND e.id = ? AND "+shownEntry,
+		lineupID, entryID).Scan(&locked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: lineup entry %d: %w", entryID, err)
+	}
+	return locked, nil
+}
+
 // Favourites returns the lineup entries that a profile marked as
 // favourites, in the order they were marked. It can list entries that
 // devices no longer see.

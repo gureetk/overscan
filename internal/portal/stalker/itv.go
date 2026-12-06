@@ -66,9 +66,7 @@ func (a *API) lineup(r *http.Request, d store.Device) ([]store.LineupChannel, []
 	if err != nil {
 		return nil, nil, err
 	}
-	if acct.PINHash != "" {
-		channels = slices.DeleteFunc(channels, func(c store.LineupChannel) bool { return c.Locked })
-	}
+	channels = slices.DeleteFunc(channels, func(c store.LineupChannel) bool { return !sees(acct, c.Locked) })
 	groups := lineup.Groups(channels)
 	genres := make([]genre, len(groups))
 	for i, g := range groups {
@@ -76,6 +74,13 @@ func (a *API) lineup(r *http.Request, d store.Device) ([]store.LineupChannel, []
 	}
 	return channels, genres, nil
 }
+
+// sees reports whether a Stalker client of acct is shown an entry, given
+// whether the entry is locked. Once the account has a PIN, it is not shown a locked one,
+// nor its guide, nor can it play it, since the client has no way to ask for
+// the PIN (D55). The calls that list or play channels, and those that give
+// their guide, ask this: through lineup, or by themselves.
+func sees(acct store.Account, locked bool) bool { return !locked || acct.PINHash == "" }
 
 // genreID is the ID of a channel's genre, "" if it has none.
 func genreID(c store.LineupChannel) string {
@@ -220,7 +225,7 @@ func (a *API) createLink(w http.ResponseWriter, r *http.Request, d store.Device)
 		a.internalError(w, "look up account", err)
 		return
 	}
-	if entry.LineupID != acct.LineupID || (entry.Locked && acct.PINHash != "") {
+	if entry.LineupID != acct.LineupID || !sees(acct, entry.Locked) {
 		reply("", "nothing_to_play")
 		return
 	}

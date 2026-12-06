@@ -234,3 +234,56 @@ func TestPlaceholders(t *testing.T) {
 		}
 	}
 }
+
+// Once an account has a PIN, a Stalker client is shown no locked channel, and
+// no more of its guide than of the channel itself: the three calls of the
+// guide leave it out, however the client got its number (D55). Without a
+// PIN, a lock does nothing.
+func TestALockedChannelsGuideIsLeftOut(t *testing.T) {
+	h := newHarness(t)
+	h.approve(macA)
+	entries := h.addGuide()
+	token := h.handshake(macA)
+	ctx := context.Background()
+	locked, other := strconv.FormatInt(entries["Channel 00"], 10), strconv.FormatInt(entries["Channel 01"], 10)
+	if err := h.store.SetEntriesLocked(ctx, store.DefaultLineupID, []int64{entries["Channel 00"]}, true); err != nil {
+		t.Fatal(err)
+	}
+	guide := func() (short, simple int, info map[string]int) {
+		t.Helper()
+		var ps []epgProgramme
+		h.js(h.call("type=itv&action=get_short_epg&ch_id="+locked+"&size=3", macA, token), &ps)
+		short = len(ps)
+		var page struct{ Data []epgProgramme }
+		h.js(h.call("type=epg&action=get_simple_data_table&ch_id="+locked, macA, token), &page)
+		simple = len(page.Data)
+		var all struct{ Data map[string][]epgProgramme }
+		h.js(h.call("type=itv&action=get_epg_info&period=2", macA, token), &all)
+		info = map[string]int{}
+		for id, ps := range all.Data {
+			info[id] = len(ps)
+		}
+		return short, simple, info
+	}
+
+	if short, simple, info := guide(); short != 3 || simple == 0 || info[locked] == 0 || info[other] == 0 {
+		t.Errorf("without a PIN: %d, %d, %v", short, simple, info)
+	}
+	if err := h.store.SetAccountPIN(ctx, 1, "$argon2id$made-up"); err != nil {
+		t.Fatal(err)
+	}
+	short, simple, info := guide()
+	if short != 0 || simple != 0 || info[locked] != 0 {
+		t.Errorf("with a PIN, the locked channel's guide: %d in get_short_epg, %d in get_simple_data_table, %d in get_epg_info", short, simple, info[locked])
+	}
+	if info[other] == 0 {
+		t.Errorf("with a PIN, an unlocked channel lost its guide: %v", info)
+	}
+	var ps []epgProgramme
+	h.js(h.call("type=itv&action=get_short_epg&ch_id="+other+"&size=3", macA, token), &ps)
+	var page struct{ Data []epgProgramme }
+	h.js(h.call("type=epg&action=get_simple_data_table&ch_id="+other, macA, token), &page)
+	if len(ps) == 0 || len(page.Data) == 0 {
+		t.Errorf("with a PIN, an unlocked channel lost its guide: %d in get_short_epg, %d in get_simple_data_table", len(ps), len(page.Data))
+	}
+}
