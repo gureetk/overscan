@@ -3,10 +3,14 @@
 package hub
 
 import (
+	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"sync"
 	"testing"
+
+	"overscan.gureet.ca/internal/store"
 )
 
 // A screen that opens on a shared tuner for a player of one stream gets its
@@ -17,6 +21,14 @@ import (
 // runs the tests with, finds a write without the lock.
 func TestScreensOpenedOnASharedTunerWhileTheHubIsRead(t *testing.T) {
 	h, u := sharedHarness(t, 0, 0)
+	// The hub streams for no box that is not approved: the harness approves
+	// 20, and the screens below are for boxes 100 to 249.
+	for id := 21; id < 250; id++ {
+		d, err := h.hub.store.ApproveDevice(context.Background(), fmt.Sprintf("00:1A:79:00:02:%02X", id), store.HouseholdAccount, "")
+		if err != nil || d.ID != int64(id) {
+			t.Fatalf("approving box %d: %v (got %d)", id, err, d.ID)
+		}
+	}
 	u.bursts <- tsBurst(1, 9)
 	first := get(t, h.link(7, "tv/1"))
 	if first.StatusCode != http.StatusOK {
