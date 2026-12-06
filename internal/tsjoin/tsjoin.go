@@ -41,8 +41,16 @@ const (
 
 	// maxHold is how many packets of a piece are held while the joiner
 	// looks for its first picture, which places the piece: ffmpeg's first
-	// comes within a few packets.
+	// comes within a few packets. What is held past that is let go, and a
+	// picture that comes later places the piece without it; a piece that
+	// ends with no picture sends nothing.
 	maxHold = 8192
+
+	// maxWait is the longest that the joiner waits for the clock at once.
+	// A picture that its timestamp puts further ahead than that, as a
+	// file's wrong timestamp can put one hours on, is not waited for: see
+	// pace.
+	maxWait = 10 * time.Second
 
 	// maxStep is the longest gap between two PES packets of a PID that
 	// counts as their step, for the sound left out at a piece's start.
@@ -261,7 +269,9 @@ func (j *Joiner) packet(pkt []byte) error {
 			}
 		case pid == j.p.pmtPID && j.p.pmtPID != 0 && !j.p.hasPMT:
 			streams := mpegts.PMT(mpegts.Section(p.Payload()))
-			if e, ok := mpegts.Clock(streams); ok {
+			// A video PID that is the PAT's or the PMT's own is not one:
+			// those packets are tables, which carry no picture.
+			if e, ok := mpegts.Clock(streams); ok && e.PID != 0 && e.PID != j.p.pmtPID {
 				j.p.video, j.p.hasPMT = e.PID, true
 			}
 		}
@@ -273,17 +283,13 @@ func (j *Joiner) packet(pkt []byte) error {
 	if t, ok := pesTime(p); ok && j.p.hasPMT && pid == j.p.video {
 		j.place(t)
 	} else if len(j.p.held) >= maxHold {
-		// No picture: place the piece by its first timestamp of any kind.
-		for _, h := range j.p.held {
-			if t, ok := pesTime(mpegts.Packet(h)); ok {
-				j.place(t)
-				break
-			}
-		}
-		if !j.p.placed {
-			j.p.held = nil // tables alone, which the next ones repeat
-			return nil
-		}
+		// No picture has come yet. What was held is let go, so that the
+		// piece does not fill the memory, and what comes is held and let go
+		// the same way, until a picture places the piece. One that has none
+		// when it ends, sound alone for instance, sends nothing, as one
+		// that ends before its picture does not.
+		j.p.held = nil
+		return nil
 	}
 	if !j.p.placed {
 		return nil
@@ -389,6 +395,12 @@ func (j *Joiner) emit(pkt []byte) error {
 
 // pace waits, before a picture at t on the timeline is sent, until the clock
 // is within the lead of it. The first picture plays at the start.
+//
+// A picture that is due more than maxWait ahead has a timestamp that is
+// wrong, or a place that is: waiting for it would stand the stream still for
+// as long as it says, and so would each picture after it. It is waited for
+// maxWait, and the timeline's start is moved back by the rest, so that the
+// pictures after it keep their cadence from it and wait for nothing more.
 func (j *Joiner) pace(t int64) error {
 	if !j.didPaced {
 		j.paced, j.didPaced = t, true
@@ -397,6 +409,10 @@ func (j *Joiner) pace(t int64) error {
 	wait := due.Sub(j.now()) - j.lead
 	if wait <= 0 {
 		return nil
+	}
+	if wait > maxWait {
+		j.start = j.start.Add(maxWait - wait)
+		wait = maxWait
 	}
 	if err := j.send(); err != nil {
 		return err
