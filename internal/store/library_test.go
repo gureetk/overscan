@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -245,6 +246,74 @@ func TestSearchTitles(t *testing.T) {
 	got, _ := s.SearchTitles(ctx, "o", 1, EverySource)
 	if len(got) != 2 || got[0].Kind != KindMovie || got[1].Kind != KindSeries {
 		t.Errorf("one of each kind: %+v", got)
+	}
+}
+
+// TestEachTitle reads a library of several parts: every title once, in the
+// order of its pages, with no query open while one is handed on, since what
+// takes it may be a player that has stopped reading.
+func TestEachTitle(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	ids := addSources(t, s, xtreamSource("main"), xtreamSource("two"))
+	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	// Many were added at one time, or at none that their source gives.
+	for name, n := range map[string]int{"main": 2*titlesAtOnce + 3, "two": 40} {
+		var list []LibraryTitle
+		for i := range n {
+			f := LibraryTitle{Key: fmt.Sprint(i), Category: fmt.Sprint(1 + i%2), Name: fmt.Sprintf("Film %d of %s", i, name)}
+			if i%3 != 0 {
+				f.AddedAt = at.Add(-time.Duration(i%7) * time.Hour)
+			}
+			list = append(list, f)
+		}
+		if _, err := s.ApplyLibrary(ctx, ids[name], KindMovie, []LibraryCategory{{Key: "1", Name: "Drama"}, {Key: "2", Name: "Comedy"}}, list, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shelves, err := s.Shelves(ctx, KindMovie, EverySource)
+	if err != nil || len(shelves) != 2 {
+		t.Fatalf("shelves %+v, %v", shelves, err)
+	}
+	for _, c := range []struct {
+		what  string
+		shelf int64
+		u     Sources
+		want  int
+	}{
+		{"every film", 0, EverySource, 2*titlesAtOnce + 43},
+		{"a shelf", shelves[0].ID, EverySource, titlesAtOnce + 22},
+		{"one source's", 0, Sources{Only: true, IDs: []int64{ids["two"]}}, 40},
+	} {
+		want, total, err := s.TitlePage(ctx, KindMovie, c.shelf, "", ByAdded, 0, 10*titlesAtOnce, true, c.u)
+		if err != nil || total != c.want {
+			t.Fatalf("%s: %d, want %d, %v", c.what, total, c.want, err)
+		}
+		var got []TitleListing
+		if err := s.EachTitle(ctx, KindMovie, c.shelf, true, c.u, func(l TitleListing) error {
+			if open := s.db.Stats().InUse; open != 0 {
+				t.Fatalf("%d connections are held while a title is handed on", open)
+			}
+			got = append(got, l)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %d titles, not the %d of one page in its order", c.what, len(got), len(want))
+		}
+	}
+
+	stop, calls := errors.New("stop"), 0
+	if err := s.EachTitle(ctx, KindMovie, 0, true, EverySource, func(TitleListing) error { calls++; return stop }); !errors.Is(err, stop) || calls != 1 {
+		t.Errorf("after %d calls: %v", calls, err)
+	}
+	never := func(l TitleListing) error { t.Errorf("handed on %+v", l); return nil }
+	if err := s.EachTitle(ctx, KindMovie, 999999, true, EverySource, never); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no such shelf: %v", err)
+	}
+	if err := s.EachTitle(ctx, KindSeries, 0, true, EverySource, never); err != nil {
+		t.Errorf("no series: %v", err)
 	}
 }
 

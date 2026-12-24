@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -673,58 +674,123 @@ type TitleListing struct {
 	Container  string        // a film's file extension, "" if not known
 }
 
-// TitlePage returns a page of the films or of the series that devices see,
-// of the given sources (D114): those on a shelf, or all of them for shelf
-// 0, whose names hold text if it is not "" (ignoring the case of letters A
-// to Z), in an order (ByAdded or ByName), from offset, at most limit of
-// them; and how many there are in all. With unlocked, it leaves out the
-// titles that are locked (D85). It returns ErrNotFound for a shelf that
-// does not exist.
-func (s *Store) TitlePage(ctx context.Context, kind string, shelfID int64, text, order string, offset, limit int,
-	unlocked bool, u Sources) ([]TitleListing, int, error) {
+// titleQuery is what a list of films or of series selects.
+type titleQuery struct {
+	from string // FROM and WHERE, of a title t, its source s and its category c
+	args []any  // the arguments of from
+	sort string // the order
+}
+
+// titlesOf returns the query of the films or of the series that devices
+// see, of the given sources (D114): those on a shelf, or all of them for
+// shelf 0, whose names hold text if it is not "" (ignoring the case of
+// letters A to Z), in an order (ByAdded or ByName). With unlocked, it leaves
+// out the titles that are locked (D85). It returns ErrNotFound for a shelf
+// that does not exist.
+func (s *Store) titlesOf(ctx context.Context, kind string, shelfID int64, text, order string, unlocked bool, u Sources) (titleQuery, error) {
 	if err := checkKind(kind); err != nil {
-		return nil, 0, err
+		return titleQuery{}, err
 	}
-	what := "page of " + kind
 	bySource, args := u.where("t.source_id")
-	where := `t.kind = ? AND ` + libraryShown + ` AND ` + bySource
-	if unlocked {
-		where += ` AND NOT ` + titleLocked
+	q := titleQuery{args: append([]any{kind}, args...), sort: "t.added_at DESC, t.source_id, t.position, t.id"}
+	if order == ByName {
+		q.sort = "t.name COLLATE NOCASE, t.id"
 	}
-	args = append([]any{kind}, args...)
+	q.from = ` FROM titles t JOIN sources s ON s.id = t.source_id
+		LEFT JOIN library_categories c ON c.id = t.category_id
+		WHERE t.kind = ? AND ` + libraryShown + ` AND ` + bySource
+	if unlocked {
+		q.from += ` AND NOT ` + titleLocked
+	}
 	if shelfID != 0 {
 		var name string
 		err := s.db.QueryRowContext(ctx, "SELECT name FROM library_categories WHERE id = ? AND kind = ?", shelfID, kind).Scan(&name)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, 0, ErrNotFound
+			return titleQuery{}, ErrNotFound
 		}
 		if err != nil {
-			return nil, 0, fmt.Errorf("store: %s: shelf %d: %w", what, shelfID, err)
+			return titleQuery{}, fmt.Errorf("store: shelf %d of %s: %w", shelfID, kind, err)
 		}
-		where += " AND t.category_id IN (SELECT id FROM library_categories WHERE kind = ? AND name = ?) AND " + mergedShelf
-		args = append(args, kind, name)
+		q.from += " AND t.category_id IN (SELECT id FROM library_categories WHERE kind = ? AND name = ?) AND " + mergedShelf
+		q.args = append(q.args, kind, name)
 	}
 	if text = strings.TrimSpace(text); text != "" {
-		where += ` AND t.name LIKE ? ESCAPE '\'`
-		args = append(args, "%"+likeEscaper.Replace(text)+"%")
+		q.from += ` AND t.name LIKE ? ESCAPE '\'`
+		q.args = append(q.args, "%"+likeEscaper.Replace(text)+"%")
 	}
-	const from = ` FROM titles t JOIN sources s ON s.id = t.source_id
-		LEFT JOIN library_categories c ON c.id = t.category_id WHERE `
+	return q, nil
+}
+
+// listingColumns are what listings reads, of titlesOf's tables.
+const listingColumns = titleRowColumns + `, COALESCE(c.name, ''), COALESCE(t.category_id, 0),
+		t.summary, t.details, t.container, t.poster_fill, t.backdrop_fill`
+
+// TitlePage returns a page of the titles that titlesOf describes, from
+// offset, at most limit of them; and how many there are in all.
+func (s *Store) TitlePage(ctx context.Context, kind string, shelfID int64, text, order string, offset, limit int,
+	unlocked bool, u Sources) ([]TitleListing, int, error) {
+	q, err := s.titlesOf(ctx, kind, shelfID, text, order, unlocked, u)
+	if err != nil {
+		return nil, 0, err
+	}
+	what := "page of " + kind
 	var total int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*)"+from+where, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*)"+q.from, q.args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("store: %s: %w", what, err)
 	}
-	sort := "t.added_at DESC, t.source_id, t.position"
-	if order == ByName {
-		sort = "t.name COLLATE NOCASE, t.id"
-	}
-	out, err := s.listings(ctx, what, `SELECT `+titleRowColumns+`, COALESCE(c.name, ''), COALESCE(t.category_id, 0),
-		t.summary, t.details, t.container, t.poster_fill, t.backdrop_fill`+from+where+` ORDER BY `+sort+` LIMIT ? OFFSET ?`,
-		append(args, max(0, limit), max(0, offset))...)
+	out, err := s.listings(ctx, what, `SELECT `+listingColumns+q.from+` ORDER BY `+q.sort+` LIMIT ? OFFSET ?`,
+		append(q.args, max(0, limit), max(0, offset))...)
 	if err != nil {
 		return nil, 0, err
 	}
 	return out, total, nil
+}
+
+// titlesAtOnce is how many titles EachTitle reads at a time.
+const titlesAtOnce = 500
+
+// EachTitle calls fn with each of the titles that titlesOf describes, the
+// latest added first, and stops at fn's first error, which it returns. It
+// returns any other error before it calls fn, unless reading fails later.
+//
+// It puts the titles in order once, by their IDs, and then reads some at a
+// time. Asking for one page after another would sort the whole library for
+// each. It calls fn only once a query is closed, as EachLineupProgramme
+// does, since fn may write to a player that reads slowly.
+func (s *Store) EachTitle(ctx context.Context, kind string, shelfID int64, unlocked bool, u Sources, fn func(TitleListing) error) error {
+	q, err := s.titlesOf(ctx, kind, shelfID, "", ByAdded, unlocked, u)
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	if err := eachRow(ctx, s.db, "SELECT t.id"+q.from+" ORDER BY "+q.sort, q.args, func(rows *sql.Rows) error {
+		var id int64
+		err := rows.Scan(&id)
+		ids = append(ids, id)
+		return err
+	}); err != nil {
+		return fmt.Errorf("store: list of %s: %w", kind, err)
+	}
+	// The + keeps SQLite from going through every film by its index of when
+	// each was added, to find the few that are asked for.
+	byID := strings.Replace(q.from, "t.kind = ?", "+t.kind = ?", 1)
+	for some := range slices.Chunk(ids, titlesAtOnce) {
+		args := slices.Clone(q.args)
+		for _, id := range some {
+			args = append(args, id)
+		}
+		list, err := s.listings(ctx, "list of "+kind, `SELECT `+listingColumns+byID+
+			` AND t.id IN (?`+strings.Repeat(", ?", len(some)-1)+`) ORDER BY `+q.sort, args...)
+		if err != nil {
+			return err
+		}
+		for _, l := range list {
+			if err := fn(l); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Title is a film or a series with all that Overscan knows of it.
