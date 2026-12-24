@@ -17,6 +17,10 @@ import (
 // a stream its source's connection and its account's place.
 const Wait = time.Minute
 
+// pieceBytes is how much a Writer writes under one deadline: few enough that
+// a player on the slowest line takes them in time.
+const pieceBytes = 64 << 10
+
 // Writer gives each write to a player a deadline of the time that a player
 // may take nothing, moved forward as the player takes what is written, so
 // that a write that waits for longer fails and the request ends. It leaves a
@@ -52,9 +56,18 @@ func (s *Writer) extend() {
 	s.set.Store(now.UnixNano())
 }
 
+// Write writes p a piece at a time, so that a player has the time for each
+// piece and not for all of p, which may be a whole playlist.
 func (s *Writer) Write(p []byte) (int, error) {
-	s.extend()
-	return s.ResponseWriter.Write(p)
+	written := 0
+	for {
+		s.extend()
+		n, err := s.ResponseWriter.Write(p[:min(len(p), pieceBytes)])
+		written += n
+		if p = p[n:]; err != nil || len(p) == 0 {
+			return written, err
+		}
+	}
 }
 
 // Flush sends what is buffered.

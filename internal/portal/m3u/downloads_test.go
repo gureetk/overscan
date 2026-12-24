@@ -99,17 +99,43 @@ func TestAPlayerThatTakesNothingOfItsGuide(t *testing.T) {
 		t.Errorf("a player that took nothing for a while still had its request: %d bytes, %v", len(rest), err)
 	}
 
-	resp = h.open(path)
+	if body := h.slowly(path); !strings.HasSuffix(body, "</tv>\n") {
+		t.Errorf("a player that takes its guide slowly read %d bytes", len(body))
+	}
+}
+
+// slowly returns the answer that a player reads that never stops, and takes
+// much longer for all of it than a player may take nothing.
+func (h *harness) slowly(path string) string {
+	h.t.Helper()
+	resp := h.open(path)
 	var body strings.Builder
 	start := time.Now()
-	for err = nil; err == nil; time.Sleep(20 * time.Millisecond) {
+	var err error
+	for ; err == nil; time.Sleep(20 * time.Millisecond) {
 		_, err = io.CopyN(&body, resp.Body, 48<<10)
 	}
-	if !errors.Is(err, io.EOF) || !strings.HasSuffix(body.String(), "</tv>\n") {
-		t.Errorf("a player that takes its guide slowly read %d bytes: %v", body.Len(), err)
+	if !errors.Is(err, io.EOF) {
+		h.t.Errorf("after %d bytes: %v", body.Len(), err)
 	}
 	if took := time.Since(start); took < 2*h.out.down.Stall {
-		t.Errorf("the guide took only %v to read, which shows nothing", took)
+		h.t.Errorf("it took only %v to read, which shows nothing", took)
+	}
+	return body.String()
+}
+
+// A playlist is written in one go, and a player that takes it slowly reads
+// all of it too (D172).
+func TestAPlayerThatTakesALongPlaylistSlowly(t *testing.T) {
+	h := newHarness(t)
+	h.longGuide()
+	h.out.down.Stall = 500 * time.Millisecond
+	line := strings.Repeat("x", 99) + "\n"
+	h.front.Config.Handler = h.out.down.Handler(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, strings.Repeat(line, 30000))
+	})
+	if body := h.slowly("/"); len(body) != 30000*len(line) {
+		t.Errorf("read %d bytes of %d", len(body), 30000*len(line))
 	}
 }
 
