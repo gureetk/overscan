@@ -135,6 +135,69 @@ func TestChannelNoLongerListedGivesItsGuideIDUp(t *testing.T) {
 	h.same("the old one is back", "Quiet Harbour HD", hd)
 }
 
+// A channel that its source lists for a while without its guide ID, and then
+// with it again, is the one that it was: the entry that it had meanwhile
+// does not take its place.
+func TestChannelIsBackWithItsGuideID(t *testing.T) {
+	h := newPlaylistReader(t)
+	h.edit(h.read("Lantern/News/lantern.example")["Lantern"], "Lamp", true)
+	was := h.listed()["Lantern"]
+	h.read("Lantern/News/")
+	back := h.read("Lantern/News/lantern.example")["Lantern"]
+	if back.ID != was.ID || back.Name != "Lamp" || !back.Locked {
+		t.Errorf("was entry %d, and is back as entry %d, %q, locked %v", was.ID, back.ID, back.Name, back.Locked)
+	}
+
+	// The same where a channel of its name had no guide ID all along.
+	h = newPlaylistReader(t)
+	h.read("Lantern/News/", "Lantern/News/lantern.example", "Other/News/")
+	list, _, err := h.store.LineupEntries(context.Background(), store.DefaultLineupID, store.EntryQuery{Limit: 100})
+	if err != nil || len(list) != 3 {
+		t.Fatalf("%d entries, %v", len(list), err)
+	}
+	h.read("Other/News/")
+	if back := h.read("Other/News/", "Lantern/News/lantern.example")["Lantern"]; back.ID != list[1].ID {
+		t.Errorf("the one with a guide ID was entry %d, and is back as entry %d", list[1].ID, back.ID)
+	}
+}
+
+// A channel's entry never goes to one of its name that has another guide
+// ID, and channels of one name whose guide IDs were shared each keep theirs.
+func TestChannelsOfOneNameAndTheirGuideIDs(t *testing.T) {
+	const lantern, lanternHD, namesake = "Lantern/News/lantern.example", "Lantern HD/News/lantern.example", "Lantern/News/other.example"
+	h := newPlaylistReader(t)
+	h.read(lantern, lanternHD)
+	h.edit(h.listed()["Lantern"], "Lamp", true)
+	was := h.listed()["Lantern"]
+	h.read(namesake, lantern)
+	entries := func() map[string]store.LineupChannel {
+		t.Helper()
+		list, err := h.store.LineupChannels(context.Background(), store.DefaultLineupID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]store.LineupChannel{}
+		for _, c := range list {
+			if c.Name != "Lantern HD" {
+				out[c.XMLTVID] = c
+			}
+		}
+		return out
+	}
+	if got := entries(); got["lantern.example"].EntryID != was.ID || !got["lantern.example"].Locked || got["other.example"].Locked {
+		t.Errorf("the channel was entry %d; now %+v", was.ID, got)
+	}
+
+	h = newPlaylistReader(t)
+	h.read(lantern, namesake, lanternHD, "Lantern HD/Films/other.example")
+	before := entries()
+	h.read(lantern, namesake)
+	if got := entries(); len(before) != 2 || got["lantern.example"].EntryID != before["lantern.example"].EntryID ||
+		got["other.example"].EntryID != before["other.example"].EntryID {
+		t.Errorf("each alone again: %+v, before %+v", got, before)
+	}
+}
+
 // Channels are never mixed up for a name: one without a guide ID keeps its
 // entry beside one that has its name and group and a guide ID, and of two
 // channels of one name that share a guide ID, the one in the group of the

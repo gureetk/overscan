@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -258,6 +259,7 @@ func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []Cat
 type storedChannel struct {
 	id             int64
 	name, category string // as the source gave them
+	guideID        string // the same
 	missing        bool   // the source did not list it
 }
 
@@ -266,7 +268,7 @@ type channelsByKey map[string]*storedChannel
 
 func storedChannels(ctx context.Context, tx *sql.Tx, sourceID int64) (channelsByKey, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT c.identity_key, c.id, c.name, COALESCE(g.name, ''), c.missing_since IS NOT NULL
+		SELECT c.identity_key, c.id, c.name, COALESCE(g.name, ''), c.xmltv_id, c.missing_since IS NOT NULL
 		FROM channels c LEFT JOIN categories g ON g.id = c.category_id
 		WHERE c.source_id = ?`, sourceID)
 	if err != nil {
@@ -277,7 +279,7 @@ func storedChannels(ctx context.Context, tx *sql.Tx, sourceID int64) (channelsBy
 	for rows.Next() {
 		var key string
 		var c storedChannel
-		if err := rows.Scan(&key, &c.id, &c.name, &c.category, &c.missing); err != nil {
+		if err := rows.Scan(&key, &c.id, &c.name, &c.category, &c.guideID, &c.missing); err != nil {
 			return nil, err
 		}
 		out[key] = &c
@@ -326,15 +328,22 @@ func followGuideIDs(ctx context.Context, tx *sql.Tx, known channelsByKey, channe
 			shared[c.SharedKey] = append(shared[c.SharedKey], c)
 		}
 	}
+	// A guide ID that one channel has alone now: the channel was stored by
+	// its name. One of another name that is stored under the guide ID, but
+	// is no longer listed, had it before; one of its own name is the
+	// channel itself, back with its guide ID.
+	repeats := known.repeats()
 	for _, c := range channels {
-		// A guide ID that is this channel's alone now: the channel was
-		// stored by its name. One that is stored under the guide ID, but
-		// is no longer listed, is another that had it before.
-		if c.NameKey != "" && known[c.NameKey] != nil && !listed[c.NameKey] {
-			if old := known[c.IdentityKey]; old == nil || old.missing {
-				if err := known.replace(ctx, tx, c.NameKey, c.IdentityKey); err != nil {
-					return err
-				}
+		if c.NameKey == "" {
+			continue
+		}
+		if old := known[c.IdentityKey]; old != nil &&
+			(!old.missing || NameKey(old.name, old.category) == NameKey(c.Name, c.Category)) {
+			continue
+		}
+		if key := known.storedByName(c, repeats[c.NameKey], listed); key != "" {
+			if err := known.replace(ctx, tx, key, c.IdentityKey); err != nil {
+				return err
 			}
 		}
 	}
@@ -359,6 +368,39 @@ func followGuideIDs(ctx context.Context, tx *sql.Tx, known channelsByKey, channe
 	return nil
 }
 
+// repeats returns the keys of the channels that share a name and group with
+// another, by the key without their running number.
+func (k channelsByKey) repeats() map[string][]string {
+	out := map[string][]string{}
+	for key := range k {
+		if i := strings.LastIndexByte(key, '#'); i > 0 && strings.HasPrefix(key, nameKeyPrefix) {
+			if _, err := strconv.Atoi(key[i+1:]); err == nil {
+				out[key[:i]] = append(out[key[:i]], key)
+			}
+		}
+	}
+	for _, keys := range out {
+		slices.Sort(keys)
+	}
+	return out
+}
+
+// storedByName returns the key by its name that a channel is stored under
+// which has a guide ID of its own now, or "": of the stored channels with
+// its name and group that are not listed by it, one that had the same guide
+// ID, or else one that had none.
+func (k channelsByKey) storedByName(c CatalogChannel, repeats []string, listed map[string]bool) string {
+	for _, key := range append([]string{c.NameKey}, repeats...) {
+		if old := k[key]; old != nil && !listed[key] && old.guideID == c.XMLTVID {
+			return key
+		}
+	}
+	if old := k[c.NameKey]; old != nil && !listed[c.NameKey] && old.guideID == "" {
+		return c.NameKey
+	}
+	return ""
+}
+
 // namedAs returns the first of channels that has a stored channel's name,
 // one in its category before one in another, or nil if none has.
 func namedAs(channels []CatalogChannel, stored *storedChannel) *CatalogChannel {
@@ -381,8 +423,11 @@ func namedAs(channels []CatalogChannel, stored *storedChannel) *CatalogChannel {
 // guide ID of its own: its name and its group, whatever their case and
 // white space.
 func NameKey(name, group string) string {
-	return "name:" + foldSpace(name) + "|" + foldSpace(group)
+	return nameKeyPrefix + foldSpace(name) + "|" + foldSpace(group)
 }
+
+// nameKeyPrefix starts every key that NameKey returns.
+const nameKeyPrefix = "name:"
 
 // foldSpace lower-cases s and collapses its white space.
 func foldSpace(s string) string {
