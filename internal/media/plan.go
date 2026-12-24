@@ -161,6 +161,9 @@ type Plan struct {
 	Width, Height int
 	ToneMap       bool
 	FrameRate     float64
+	// Interlaced says that the video is interlaced, so that a transcode
+	// with a profile may make a picture of each of its fields.
+	Interlaced bool
 	// Profile, for a title that its setting transcodes always (D150), is
 	// the profile that ffmpeg makes it with; the zero Profile for D73's
 	// transcode of what a box cannot play.
@@ -301,7 +304,9 @@ func EncodePlan(info Info, p Profile, toneMap bool) Plan {
 	plan.Why = why
 	plan.Convert, plan.Encode = true, true
 	plan.Video = video.Index
-	plan.Width, plan.Height = fit(video.Width, video.Height, maxEncodeWidth, maxEncodeHeight)
+	width, height := video.shown()
+	plan.Width, plan.Height = fit(width, height, maxEncodeWidth, maxEncodeHeight)
+	plan.Interlaced = video.Interlaced
 	plan.ToneMap = toneMap && video.HDR != ""
 	plan.FrameRate = video.FrameRate
 	plan.Tracks = streamTracks(soundOrder(info), p)
@@ -337,8 +342,10 @@ func ProfilePlan(info Info, p Profile, prof streamprofile.Profile, toneMap bool)
 	plan.Video = video.Index
 	plan.Width, plan.Height = 0, 0
 	if w, h := prof.Box(); w > 0 {
-		plan.Width, plan.Height = fit(video.Width, video.Height, w, h)
+		width, height := video.shown()
+		plan.Width, plan.Height = fit(width, height, w, h)
 	}
+	plan.Interlaced = video.Interlaced
 	plan.ToneMap = toneMap && prof.ToneMap && video.HDR != ""
 	plan.FrameRate = video.FrameRate
 	// The profile's sound, as far as the box plays it: AAC in stereo where
@@ -514,12 +521,20 @@ func (p Plan) encodeArgs(args []string, input string, from float64) []string {
 		}
 		args = append(args, "-map", "0:"+strconv.Itoa(p.Video), "-c:v", "libx264", "-preset", "veryfast",
 			"-crf", "21", "-maxrate", "8M", "-bufsize", "16M", "-profile:v", "high", "-level:v", level,
-			"-vf", p.videoFilter())
+			"-vf", p.neededFilter())
 		if p.ToneMap {
 			args = append(args, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709")
 		}
 	}
 	return p.soundArgs(args)
+}
+
+// neededFilter returns the filters that make the pictures of D73's
+// transcode: deinterlaced where a picture is interlaced, a picture of each
+// frame, since one of each field would take the processor twice the work, and
+// then as videoFilter makes them.
+func (p Plan) neededFilter() string {
+	return streamprofile.DeinterlaceFilter(false) + "," + p.videoFilter()
 }
 
 // videoFilter returns the filters that make the pictures of a transcode:
@@ -548,15 +563,13 @@ func (p Plan) videoFilter() string {
 
 // profileFilter returns the filters that make the pictures of a transcode
 // with a profile in software (D150): deinterlaced and kept to at most 30
-// pictures a second as the profile says, then as videoFilter makes them.
+// pictures a second as the profile says, with a picture of each field only
+// of a video that is interlaced (streamprofile.DeinterlaceFilter), then as
+// videoFilter makes them.
 func (p Plan) profileFilter() string {
 	var f []string
 	if p.Profile.Deinterlace {
-		mode := "send_field"
-		if p.Profile.FrameRate == streamprofile.RateAtMost {
-			mode = "send_frame"
-		}
-		f = append(f, "bwdif=mode="+mode+":deint=interlaced")
+		f = append(f, streamprofile.DeinterlaceFilter(p.Interlaced && p.Profile.FrameRate != streamprofile.RateAtMost))
 	}
 	if p.Profile.FrameRate == streamprofile.RateAtMost {
 		f = append(f, streamprofile.HalfFast)

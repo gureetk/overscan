@@ -181,12 +181,12 @@ func (h *Hub) hardware(ctx context.Context, s *session) (streamprofile.Hardware,
 	if !e.OK {
 		return streamprofile.Hardware{}, false
 	}
+	d := h.streamDetails(ctx, s)
 	hw := streamprofile.Hardware{Device: f.Device, LowPower: e.LowPower, ICQ: e.ICQ, VBR: e.VBR,
-		Filters: f.Filters(), Rate: f.Rate}
+		Filters: f.Filters(), Rate: f.Rate, Progressive: d.Progressive()}
 	if !hw.Filters {
 		return hw, true
 	}
-	d := h.streamDetails(ctx, s)
 	codec := gpuCodec(d)
 	h.encodeMu.Lock()
 	failed := h.gpuDecodeFailed[s.channelID]

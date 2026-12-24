@@ -41,6 +41,9 @@ func (d Details) Resolution() string {
 	return fmt.Sprint(d.Height, scan)
 }
 
+// Progressive reports whether the video is known not to be interlaced.
+func (d Details) Progressive() bool { return d.Height > 0 && !d.Interlaced }
+
 // Label is what a list shows of it: its resolution, with its dynamic range
 // when it is high, such as "1080i" or "2160p HDR10"; "" if not known.
 func (d Details) Label() string {

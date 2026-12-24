@@ -22,9 +22,6 @@ import (
 // browses them (D77); a list of every film at once would read every page,
 // which looks like a crawl to a provider, so they are left out.
 
-// titlePage is how many titles a list reads from the store at a time.
-const titlePage = 500
-
 // defaultContainer is the extension of a file whose source gives none.
 const defaultContainer = "mp4"
 
@@ -295,7 +292,7 @@ func (o *Output) seriesList(w http.ResponseWriter, r *http.Request, acct store.A
 }
 
 // titles answers a list of films or of series, the latest added first, as
-// the box's lists show them, a page of the store at a time. With a
+// the box's lists show them, written as they are read. With a
 // category_id, only that category's; without the locked ones once the
 // account has a parental PIN, since a player cannot ask for it (D85).
 func (o *Output) titles(w http.ResponseWriter, r *http.Request, acct store.Account, kind string,
@@ -324,53 +321,47 @@ func (o *Output) titles(w http.ResponseWriter, r *http.Request, acct store.Accou
 		writeJSON(w, []any{})
 		return
 	}
-	// The first page is read before anything is sent, so that a failure
-	// can still be answered as one.
-	locks := acct.PINHash != ""
-	page, _, err := o.store.TitlePage(ctx, kind, shelfID, "", store.ByAdded, 0, titlePage, locks, acct.Sources)
-	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, []any{})
-		return
-	}
-	if err != nil {
-		o.libraryFailed(w, r, "list the library", err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
 	base := output.Base(r)
 	enc := json.NewEncoder(w)
-	_, _ = w.Write([]byte("["))
-	num := 0
-	for offset := 0; ; offset += titlePage {
-		if offset > 0 {
-			if page, _, err = o.store.TitlePage(ctx, kind, shelfID, "", store.ByAdded, offset, titlePage, locks, acct.Sources); err != nil {
-				if ctx.Err() == nil {
-					// The answer has begun: all that can be done is to
-					// stop it.
-					o.log.Warn("the Xtream output's list stopped part way", "kind", kind, "error", err)
-				}
-				return
-			}
-		}
-		for _, t := range page {
-			id, isPortal := s.of(t)
-			if isPortal {
-				continue
-			}
-			if num > 0 {
-				_, _ = w.Write([]byte(","))
-			}
-			num++
-			if err := enc.Encode(shape(base, t, num, id)); err != nil {
-				return
-			}
-		}
-		if len(page) < titlePage {
-			break
-		}
+	num, begun := 0, false
+	begin := func() {
+		begun = true
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte("["))
 	}
-	_, _ = w.Write([]byte("]"))
+	gone := errors.New("the player has gone")
+	err = o.store.EachTitle(ctx, kind, shelfID, acct.PINHash != "", acct.Sources, func(t store.TitleListing) error {
+		if !begun {
+			begin()
+		}
+		id, isPortal := s.of(t)
+		if isPortal {
+			return nil
+		}
+		if num > 0 {
+			_, _ = w.Write([]byte(","))
+		}
+		num++
+		if enc.Encode(shape(base, t, num, id)) != nil {
+			return gone
+		}
+		return nil
+	})
+	switch {
+	case err == nil:
+		if !begun {
+			begin()
+		}
+		_, _ = w.Write([]byte("]"))
+	case errors.Is(err, store.ErrNotFound):
+		writeJSON(w, []any{})
+	case !begun:
+		o.libraryFailed(w, r, "list the library", err)
+	case !errors.Is(err, gone) && ctx.Err() == nil:
+		// The answer has begun: all that can be done is to stop it.
+		o.log.Warn("the Xtream output's list stopped part way", "kind", kind, "error", err)
+	}
 }
 
 // open returns a title that a player opened, of a kind, with its details,
