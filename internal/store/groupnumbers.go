@@ -332,7 +332,8 @@ func (s *Store) RenameShelves(ctx context.Context, kind string, names map[string
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM shelf_settings
-			WHERE kind = ? AND hidden = 0 AND locked = 0 AND name IS NULL AND position IS NULL`, kind); err != nil {
+			WHERE kind = ? AND hidden = 0 AND locked = 0 AND name IS NULL AND position IS NULL AND transcode IS NULL`,
+			kind); err != nil {
 			return fmt.Errorf("store: rename shelves: %w", err)
 		}
 		return nil
