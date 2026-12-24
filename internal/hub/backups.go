@@ -32,7 +32,13 @@ func (h *Hub) markFailing(channelID int64) {
 
 // candidates returns the streams that play a lineup entry, in the order to
 // try them: its own, then its backups, with those that failed lately last.
+// It says in the log which backups are left out, since their addresses
+// cannot be read.
 func (h *Hub) candidates(entry store.PlayableEntry) []store.PlayableEntry {
+	for _, b := range entry.Unread {
+		h.log.Warn("a channel's backup cannot be read, so the channel plays without it", "channel", entry.Name,
+			"source", h.source(b.SourceID).Name, "error", b.Err)
+	}
 	all := append([]store.PlayableEntry{entry}, entry.Backups...)
 	if len(all) == 1 {
 		return all

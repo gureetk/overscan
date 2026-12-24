@@ -274,3 +274,23 @@ func TestSourcesOfAnAccount(t *testing.T) {
 		t.Errorf("the log does not say why:\n%s", h.logs.String())
 	}
 }
+
+// A channel plays without a backup whose address cannot be read, and the log
+// says so.
+func TestBackupThatCannotBeRead(t *testing.T) {
+	h := backupHarness(t)
+	h.backups("one:live/1", "two:live/2")
+	ctx := context.Background()
+	entry := h.entries["one:live/1"]
+	h.hub.store.UseKey(secrets.NewRandomBox())
+	if _, err := h.hub.store.ApplyCatalog(ctx, entry.SourceID, []store.CatalogChannel{
+		{IdentityKey: "/live/1", Name: "one:live/1", StreamURL: entry.StreamURL}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	resp := h.play(h.link(1, "one:live/1"))
+	defer resp.Body.Close()
+	want := `msg="a channel's backup cannot be read, so the channel plays without it" channel=one:live/1 source=two`
+	if logs := h.logs.String(); !strings.Contains(logs, want) {
+		t.Errorf("logs lack %s:\n%s", want, logs)
+	}
+}
