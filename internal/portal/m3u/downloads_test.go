@@ -17,10 +17,10 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// longGuide gives a channel a guide of some megabytes, and serves it over
-// connections that buffer much less, so that a player that takes nothing
-// holds it up.
-func (h *harness) longGuide() {
+// shortGuideOverSmallBuffers gives a channel a guide of some megabytes, less
+// than longGuide's, and serves it over connections that buffer much less, so
+// that a player that takes nothing holds it up.
+func (h *harness) shortGuideOverSmallBuffers() {
 	h.t.Helper()
 	small := httptest.NewUnstartedServer(h.front.Config.Handler)
 	small.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
@@ -87,7 +87,7 @@ func (h *harness) open(path string) *http.Response {
 // all of it, however slowly (D172).
 func TestAPlayerThatTakesNothingOfItsGuide(t *testing.T) {
 	h := newHarness(t)
-	h.longGuide()
+	h.shortGuideOverSmallBuffers()
 	h.out.down.Stall = 500 * time.Millisecond
 	path := "/epg/" + h.token + ".xml"
 
@@ -128,7 +128,7 @@ func (h *harness) slowly(path string) string {
 // all of it too (D172).
 func TestAPlayerThatTakesALongPlaylistSlowly(t *testing.T) {
 	h := newHarness(t)
-	h.longGuide()
+	h.shortGuideOverSmallBuffers()
 	h.out.down.Stall = 500 * time.Millisecond
 	line := strings.Repeat("x", 99) + "\n"
 	h.front.Config.Handler = h.out.down.Handler(func(w http.ResponseWriter, _ *http.Request) {
@@ -143,7 +143,7 @@ func TestAPlayerThatTakesALongPlaylistSlowly(t *testing.T) {
 // (D172).
 func TestThirdGuideWaits(t *testing.T) {
 	h := newHarness(t)
-	h.longGuide()
+	h.shortGuideOverSmallBuffers()
 	path := "/epg/" + h.token + ".xml"
 	first := h.open(path)
 	h.open(path)

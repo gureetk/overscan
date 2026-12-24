@@ -23,6 +23,9 @@ const guidesAtOnce = 2
 type Downloads struct {
 	// Stall is how long a player may take nothing, which tests shorten.
 	Stall time.Duration
+	// AtOnce is how many guides an account's players read at a time, which
+	// tests raise.
+	AtOnce int
 
 	mu     sync.Mutex
 	guides map[int64]*turns // by account
@@ -36,7 +39,7 @@ type turns struct {
 
 // NewDownloads returns what the outputs of a server share.
 func NewDownloads() *Downloads {
-	return &Downloads{Stall: stall.Wait, guides: map[int64]*turns{}}
+	return &Downloads{Stall: stall.Wait, AtOnce: guidesAtOnce, guides: map[int64]*turns{}}
 }
 
 // Handler answers requests with fn, and ends one whose player has taken
@@ -56,7 +59,7 @@ func (d *Downloads) Guide(ctx context.Context, accountID int64) (done func(), er
 	d.mu.Lock()
 	t := d.guides[accountID]
 	if t == nil {
-		t = &turns{taken: make(chan struct{}, guidesAtOnce)}
+		t = &turns{taken: make(chan struct{}, d.AtOnce)}
 		d.guides[accountID] = t
 	}
 	t.users++
