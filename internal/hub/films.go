@@ -132,12 +132,15 @@ func (h *Hub) filmHardware(ctx context.Context, plan *media.Plan, info *media.In
 		// (D151), which these graphics do not.
 		return streamprofile.Hardware{}, false
 	}
-	hw := streamprofile.Hardware{Device: f.Device, LowPower: e.LowPower, ICQ: e.ICQ, VBR: e.VBR, Filters: f.Filters(), Rate: f.Rate}
+	hw := streamprofile.Hardware{Device: f.Device, LowPower: e.LowPower, ICQ: e.ICQ, VBR: e.VBR, Filters: f.Filters(), Rate: f.Rate,
+		Progressive: !plan.Interlaced}
 	v := info.First(media.Video)
 	if v == nil {
 		return hw, true
 	}
-	hw.Decode = hw.Filters && f.Decodes[filmCodec(v)]
+	// ffmpeg turns the pictures of a video that was filmed upright as it
+	// decodes in software, and not where the graphics decode.
+	hw.Decode = hw.Filters && f.Decodes[filmCodec(v)] && !v.Turned
 	if prof.ToneMap && v.HDR != "" {
 		switch {
 		case v.HDR == media.HDRPQ && f.ToneMap && hw.Filters:

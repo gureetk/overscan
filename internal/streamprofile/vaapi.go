@@ -33,6 +33,10 @@ type Hardware struct {
 	// ToneMap says that the graphics map the stream's HDR10 picture to
 	// SDR. It needs Filters.
 	ToneMap bool
+	// Progressive says that the picture is known not to be interlaced, so
+	// that it gets a picture of each frame: with one of each field, the
+	// graphics would make every one of its pictures twice.
+	Progressive bool
 }
 
 // VAAPIProfile returns the profile of the codec that the graphics make:
@@ -119,14 +123,14 @@ func (p Profile) vaapiQuality() int {
 //
 // With the graphics' filters: the pictures, uploaded unless the graphics
 // decoded them, are deinterlaced on the graphics, a picture of each field
-// or of each frame; kept to at most 30 a second, before the upload where
+// or of each frame, as VideoFilter does it; kept to at most 30 a second, before the upload where
 // software decoded them; mapped from HDR10 to SDR where asked; and scaled
 // down to fit the largest size, as 8-bit. Without them: VideoFilter's
 // filters in software, then the upload.
 func (p Profile) HardwareFilter(hw Hardware) string {
 	m := p.asMade()
 	if !hw.Filters {
-		f := m.VideoFilter()
+		f := m.VideoFilter(hw.Progressive)
 		return strings.TrimSuffix(f, "format=yuv420p") + "format=nv12,hwupload"
 	}
 	decode := hw.Decode && (hw.Rate || m.FrameRate != RateAtMost)
@@ -142,7 +146,7 @@ func (p Profile) HardwareFilter(hw Hardware) string {
 		}
 	}
 	if m.Deinterlace {
-		f = append(f, DeinterlaceVAAPI(m.FrameRate != RateAtMost))
+		f = append(f, DeinterlaceVAAPI(!hw.Progressive && m.FrameRate != RateAtMost))
 	}
 	if decode && m.FrameRate == RateAtMost {
 		f = append(f, HalfFast)

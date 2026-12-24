@@ -131,7 +131,7 @@ func (h *Hub) softwareJob(ctx context.Context, s *session, about []any) (ffmpegJ
 	if limit == 0 {
 		return ffmpegJob{}, "a stream's output profile transcodes it, but transcoding is off; it plays as its source sends it", nil
 	}
-	return ffmpegJob{args: s.profile.Args(), doing: "transcoding", does: "transcode", how: "in software",
+	return ffmpegJob{args: s.profile.Args(h.streamDetails(ctx, s).Progressive()), doing: "transcoding", does: "transcode", how: "in software",
 		instead: "it is transcoded in software", about: about[6:], watch: true,
 		take: func(about []any) bool {
 			if !h.takeEncode(s.deviceID, limit) {
