@@ -2861,6 +2861,9 @@ paths:
         Schedules a programme of a channel in the household's lineup, named
         by when it begins, as the guide gives it, as a box does from its
         guide. Scheduling it again answers the recording already scheduled.
+        Where it was stopped or failed after it had recorded something, that
+        is kept, and the rest of a programme on now is a recording of its
+        own, from now.
       security:
         - session: []
           csrf: []

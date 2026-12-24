@@ -217,31 +217,18 @@ func (a *API) record(w http.ResponseWriter, r *http.Request, d store.Device) {
 	if !a.roomForOneMore(w, ctx, acct.ID) {
 		return
 	}
-	rec, err := a.store.ScheduleRecording(ctx, store.Recording{AccountID: acct.ID, DeviceID: d.ID, EntryID: req.Channel,
-		Channel: entry.Name, Title: p.Title, Start: p.Start, Stop: p.Stop, CreatedAt: now})
+	rec, err := a.store.ScheduleProgramme(ctx, store.Recording{AccountID: acct.ID, DeviceID: d.ID, EntryID: req.Channel,
+		Channel: entry.Name, Title: p.Title, Start: p.Start, Stop: p.Stop, CreatedAt: now}, now)
+	if errors.Is(err, store.ErrRecorded) {
+		writeError(w, http.StatusConflict, errRecorded)
+		return
+	}
 	if err != nil {
 		a.internalError(w, "schedule a recording", err)
 		return
 	}
-	if rec.State != store.RecordingDone && a.ofAnother(w, rec, acct) {
+	if a.ofAnother(w, rec, acct) {
 		return
-	}
-	if rec.State == store.RecordingDone {
-		// Stopped while it recorded, which kept what it had written: the
-		// rest of a programme on now is a recording of its own, from now.
-		if p.Start.After(now) {
-			writeError(w, http.StatusConflict, errRecorded)
-			return
-		}
-		rec, err = a.store.ScheduleRecording(ctx, store.Recording{AccountID: acct.ID, DeviceID: d.ID, EntryID: req.Channel,
-			Channel: entry.Name, Title: p.Title, Start: now, Stop: p.Stop, CreatedAt: now})
-		if err != nil {
-			a.internalError(w, "schedule a recording", err)
-			return
-		}
-		if a.ofAnother(w, rec, acct) {
-			return
-		}
 	}
 	if a.recorder != nil && !rec.Start.After(now) {
 		a.recorder.Wake()
@@ -343,6 +330,11 @@ func (a *API) recordNow(w http.ResponseWriter, r *http.Request, d store.Device, 
 		a.internalError(w, "start a recording", err)
 		return
 	}
+	if rec.Kept() {
+		// One that began at the same second and has ended already.
+		writeError(w, http.StatusConflict, errRecorded)
+		return
+	}
 	if a.ofAnother(w, rec, acct) {
 		return
 	}
@@ -415,12 +407,12 @@ func (a *API) recordTimed(w http.ResponseWriter, r *http.Request, d store.Device
 		a.internalError(w, "schedule a recording", err)
 		return
 	}
-	if a.ofAnother(w, rec, acct) {
+	if rec.Kept() {
+		// One that began at the same second and has ended already.
+		writeError(w, http.StatusConflict, errRecorded)
 		return
 	}
-	if rec.State != store.RecordingScheduled {
-		// One that began at the same second and is done already.
-		writeError(w, http.StatusConflict, errRecorded)
+	if a.ofAnother(w, rec, acct) {
 		return
 	}
 	if a.recorder != nil && !start.After(now) {
