@@ -320,11 +320,10 @@ func (r *Recorder) ready(ctx context.Context, rec store.Recording, limit int64) 
 	if err != nil {
 		return entry, 0, "", err
 	}
-	if _, ok := acct.Sources.For(entry); !ok {
-		if err := acct.Sources.Missing(entry); !errors.Is(err, store.ErrNotFound) {
-			return entry, 0, "", err
-		}
+	if _, err := acct.Sources.For(entry); errors.Is(err, store.ErrNotFound) {
 		return entry, 0, errSources, nil
+	} else if err != nil {
+		return entry, 0, "", err
 	}
 	if err := os.MkdirAll(r.dir, 0o750); err != nil {
 		return entry, 0, "the recordings folder cannot be made: " + err.Error(), nil
@@ -359,8 +358,8 @@ func (r *Recorder) usesSource(ctx context.Context, rec store.Recording, entry st
 	if now, err := r.store.PlayableEntry(ctx, rec.EntryID); err == nil {
 		entry = now
 	}
-	_, ok := acct.Sources.For(entry)
-	return ok || !errors.Is(acct.Sources.Missing(entry), store.ErrNotFound)
+	_, err = acct.Sources.For(entry)
+	return !errors.Is(err, store.ErrNotFound)
 }
 
 // begin returns when a recording begins: a minute before its programme,

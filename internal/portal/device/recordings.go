@@ -173,8 +173,11 @@ func (a *API) record(w http.ResponseWriter, r *http.Request, d store.Device) {
 	}
 	// A recording plays the channel as the account does, from the sources
 	// that it uses (D114).
-	if _, ok := acct.Sources.For(entry); !ok {
+	if _, err := acct.Sources.For(entry); errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errNotFound)
+		return
+	} else if err != nil {
+		a.internalError(w, "look up a channel", err)
 		return
 	}
 	if req.Now {

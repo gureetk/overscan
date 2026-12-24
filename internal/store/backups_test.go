@@ -151,8 +151,27 @@ func TestBackupThatCannotBeRead(t *testing.T) {
 	if err := s.AccountSees(ctx, only("two"), alpha.ID); err != nil {
 		t.Errorf("an account of a source that can: %v", err)
 	}
-	if err := (Sources{Only: true}).Missing(p); !errors.Is(err, ErrNotFound) {
-		t.Errorf("an account of no source: %v", err)
+	// For an account that uses some of them, it names only what is theirs.
+	for _, tc := range []struct {
+		use    []string
+		unread int
+		want   error
+	}{
+		{nil, 0, ErrNotFound},
+		{[]string{"one"}, 0, ErrUnreadable},
+		{[]string{"two"}, 0, nil},
+		{[]string{"one", "two"}, 1, nil},
+		{[]string{"main"}, 0, nil},
+		{[]string{"main", "one"}, 1, nil},
+	} {
+		u := Sources{Only: true}
+		for _, name := range tc.use {
+			u.IDs = append(u.IDs, ids[name])
+		}
+		got, err := u.For(p)
+		if !errors.Is(err, tc.want) || len(got.Unread) != tc.unread {
+			t.Errorf("an account of %v plays %+v, %v", tc.use, got, err)
+		}
 	}
 	// Its own address must still be readable.
 	if _, err := s.PlayableEntry(ctx, hd.ID); !errors.Is(err, ErrUnreadable) {

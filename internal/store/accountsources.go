@@ -47,11 +47,12 @@ func (u Sources) Uses(sourceID int64) bool {
 
 // For returns a lineup's entry as an account that uses these sources plays
 // it: with only those of its streams that come from them, its own first if
-// it does, and the others as its backups, in order. It returns false when
-// none does.
-func (u Sources) For(p PlayableEntry) (PlayableEntry, bool) {
+// it does, and the others as its backups, in order. It returns ErrNotFound
+// when none does, and another error when the only ones that do are backups
+// that cannot be read now.
+func (u Sources) For(p PlayableEntry) (PlayableEntry, error) {
 	if !u.Only {
-		return p, true
+		return p, nil
 	}
 	var streams []PlayableEntry
 	if u.Uses(p.SourceID) {
@@ -64,23 +65,22 @@ func (u Sources) For(p PlayableEntry) (PlayableEntry, bool) {
 			streams = append(streams, b)
 		}
 	}
-	if len(streams) == 0 {
-		return PlayableEntry{}, false
-	}
-	first := streams[0]
-	first.Backups = slices.Clone(streams[1:])
-	return first, true
-}
-
-// Missing returns why For finds no stream of p: that a backup which comes
-// from the sources cannot be read now, or else ErrNotFound, since none does.
-func (u Sources) Missing(p PlayableEntry) error {
+	var unread []UnreadBackup
 	for _, b := range p.Unread {
 		if u.Uses(b.SourceID) {
-			return b.Err
+			unread = append(unread, b)
 		}
 	}
-	return ErrNotFound
+	switch {
+	case len(streams) > 0:
+		first := streams[0]
+		first.Backups, first.Unread = slices.Clone(streams[1:]), unread
+		return first, nil
+	case len(unread) > 0:
+		return PlayableEntry{}, unread[0].Err
+	default:
+		return PlayableEntry{}, ErrNotFound
+	}
 }
 
 // where returns SQL that, after AND, holds for a column of source IDs when
@@ -224,10 +224,8 @@ func (s *Store) AccountSees(ctx context.Context, acct Account, entryID int64) er
 	if err != nil {
 		return err
 	}
-	if _, ok := acct.Sources.For(p); !ok {
-		return acct.Sources.Missing(p)
-	}
-	return nil
+	_, err = acct.Sources.For(p)
+	return err
 }
 
 // backupSources returns the sources of the backups of a lineup's entries,

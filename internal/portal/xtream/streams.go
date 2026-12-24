@@ -140,11 +140,14 @@ func (o *Output) entry(w http.ResponseWriter, r *http.Request, acct store.Accoun
 		http.NotFound(w, r)
 		return store.PlayableEntry{}, false
 	}
-	entry, ok := acct.Sources.For(entry)
-	if !ok {
+	entry, err = acct.Sources.For(entry)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		http.NotFound(w, r)
+	case err != nil:
+		o.failed(w, "look up a channel", err)
 	}
-	return entry, ok
+	return entry, err == nil
 }
 
 // live serves GET /live/<username>/<password>/<stream_id>.ts, or .m3u8,
