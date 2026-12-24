@@ -185,14 +185,20 @@ export class GuideScreen implements Screen {
     const self = this;
     clearTimeout(this.fetchTimer);
     this.fetchTimer = setTimeout(function () {
-      const ids: number[] = [];
-      for (let i = self.top; i < self.top + rows && i < self.channels.length; i++) {
-        ids.push(self.channels[i]!.id);
-      }
-      self.ctx.guide.want(ids, self.start, self.start + 3 * 3600, function () {
-        self.render();
-      });
+      self.wantRows();
     }, 120);
+  }
+
+  /** wantRows draws the view once the guide knows the programmes of the rows shown. */
+  private wantRows(): void {
+    const self = this;
+    const ids: number[] = [];
+    for (let i = this.top; i < this.top + rows && i < this.channels.length; i++) {
+      ids.push(this.channels[i]!.id);
+    }
+    this.ctx.guide.want(ids, this.start, this.start + 3 * 3600, function () {
+      self.render();
+    });
   }
 
   private focusedChannel(): Channel | null {
@@ -346,13 +352,11 @@ export class GuideScreen implements Screen {
     setHTML(this.meta, escape(day(p.start) + ', ' + span(p.start, p.stop) + (p.category ? ' · ' + p.category : '') + (archived ? ' · Catch-up' : '') + recText));
     setText(this.description, p.placeholder ? 'No guide for this time.' : p.description || p.subtitle || '');
     const self = this;
-    if (!details) {
-      this.ctx.guide.wantDetails(c.id, function () {
-        if (self.focusedChannel() === c) {
-          self.drawInfo();
-        }
-      });
-    }
+    this.ctx.guide.wantDetails(c.id, function () {
+      if (self.focusedChannel() === c) {
+        self.drawInfo();
+      }
+    });
   }
 
   private drawFooter(): void {
@@ -570,7 +574,7 @@ export class GuideScreen implements Screen {
 
   tick(): void {
     this.clockView.tick();
-    this.render();
+    this.wantRows();
     this.askRecordings(false);
   }
 

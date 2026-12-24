@@ -64,6 +64,9 @@ func TestCopyLineup(t *testing.T) {
 	if err := s.SetEntriesLocked(ctx, DefaultLineupID, []int64{entryOf(t, s, "a").ID}, true); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetLineupGroupTranscode(ctx, DefaultLineupID, groupOf(t, s, "Sport").ID, Transcode{Never: true}); err != nil {
+		t.Fatal(err)
+	}
 
 	kids, err := s.CopyLineup(ctx, DefaultLineupID, "Kids")
 	if err != nil {
@@ -78,6 +81,8 @@ func TestCopyLineup(t *testing.T) {
 	}
 	if e := entryIn(t, s, kids, "c"); !e.Pinned {
 		t.Errorf("the copy's c is not pinned: %+v", e)
+	} else if !e.Transcode.Never || e.TranscodeBy != TranscodeByGroup {
+		t.Errorf("the copy's Sport is transcoded otherwise than the first's: %+v by %q", e.Transcode, e.TranscodeBy)
 	}
 
 	// Each goes its own way.
