@@ -276,15 +276,22 @@ func (p Profile) crf() int {
 // profile: MPEG-TS from standard input, with pipes the only protocol
 // allowed, as stream repair reads it (D57), and MPEG-TS on standard output.
 //
+// progressive says that the picture is known not to be interlaced, so that
+// no filter deinterlaces it (deinterlaceFilter).
+//
 // A fixed profile (D110) deinterlaces its first video track where it is
 // interlaced, scales it down to fit the profile's size, never up, and
 // makes H.264 of it with libx264, with a picture that starts anew every two
 // seconds, so that a player can start soon; it makes its first sound track
 // AAC in stereo. A profile that the administrator made does as its
 // settings say (madeArgs).
-func (p Profile) Args() []string {
+func (p Profile) Args(progressive bool) []string {
 	if p.Made {
-		return p.madeArgs()
+		return p.madeArgs(progressive)
+	}
+	deinterlace := ""
+	if !progressive {
+		deinterlace = "bwdif=deint=interlaced," // a picture of each field
 	}
 	fit := "scale=w='min(" + strconv.Itoa(p.Width) + ",iw)':h='min(" + strconv.Itoa(p.Height) + ",ih)'" +
 		":force_original_aspect_ratio=decrease:force_divisible_by=2"
@@ -295,7 +302,7 @@ func (p Profile) Args() []string {
 		"-analyzeduration", "2000000", "-probesize", "4000000",
 		"-f", "mpegts", "-i", "pipe:0",
 		"-map", "0:v:0?", "-map", "0:a:0?",
-		"-vf", "bwdif=deint=interlaced," + fit + ",format=yuv420p",
+		"-vf", deinterlace + fit + ",format=yuv420p",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(p.CRF),
 		"-maxrate", p.MaxRate, "-bufsize", p.BufSize, "-profile:v", "high", "-level:v", p.Level,
 		"-force_key_frames", "expr:gte(t,n_forced*2)",
@@ -310,19 +317,29 @@ func (p Profile) Args() []string {
 // becomes 29.97: every second picture, evenly.
 const HalfFast = "fps=fps='if(gt(source_fps,30),source_fps/2,source_fps)'"
 
+// DeinterlaceFilter returns the filter that deinterlaces in software where a
+// picture is interlaced, making a picture of each field, or of each frame.
+// With a picture of each field, it says that it makes twice as many as it is
+// given, also of a video that is not interlaced and that it leaves as it is.
+// The transcode then names a rate, and a level for it, that it does not
+// have, so what is known not to be interlaced goes without the filter.
+func DeinterlaceFilter(eachField bool) string {
+	if eachField {
+		return "bwdif=mode=send_field:deint=interlaced"
+	}
+	return "bwdif=mode=send_frame:deint=interlaced"
+}
+
 // VideoFilter returns the filters that a profile that the administrator
 // made runs on the pictures in software: deinterlacing, a picture of each
-// field or of each frame, where the picture is interlaced; the frame rate
+// field or of each frame, where the picture is interlaced, unless
+// progressive says that it is known not to be; the frame rate
 // kept to at most 30 a second, steadily, where it says so; the picture
 // scaled down to fit its largest size, never up; and 8-bit 4:2:0.
-func (p Profile) VideoFilter() string {
+func (p Profile) VideoFilter(progressive bool) string {
 	var f []string
-	if p.Deinterlace {
-		mode := "send_field"
-		if p.FrameRate == RateAtMost {
-			mode = "send_frame"
-		}
-		f = append(f, "bwdif=mode="+mode+":deint=interlaced")
+	if p.Deinterlace && !progressive {
+		f = append(f, DeinterlaceFilter(p.FrameRate != RateAtMost))
 	}
 	if p.FrameRate == RateAtMost {
 		f = append(f, HalfFast)
@@ -339,7 +356,7 @@ func (p Profile) VideoFilter() string {
 // libx264 or HEVC with libx265 at its quality, capped at its highest bit
 // rate if it has one, with a picture that starts anew every two seconds;
 // and its sound as it says.
-func (p Profile) madeArgs() []string {
+func (p Profile) madeArgs(progressive bool) []string {
 	args := []string{
 		"-hide_banner", "-nostdin", "-nostats", "-loglevel", "warning",
 		"-protocol_whitelist", "pipe",
@@ -353,7 +370,7 @@ func (p Profile) madeArgs() []string {
 	} else {
 		args = append(args, "-map", "0:a:0?")
 	}
-	args = append(append(args, "-vf", p.VideoFilter()), p.SoftwareVideo()...)
+	args = append(append(args, "-vf", p.VideoFilter(progressive)), p.SoftwareVideo()...)
 	args = append(args, "-force_key_frames", "expr:gte(t,n_forced*2)")
 	return append(args, p.soundArgs()...)
 }

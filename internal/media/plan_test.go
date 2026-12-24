@@ -366,3 +366,41 @@ func TestHardwareArgs(t *testing.T) {
 		t.Errorf("args %s", got)
 	}
 }
+
+// A transcode deinterlaces only an interlaced video, and fits the picture of
+// one that was filmed upright as it is shown.
+func TestScanAndTurn(t *testing.T) {
+	made, err := streamprofile.Check(streamprofile.Profile{Name: "made", MaxLines: 720, Deinterlace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steady := made
+	steady.FrameRate = streamprofile.RateAtMost
+	plain := video("hevc", 1920, 1080, 8)
+	fields, upright := plain, plain
+	fields.Interlaced, upright.Turned = true, true
+	for _, c := range []struct {
+		name   string
+		video  Stream
+		prof   streamprofile.Profile
+		filter string
+	}{
+		{"needed", plain, streamprofile.Profile{}, "scale=1920:1080,format=yuv420p"},
+		{"needed, interlaced", fields, streamprofile.Profile{}, "bwdif=mode=send_frame:deint=interlaced,scale=1920:1080,format=yuv420p"},
+		{"needed, upright", upright, streamprofile.Profile{}, "scale=608:1080,format=yuv420p"},
+		{"always", plain, made, "scale=1280:720,format=yuv420p"},
+		{"always, interlaced", fields, made, "bwdif=mode=send_field:deint=interlaced,scale=1280:720,format=yuv420p"},
+		{"always, interlaced, at most 30", fields, steady,
+			"bwdif=mode=send_frame:deint=interlaced," + streamprofile.HalfFast + ",scale=1280:720,format=yuv420p"},
+		{"always, upright", upright, made, "scale=406:720,format=yuv420p"},
+	} {
+		info := file("matroska,webm", c.video, sound("ac3", 6, "eng"))
+		plan := EncodePlan(info, MAG322, false)
+		if c.prof.Made {
+			plan = ProfilePlan(info, MAG322, c.prof, false)
+		}
+		if got := strings.Join(plan.Args("in", 0), " "); !strings.Contains(got, " -vf "+c.filter+" ") {
+			t.Errorf("%s: want %s in\n%s", c.name, c.filter, got)
+		}
+	}
+}

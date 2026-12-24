@@ -10,7 +10,7 @@ A profile says what a transcode makes. Overscan has three of its own, which neve
 - a largest size: the source's, or at most 1080, 720 or 576 lines; a picture is never made larger;
 - a quality, high, medium or low, and, for a slow network, a highest bit rate;
 - the pictures a second: as the source sends them, which makes a picture of each half of an interlaced picture (50 a second from a 25-a-second channel), or at most 30, which takes about half the work;
-- deinterlacing, and HDR made SDR;
+- deinterlacing of a picture that is interlaced, and HDR made SDR. Overscan learns whether a channel is interlaced the first time that it plays, and from then on a channel that is not goes without the filter, which would say that its stream has twice the pictures it has;
 - the sound: the first track as AAC in stereo or as Dolby Digital, or every track as the source sends it.
 
 Accounts and devices choose profiles on their own pages, as before.

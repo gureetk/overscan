@@ -350,3 +350,33 @@ func TestSeekableWithFFmpeg(t *testing.T) {
 		}
 	}
 }
+
+// A film that was filmed upright is transcoded to the shape that it is shown
+// in, with square pixels.
+func TestUprightWithFFmpeg(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	if !strings.Contains(string(run(t, ffmpeg, "-hide_banner", "-h", "full")), "-display_rotation") {
+		t.Skip("ffmpeg cannot make the test file")
+	}
+	dir := t.TempDir()
+	flat, src := filepath.Join(dir, "flat.mp4"), filepath.Join(dir, "upright.mp4")
+	run(t, ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=1",
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", flat)
+	run(t, ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-display_rotation", "90", "-i", flat, "-c", "copy", src)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, src) }))
+	defer srv.Close()
+	info, err := ParseProbe(run(t, ffprobe, ProbeArgs(srv.URL+"/in/film")...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := EncodePlan(info, MAG322, false)
+	out := filepath.Join(dir, "out.ts")
+	if err := os.WriteFile(out, run(t, ffmpeg, plan.Args(srv.URL+"/in/film", 0)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Fields(string(run(t, ffprobe, "-hide_banner", "-loglevel", "error", "-select_streams", "v",
+		"-show_entries", "stream=width,height,sample_aspect_ratio", "-of", "csv=p=0", out)))
+	if len(got) == 0 || got[0] != "360,640,1:1" {
+		t.Errorf("made %v, want 360 by 640 with square pixels", got)
+	}
+}
