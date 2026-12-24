@@ -21,7 +21,12 @@ type partSource struct {
 	ranges map[string]string // the last request's Range, by path
 }
 
-const partFile = "0123456789abcdefghijklmnopqrstuvwxyz"
+// partFile stands for video: it holds characters that text does not.
+const partFile = "\x00123456789\x00bcdefghijklmnopqrstuvwxyz"
+
+// hiddenList is a playlist that its source lists as a part of a file, and
+// does not say is a playlist.
+const hiddenList = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nhttp://hidden.example/secret/1.ts\n"
 
 func newPartSource(t *testing.T) *partSource {
 	s := &partSource{ranges: map[string]string{}}
@@ -37,7 +42,11 @@ func newPartSource(t *testing.T) *partSource {
 			http.ServeContent(w, r, "", time.Time{}, strings.NewReader("#EXTM3U\n#EXT-X-TARGETDURATION:4\n"+
 				"#EXT-X-MAP:URI=\"init.ts\",BYTERANGE=\"5@0\"\n"+
 				"#EXTINF:4,\n#EXT-X-BYTERANGE:10@0\none.ts\n#EXTINF:4,\n#EXT-X-BYTERANGE:10@10\none.ts\n"+
-				"#EXTINF:4,\n#EXT-X-BYTERANGE:10@0\nwhole.ts\n#EXTINF:4,\nplain.ts\n"))
+				"#EXTINF:4,\n#EXT-X-BYTERANGE:10@0\nwhole.ts\n#EXTINF:4,\nplain.ts\n"+
+				"#EXTINF:4,\n#EXT-X-BYTERANGE:40@20\nhidden\n"))
+		case "/hidden":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			http.ServeContent(w, r, "", time.Time{}, strings.NewReader(hiddenList))
 		case "/whole.ts":
 			w.Header().Set("Content-Type", "video/mp2t")
 			_, _ = io.WriteString(w, partFile)
@@ -80,10 +89,10 @@ func TestSegmentsThatArePartsOfAFile(t *testing.T) {
 	playlist := body(t, get(t, list))
 	lines := regexp.MustCompile(`(?m)^/live/.*$`).FindAllString(playlist, -1)
 	init := uriAttr.FindStringSubmatch(playlist)
-	if len(lines) != 4 || lines[0] != lines[1] || init == nil {
+	if len(lines) != 5 || lines[0] != lines[1] || init == nil {
 		t.Fatalf("playlist:\n%s", playlist)
 	}
-	one, whole, plain := h.front.URL+lines[0], h.front.URL+lines[2], h.front.URL+lines[3]
+	one, whole, plain, hidden := h.front.URL+lines[0], h.front.URL+lines[2], h.front.URL+lines[3], h.front.URL+lines[4]
 
 	for _, c := range []struct {
 		name, address, part, asked string
@@ -117,5 +126,26 @@ func TestSegmentsThatArePartsOfAFile(t *testing.T) {
 		if got := src.asked(c.asked); got != "" {
 			t.Errorf("%s: the source was asked for %q", c.name, got)
 		}
+	}
+
+	// Nor does a source that lists a playlist as a part of a file have the
+	// hub pass on its addresses.
+	for _, part := range []string{"bytes=20-59", "bytes=50-", "bytes=45-60"} {
+		resp := getPart(t, hidden, part)
+		if got := body(t, resp); resp.StatusCode != http.StatusOK || strings.Contains(got, "secret") || !resourceLine.MatchString(got) {
+			t.Errorf("%s of a playlist: %s, %q", part, resp.Status, got)
+		}
+	}
+
+	// A part that the file does not have says nothing of the channel.
+	resp := getPart(t, one, "bytes=99-")
+	body(t, resp)
+	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
+		t.Errorf("a part past the end: %s", resp.Status)
+	}
+	h.hub.mu.Lock()
+	defer h.hub.mu.Unlock()
+	if len(h.hub.failing) != 0 {
+		t.Error("a part past the end marks its channel as failing")
 	}
 }

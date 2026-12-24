@@ -45,8 +45,7 @@ type resource struct {
 	target string // the upstream address
 	// ranged says that the playlist lists parts of it by their bytes, as
 	// where many segments are one file. Its player then asks for such a
-	// part and gets it, and never a part of anything else: of a playlist,
-	// the hub could not tell a part from other text, nor rewrite it.
+	// part and gets it, unless the part may be text (partOfText).
 	ranged bool
 }
 
@@ -93,6 +92,21 @@ func (h *Hub) copyIn(parent context.Context, w http.ResponseWriter, s *session, 
 	defer stop()
 
 	resp, err := h.getPart(ctx, s, target, part)
+	if err == nil && resp.StatusCode == http.StatusPartialContent && partOfText(resp) {
+		// All of it instead, which the hub knows for a playlist and
+		// rewrites if it is one.
+		resp.Body.Close()
+		resp, err = h.get(ctx, s, target)
+	}
+	var refused *statusError
+	if part != "" && errors.As(err, &refused) && refused.code == http.StatusRequestedRangeNotSatisfiable {
+		// The player asked for more than there is. Nothing is wrong with
+		// the channel, so it does not count as failing.
+		h.log.Info("a player asked for a part that a stream's file does not have", s.what(), s.channel,
+			"source", h.source(s.sourceID).Name)
+		http.Error(w, "the file has no such part", http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			h.getFailed(w, s, err)
@@ -367,6 +381,24 @@ func isPlaylist(resp *http.Response, body *bufio.Reader) bool {
 	}
 	start, _ := body.Peek(64)
 	return hls.IsPlaylist(start)
+}
+
+// partOfText reports whether resp, an answer with a part of a file, may be a
+// part of a playlist. Its source's addresses would then go to the player as
+// they are, since the hub knows a playlist by its start, and cannot rewrite
+// a line that is cut. Video and sound hold control characters within a few
+// bytes, and a playlist holds none. It reads the start of the answer, and
+// leaves it in place.
+func partOfText(resp *http.Response) bool {
+	body := bufio.NewReaderSize(resp.Body, 1<<10)
+	start, _ := body.Peek(512)
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{body, resp.Body}
+	return isPlaylist(resp, body) || !bytes.ContainsFunc(start, func(r rune) bool {
+		return r < ' ' && r != '\t' && r != '\n' && r != '\r'
+	})
 }
 
 var errPlaylistTooLarge = errors.New("the playlist is too large")
