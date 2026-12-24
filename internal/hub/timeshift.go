@@ -695,7 +695,7 @@ func (h *Hub) tune(s *session) {
 		}
 		before := s.shift.written()
 		s.shift.begin()
-		h.copyIn(s.ctx, s.shift, s, target, true)
+		h.copyIn(s.ctx, s.shift, s, target, "", true)
 		s.shift.done()
 		if s.shift.written() > before {
 			wait = s.shift.retry

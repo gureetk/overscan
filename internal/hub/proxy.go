@@ -39,44 +39,60 @@ const (
 	copyBufferBytes = 64 << 10
 )
 
-// proxy plays target, an upstream address, to the device as part of s.
-// continuous says that the device asked for a continuous stream: if the
-// source answers with an HLS playlist, the relay plays it as one (D42).
-// Otherwise an HLS playlist is rewritten so that every address in it goes
-// through the hub, and anything else is copied as it arrives. A continuous
-// stream goes through the repeat filter (D43), and then through ffmpeg if
-// its channel is set to be repaired (D57). A continuous link made for an
-// HLS address so that it can be repaired (D61) is refused if the relay
-// cannot play the stream.
-func (h *Hub) proxy(w http.ResponseWriter, r *http.Request, s *session, target string, continuous bool) {
-	h.proxyIn(r.Context(), w, s, target, continuous)
+// resource is an address in an HLS playlist of a session that its player
+// asks the hub for: a segment, a key or another playlist.
+type resource struct {
+	target string // the upstream address
+	// ranged says that the playlist lists parts of it by their bytes, as
+	// where many segments are one file. Its player then asks for such a
+	// part and gets it, and never a part of anything else: of a playlist,
+	// the hub could not tell a part from other text, nor rewrite it.
+	ranged bool
 }
 
-// proxyIn is proxy, for a request that ends when parent does. It counts
-// the request as one of s's, which takes s's place again if s had stopped,
-// or is refused.
-func (h *Hub) proxyIn(parent context.Context, w http.ResponseWriter, s *session, target string, continuous bool) {
+// onePart matches a request for one part of a file by its bytes.
+var onePart = regexp.MustCompile(`^bytes=([0-9]+-[0-9]*|-[0-9]+)$`)
+
+// proxy plays a resource of s to a request of its player's. It counts the
+// request as one of s's, which takes s's place again if s had stopped, or
+// is refused.
+func (h *Hub) proxy(w http.ResponseWriter, r *http.Request, s *session, res resource) {
 	if err := h.begin(s); err != nil {
 		h.noPlace(w, s, err)
 		return
 	}
 	defer h.finish(s)
-	h.copyIn(parent, w, s, target, continuous)
+	part := ""
+	if v := r.Header.Get("Range"); res.ranged && onePart.MatchString(v) {
+		part = v
+	}
+	h.copyIn(r.Context(), w, s, res.target, part, false)
 }
 
-// copyIn is proxyIn without counting the request as a player's: a
-// timeshift buffer's tuner uses it (D92), with the buffer as w, and so
-// does a request that is counted already, such as a turn of a past
-// programme's session (D81). A timeshift buffer, like a past programme,
-// gets no HLS playlist: its stream is relayed, or refused.
-func (h *Hub) copyIn(parent context.Context, w http.ResponseWriter, s *session, target string, continuous bool) {
+// copyIn plays target, an upstream address, or the part of it that part, a
+// Range header, asks for unless it is "", to w as part of s, for as long as
+// parent lasts. continuous says that the device asked for a continuous
+// stream: if the source answers with an HLS playlist, the relay plays it as
+// one (D42). Otherwise an HLS playlist is rewritten so that every address in
+// it goes through the hub, and anything else is copied as it arrives. A
+// continuous stream goes through the repeat filter (D43), and then through
+// ffmpeg if its channel is set to be repaired (D57). A continuous link made
+// for an HLS address so that it can be repaired (D61) is refused if the
+// relay cannot play the stream.
+//
+// It does not count the request as a player's: a timeshift buffer's tuner
+// uses it (D92), with the buffer as w, and so does a request that is counted
+// already, such as a turn of a past programme's session (D81). A timeshift
+// buffer, like a past programme, gets no HLS playlist: its stream is
+// relayed, or refused.
+func (h *Hub) copyIn(parent context.Context, w http.ResponseWriter, s *session, target, part string, continuous bool) {
 	// The request ends when the device goes away or the session ends.
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
 
-	resp, err := h.get(ctx, s, target)
+	resp, err := h.getPart(ctx, s, target, part)
 	if err != nil {
 		if ctx.Err() == nil {
 			h.getFailed(w, s, err)
@@ -188,7 +204,12 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 	if cl := resp.Header.Get("Content-Length"); cl != "" && !(continuous && h.repairs(s)) {
 		w.Header().Set("Content-Length", cl)
 	}
-	w.WriteHeader(http.StatusOK)
+	status := http.StatusOK
+	if resp.StatusCode == http.StatusPartialContent {
+		status = http.StatusPartialContent
+		w.Header().Set("Content-Range", resp.Header.Get("Content-Range"))
+	}
+	w.WriteHeader(status)
 	if continuous {
 		s.newStream()
 	}
@@ -254,7 +275,8 @@ func (h *Hub) bufferWriteFailed(ctx context.Context, w http.ResponseWriter, s *s
 		"channel", s.channel, "source", h.source(s.sourceID).Name, "error", err)
 }
 
-// statusError is an upstream answer other than 200 OK.
+// statusError is an upstream answer that is not the one asked for, such as
+// one other than 200 OK.
 type statusError struct {
 	code   int
 	status string // such as "404 Not Found"
@@ -283,6 +305,13 @@ func (h *Hub) countUpstream(s *session) bool {
 // so that the source never sees more streams than its limit, and counts
 // the answer as open for s until it is closed.
 func (h *Hub) get(ctx context.Context, s *session, target string) (*http.Response, error) {
+	return h.getPart(ctx, s, target, "")
+}
+
+// getPart is get for a part of target, which part names as a Range header
+// does, or for all of it if part is "". A source that knows no parts answers
+// 200 OK with all of it.
+func (h *Hub) getPart(ctx context.Context, s *session, target, part string) (*http.Response, error) {
 	h.waitClosed(ctx, s)
 	var conn net.Conn
 	req, err := http.NewRequestWithContext(traceConn(ctx, &conn), http.MethodGet, target, nil)
@@ -294,6 +323,9 @@ func (h *Hub) get(ctx context.Context, s *session, target string) (*http.Respons
 		ua = h.userAgent
 	}
 	req.Header.Set("User-Agent", ua)
+	if part != "" {
+		req.Header.Set("Range", part)
+	}
 	// A session that ends from here on finds the request counted, and
 	// so puts itself among those whose answers are closing, which the
 	// stream that replaces it waits for; one that ended already is not asked
@@ -308,7 +340,7 @@ func (h *Hub) get(ctx context.Context, s *session, target string) (*http.Respons
 		return nil, fetchError(err)
 	}
 	resp = opened(s, resp, conn)
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && !(part != "" && resp.StatusCode == http.StatusPartialContent) {
 		resp.Body.Close()
 		return nil, &statusError{code: resp.StatusCode, status: resp.Status}
 	}
@@ -378,6 +410,7 @@ func (h *Hub) writePlaylist(w http.ResponseWriter, s *session, base *url.URL, da
 	h.mu.Lock()
 	s.hls = true
 	var out strings.Builder
+	ranged := false // the next segment is a part of its file
 	for line := range strings.Lines(string(data)) {
 		text := strings.TrimRight(line, "\r\n")
 		trimmed := strings.TrimSpace(text)
@@ -385,17 +418,22 @@ func (h *Hub) writePlaylist(w http.ResponseWriter, s *session, base *url.URL, da
 		case trimmed == "":
 			out.WriteString(text)
 		case strings.HasPrefix(trimmed, "#"):
+			// #EXT-X-BYTERANGE says so of the segment that follows it, and
+			// a BYTERANGE attribute, as of #EXT-X-MAP, of the tag's own.
+			part := strings.Contains(trimmed, "BYTERANGE")
+			ranged = ranged || strings.HasPrefix(trimmed, "#EXT-X-BYTERANGE:")
 			out.WriteString(uriAttr.ReplaceAllStringFunc(text, func(m string) string {
 				uri := uriAttr.FindStringSubmatch(m)[1]
-				if p, ok := h.resourcePath(s, base, uri); ok {
+				if p, ok := h.resourcePath(s, base, uri, part); ok {
 					return `URI="` + p + `"`
 				}
 				return `URI=""`
 			}))
 		default:
-			if p, ok := h.resourcePath(s, base, trimmed); ok {
+			if p, ok := h.resourcePath(s, base, trimmed, ranged); ok {
 				out.WriteString(p)
 			}
+			ranged = false
 		}
 		out.WriteString("\n")
 	}
@@ -406,8 +444,9 @@ func (h *Hub) writePlaylist(w http.ResponseWriter, s *session, base *url.URL, da
 }
 
 // resourcePath returns the hub path for ref, an address in a playlist of s
-// relative to base. Only http and https addresses are served. It needs h.mu.
-func (h *Hub) resourcePath(s *session, base *url.URL, ref string) (string, bool) {
+// relative to base, of which the playlist lists a part if ranged is set.
+// Only http and https addresses are served. It needs h.mu.
+func (h *Hub) resourcePath(s *session, base *url.URL, ref string, ranged bool) (string, bool) {
 	u, err := base.Parse(ref)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return "", false
@@ -417,12 +456,14 @@ func (h *Hub) resourcePath(s *session, base *url.URL, ref string) (string, bool)
 	if !ok {
 		n = s.next
 		s.next++
-		s.resources[n] = target
+		s.resources[n] = resource{target: target, ranged: ranged}
 		s.indexes[target] = n
 		if old, ok := s.resources[n-maxResources]; ok {
 			delete(s.resources, n-maxResources)
-			delete(s.indexes, old)
+			delete(s.indexes, old.target)
 		}
+	} else if ranged {
+		s.resources[n] = resource{target: target, ranged: true}
 	}
 	return "/live/" + s.token + "/r/" + strconv.Itoa(n) + extension(u.Path), true
 }
