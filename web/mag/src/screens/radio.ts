@@ -248,16 +248,22 @@ export class RadioScreen implements Screen {
     this.drawSide();
     clearTimeout(this.guideTimer);
     this.guideTimer = setTimeout(function () {
-      const ids: number[] = [];
-      const first = self.stationList.first();
-      for (let i = first; i < first + stationRows && i < self.stations.length; i++) {
-        ids.push(self.stations[i]!.id);
-      }
-      self.ctx.guide.wantNow(ids, function () {
-        self.stationList.render();
-        self.drawSide();
-      });
+      self.wantRows();
     }, 150);
+  }
+
+  /** wantRows draws the rows shown and the side, once the guide knows what is on. */
+  private wantRows(): void {
+    const self = this;
+    const ids: number[] = [];
+    const first = this.stationList.first();
+    for (let i = first; i < first + stationRows && i < this.stations.length; i++) {
+      ids.push(this.stations[i]!.id);
+    }
+    this.ctx.guide.wantNow(ids, function () {
+      self.stationList.render();
+      self.drawSide();
+    });
   }
 
   /** drawSide shows the station in focus, and which plays. */
@@ -451,8 +457,7 @@ export class RadioScreen implements Screen {
 
   tick(): void {
     this.clockView.tick();
-    this.stationList.render();
-    this.drawSide();
+    this.wantRows();
   }
 
   lineupChanged(): void {

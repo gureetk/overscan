@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "build": "node build.mjs",
     "lint": "eslint dist",
-    "check": "npm run typecheck && npm run build && npm run lint"
+    "test": "node --test \"test/*.test.mjs\"",
+    "check": "npm run typecheck && npm test && npm run build && npm run lint"
   },
   "devDependencies": {
     "@babel/core": "8.1.2",
