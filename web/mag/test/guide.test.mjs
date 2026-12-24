@@ -101,6 +101,49 @@ test('a channel without a guide is asked about again sooner', () => {
   assert.equal(cache.detailsOf(1).length, 1);
 });
 
+test('an empty answer holds for less, whatever has been', () => {
+  guide(['News', 0], ['', 1]);
+  cache.wantNow([1], nothing);
+  later(65);
+  cache.wantNow([1], nothing);
+  assert.equal(row(0, 3), 'News');
+  guide(['Film', 1], ['', 3]);
+  later(6);
+  cache.wantNow([1], nothing);
+  assert.equal(row(0, 3), 'News, Film');
+});
+
+test('descriptions are asked for again after a while, and when the guide was read again', () => {
+  let drawn = 0;
+  const draw = () => drawn++;
+  guide(['News', 0], ['Film', 1], ['', 3]);
+  cache.wantDetails(1, draw);
+  cache.wantDetails(1, draw);
+  assert.deepEqual([asked.length, drawn], [1, 1]);
+  // Rows come again, from the same guide: its descriptions stay.
+  later(29);
+  cache.want([1], start + 24 * hour, start + 25 * hour, nothing);
+  assert.equal(cache.detailsOf(1).length, 2);
+  later(2);
+  // They show until new ones come, and a server that fails is not asked in a loop.
+  down = true;
+  cache.wantDetails(1, () => cache.wantDetails(1, draw));
+  assert.equal(cache.detailsOf(1).length, 2);
+  down = false;
+  cache.wantDetails(1, draw);
+  assert.equal(drawn, 2);
+
+  guide(['News', 0], ['Film', 1], ['', 3]);
+  later(31);
+  cache.wantNow([1], nothing);
+  assert.equal(cache.detailsOf(1), null);
+  cache.wantDetails(1, draw);
+  later(61);
+  assert.equal(cache.detailsOf(1), null);
+  cache.wantDetails(1, draw);
+  assert.equal(cache.detailsOf(1)[0].id, cache.at(1, now()).id);
+});
+
 test('a newer answer takes the place of an older one', () => {
   guide(['News', 0], ['Film', 1], ['Late News', 3], ['Quiz', 3.5], ['', 5]);
   cache.want([1], start, start + 5 * hour, nothing);

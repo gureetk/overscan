@@ -92,11 +92,9 @@ export class WatchScreen implements Screen {
     return this.banner.style.display !== 'none';
   }
 
-  private showBanner(): void {
+  /** wantGuide draws the banner, if it shows, once the guide knows what is on. */
+  private wantGuide(): void {
     const self = this;
-    this.draw();
-    show(this.banner, true);
-    // The guide was last asked when the channel began, which may be hours ago.
     const c = this.ctx.player.channel;
     if (c) {
       this.ctx.guide.wantNow([c.id], function () {
@@ -105,6 +103,14 @@ export class WatchScreen implements Screen {
         }
       });
     }
+  }
+
+  private showBanner(): void {
+    const self = this;
+    this.draw();
+    show(this.banner, true);
+    // The guide was last asked when the banner showed before, maybe hours ago.
+    this.wantGuide();
     this.ctx.videoChanged();
     clearTimeout(this.timer);
     this.timer = setTimeout(function () {
@@ -346,7 +352,11 @@ export class WatchScreen implements Screen {
     }
   }
 
-  lineupChanged(): void {}
+  lineupChanged(): void {
+    if (this.overVideo()) {
+      this.wantGuide();
+    }
+  }
 
   favouritesChanged(): void {
     if (this.overVideo()) {

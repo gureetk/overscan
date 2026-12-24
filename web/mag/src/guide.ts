@@ -18,7 +18,8 @@ const emptyLife = 5 * 60;
 /** How long a programme that has been is kept, for a channel watched behind live, in seconds. */
 const pastLife = 24 * 3600;
 
-interface Entry {
+/** Known is what the server has answered about a channel. */
+interface Known {
   /** By start. */
   programmes: Programme[];
   /** The window the server has answered for, in Unix seconds. */
@@ -26,23 +27,20 @@ interface Entry {
   to: number;
   /** When it gave the oldest of the answers that make up the window. */
   at: number;
+  /** Whether one of them had no programmes. */
+  empty: boolean;
 }
 
-interface Details {
-  programmes: Programme[];
-  at: number;
-}
-
-/** holds says whether an answer, given at a time, is still to be believed. */
-function holds(a: { programmes: Programme[]; at: number }): boolean {
+/** holds says whether what the server answered is still to be believed. */
+function holds(k: Known): boolean {
   // Setting the clock by the server can leave the time ahead of now.
-  return Math.abs(now() - a.at) < (a.programmes.length ? life : emptyLife);
+  return Math.abs(now() - k.at) < (k.empty ? emptyLife : life);
 }
 
 export class GuideCache {
   private client: Client;
-  private data: { [id: string]: Entry } = {};
-  private details: { [id: string]: Details } = {};
+  private data: { [id: string]: Known } = {};
+  private details: { [id: string]: Known } = {};
   private asking: { [key: string]: boolean } = {};
 
   constructor(client: Client) {
@@ -135,26 +133,55 @@ export class GuideCache {
   /** detailsOf returns channel id's programmes with descriptions, if the page has them. */
   detailsOf(id: number): Programme[] | null {
     const d = this.details[id];
-    return d && holds(d) ? d.programmes : null;
+    // Those of a while ago show until the new ones have come.
+    return d && Math.abs(now() - d.at) < 2 * life ? d.programmes : null;
   }
 
-  /** wantDetails asks for channel id's programmes with descriptions, then calls done. */
+  /**
+   * wantDetails asks for channel id's programmes with descriptions, unless
+   * the page has them from a short while ago, and calls done once new ones
+   * have come.
+   */
   wantDetails(id: number, done: () => void): void {
     const self = this;
     const key = 'd' + id;
-    if (this.detailsOf(id) || this.asking[key]) {
-      done();
+    const d = this.details[id];
+    if ((d && holds(d)) || this.asking[key]) {
       return;
     }
     this.asking[key] = true;
     this.client.call<ChannelGuide>('GET', 'channels/' + id + '/guide', null, function (err, g) {
       delete self.asking[key];
-      if (!err && g) {
-        self.details[id] = { programmes: g.programmes || [], at: now() };
-        self.merge(id, g.programmes || [], g.from, g.to);
+      if (err || !g) {
+        return;
       }
+      const list = g.programmes || [];
+      self.details[id] = { programmes: list, from: g.from, to: g.to, at: now(), empty: !list.length };
+      self.merge(id, list, g.from, g.to);
       done();
     });
+  }
+
+  /**
+   * outdate drops channel id's programmes with descriptions if the server
+   * has read the guide again since: a newer answer has others.
+   */
+  private outdate(id: number, programmes: Programme[]): void {
+    const d = this.details[id];
+    if (!d) {
+      return;
+    }
+    const has: { [pid: string]: boolean } = {};
+    for (let i = 0; i < d.programmes.length; i++) {
+      has[d.programmes[i]!.id] = true;
+    }
+    for (let i = 0; i < programmes.length; i++) {
+      const p = programmes[i]!;
+      if (!has[p.id] && p.stop > d.from && p.start < d.to) {
+        delete this.details[id];
+        return;
+      }
+    }
   }
 
   /** forget drops what the page knows, for a new lineup. */
@@ -195,7 +222,9 @@ export class GuideCache {
           }
           for (let i = 0; i < batch.length; i++) {
             const id = batch[i]!;
-            self.merge(id, (g.channels && g.channels[id]) || [], g.from, g.to);
+            const list = (g.channels && g.channels[id]) || [];
+            self.outdate(id, list);
+            self.merge(id, list, g.from, g.to);
           }
         }
         finished();
@@ -240,6 +269,7 @@ export class GuideCache {
       from: joins ? Math.min(from, e!.from) : from,
       to: joins ? Math.max(to, e!.to) : to,
       at: joins ? Math.min(t, e!.at) : t,
+      empty: !programmes.length || (joins && e!.empty),
     };
   }
 }

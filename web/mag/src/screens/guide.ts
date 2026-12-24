@@ -352,13 +352,11 @@ export class GuideScreen implements Screen {
     setHTML(this.meta, escape(day(p.start) + ', ' + span(p.start, p.stop) + (p.category ? ' · ' + p.category : '') + (archived ? ' · Catch-up' : '') + recText));
     setText(this.description, p.placeholder ? 'No guide for this time.' : p.description || p.subtitle || '');
     const self = this;
-    if (!details) {
-      this.ctx.guide.wantDetails(c.id, function () {
-        if (self.focusedChannel() === c) {
-          self.drawInfo();
-        }
-      });
-    }
+    this.ctx.guide.wantDetails(c.id, function () {
+      if (self.focusedChannel() === c) {
+        self.drawInfo();
+      }
+    });
   }
 
   private drawFooter(): void {

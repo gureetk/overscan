@@ -312,12 +312,21 @@ export class LiveScreen implements Screen {
     const c = this.focused();
     if (c) {
       this.detailsTimer = setTimeout(function () {
-        self.ctx.guide.wantDetails(c.id, function () {
-          if (self.focused() === c) {
-            self.drawSide();
-          }
-        });
+        self.wantSide();
       }, detailsDelayMs);
+    }
+  }
+
+  /** wantSide draws the side again once the guide has the descriptions of the channel in focus. */
+  private wantSide(): void {
+    const self = this;
+    const c = this.focused();
+    if (c) {
+      this.ctx.guide.wantDetails(c.id, function () {
+        if (self.focused() === c) {
+          self.drawSide();
+        }
+      });
     }
   }
 
@@ -564,6 +573,7 @@ export class LiveScreen implements Screen {
   tick(): void {
     this.clockView.tick();
     this.wantRows();
+    this.wantSide();
   }
 
   lineupChanged(): void {
