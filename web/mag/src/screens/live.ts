@@ -306,27 +306,42 @@ export class LiveScreen implements Screen {
     this.drawSide();
     clearTimeout(this.guideTimer);
     this.guideTimer = setTimeout(function () {
-      const ids: number[] = [];
-      const first = self.channelList.first();
-      for (let i = first; i < first + channelRows && i < self.channels.length; i++) {
-        ids.push(self.channels[i]!.id);
-      }
-      self.ctx.guide.wantNow(ids, function () {
-        self.channelList.render();
-        self.drawSide();
-      });
+      self.wantRows();
     }, 150);
     clearTimeout(this.detailsTimer);
     const c = this.focused();
     if (c) {
       this.detailsTimer = setTimeout(function () {
-        self.ctx.guide.wantDetails(c.id, function () {
-          if (self.focused() === c) {
-            self.drawSide();
-          }
-        });
+        self.wantSide();
       }, detailsDelayMs);
     }
+  }
+
+  /** wantSide draws the side again once the guide has the descriptions of the channel in focus. */
+  private wantSide(): void {
+    const self = this;
+    const c = this.focused();
+    if (c) {
+      this.ctx.guide.wantDetails(c.id, function () {
+        if (self.focused() === c) {
+          self.drawSide();
+        }
+      });
+    }
+  }
+
+  /** wantRows draws the rows shown and the side, once the guide knows what is on. */
+  private wantRows(): void {
+    const self = this;
+    const ids: number[] = [];
+    const first = this.channelList.first();
+    for (let i = first; i < first + channelRows && i < this.channels.length; i++) {
+      ids.push(this.channels[i]!.id);
+    }
+    this.ctx.guide.wantNow(ids, function () {
+      self.channelList.render();
+      self.drawSide();
+    });
   }
 
   private drawSide(): void {
@@ -557,8 +572,8 @@ export class LiveScreen implements Screen {
 
   tick(): void {
     this.clockView.tick();
-    this.channelList.render();
-    this.drawSide();
+    this.wantRows();
+    this.wantSide();
   }
 
   lineupChanged(): void {
