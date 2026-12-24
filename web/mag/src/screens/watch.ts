@@ -96,6 +96,15 @@ export class WatchScreen implements Screen {
     const self = this;
     this.draw();
     show(this.banner, true);
+    // The guide was last asked when the channel began, which may be hours ago.
+    const c = this.ctx.player.channel;
+    if (c) {
+      this.ctx.guide.wantNow([c.id], function () {
+        if (self.overVideo()) {
+          self.draw();
+        }
+      });
+    }
     this.ctx.videoChanged();
     clearTimeout(this.timer);
     this.timer = setTimeout(function () {
@@ -346,17 +355,9 @@ export class WatchScreen implements Screen {
   }
 
   playback(): void {
-    const c = this.ctx.player.channel;
-    if (!c) {
-      return;
+    if (this.ctx.player.channel) {
+      this.showBanner();
     }
-    const self = this;
-    this.showBanner();
-    this.ctx.guide.wantNow([c.id], function () {
-      if (self.overVideo()) {
-        self.draw();
-      }
-    });
   }
 
   numbering(): string {

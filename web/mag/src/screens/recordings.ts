@@ -829,6 +829,7 @@ export class RecordingsScreen implements Screen {
 
   lineupChanged(): void {
     this.draw();
+    this.wantGuide();
   }
 
   playback(): void {}
