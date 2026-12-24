@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -141,6 +142,65 @@ func schedule(t *testing.T, st *store.Store, entry int64, title string, start, s
 		t.Fatal(err)
 	}
 	return rec
+}
+
+// A recording whose account uses only the source of a backup that cannot be
+// read now, as after the key file is lost, waits for it: the account still
+// uses a source of the channel's.
+func TestRecordingWaitsForABackupThatCannotBeRead(t *testing.T) {
+	hub := &fakeHub{}
+	r, st, entry := newRecorder(t, hub)
+	ctx := context.Background()
+	one, err := st.AddSource(ctx, source.Settings{Name: "one", URL: "http://provider.example/one.m3u"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(src int64, name string) {
+		t.Helper()
+		if _, err := st.ApplyCatalog(ctx, src, []store.CatalogChannel{{IdentityKey: "1", Name: name,
+			StreamURL: "http://streams.example/" + strconv.FormatInt(src, 10) + ".ts"}}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(one, "Example News HD")
+	cs, err := st.LineupChannels(ctx, store.DefaultLineupID)
+	if err != nil || len(cs) != 2 {
+		t.Fatalf("channels %+v, %v", cs, err)
+	}
+	var main, backup store.LineupChannel
+	for _, c := range cs {
+		if c.EntryID == entry {
+			main = c
+		} else {
+			backup = c
+		}
+	}
+	if err := st.SetEntryBackups(ctx, store.DefaultLineupID, entry, []int64{backup.EntryID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetAccountSources(ctx, 1, store.Sources{Only: true, IDs: []int64{one}}); err != nil {
+		t.Fatal(err)
+	}
+	st.UseKey(secrets.NewRandomBox())
+	read(main.SourceID, "Example News")
+	now := time.Now()
+	rec, err := st.ScheduleRecording(ctx, store.Recording{AccountID: 1, EntryID: entry, Channel: "Example News", Title: "Late",
+		Start: now.Add(-time.Second), Stop: now.Add(time.Hour), CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Check(ctx)
+	time.Sleep(50 * time.Millisecond)
+	if got, err := st.RecordingByID(ctx, rec.ID); err != nil || got.State != store.RecordingScheduled {
+		t.Fatalf("while its backup cannot be read: %+v, %v", got, err)
+	}
+	// Its source is given its address again.
+	read(one, "Example News HD")
+	r.Check(ctx)
+	waitState(t, st, rec.ID, store.RecordingRecording)
+	time.Sleep(50 * time.Millisecond)
+	r.Cancel(rec.ID)
+	waitState(t, st, rec.ID, store.RecordingDone)
 }
 
 // waitState waits for a recording to reach a state, and returns it.

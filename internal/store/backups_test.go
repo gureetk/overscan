@@ -140,6 +140,20 @@ func TestBackupThatCannotBeRead(t *testing.T) {
 	if len(p.Unread) != 1 || p.Unread[0].SourceID != ids["one"] || !errors.Is(p.Unread[0].Err, ErrUnreadable) {
 		t.Errorf("backups that cannot be read: %+v", p.Unread)
 	}
+	// An account that uses only the source that cannot be read finds the
+	// channel unreadable, not gone.
+	only := func(name string) Account {
+		return Account{ID: 1, LineupID: DefaultLineupID, Sources: Sources{Only: true, IDs: []int64{ids[name]}}}
+	}
+	if err := s.AccountSees(ctx, only("one"), alpha.ID); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("an account of a source that cannot be read: %v", err)
+	}
+	if err := s.AccountSees(ctx, only("two"), alpha.ID); err != nil {
+		t.Errorf("an account of a source that can: %v", err)
+	}
+	if err := (Sources{Only: true}).Missing(p); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an account of no source: %v", err)
+	}
 	// Its own address must still be readable.
 	if _, err := s.PlayableEntry(ctx, hd.ID); !errors.Is(err, ErrUnreadable) {
 		t.Errorf("a channel whose own address cannot be read: %v", err)

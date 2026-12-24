@@ -72,6 +72,17 @@ func (u Sources) For(p PlayableEntry) (PlayableEntry, bool) {
 	return first, true
 }
 
+// Missing returns why For finds no stream of p: that a backup which comes
+// from the sources cannot be read now, or else ErrNotFound, since none does.
+func (u Sources) Missing(p PlayableEntry) error {
+	for _, b := range p.Unread {
+		if u.Uses(b.SourceID) {
+			return b.Err
+		}
+	}
+	return ErrNotFound
+}
+
 // where returns SQL that, after AND, holds for a column of source IDs when
 // the sources hold it, and its arguments.
 func (u Sources) where(column string) (string, []any) {
@@ -204,7 +215,7 @@ func (s *Store) AccountEntries(ctx context.Context, acct Account) (map[int64]boo
 
 // AccountSees reports whether an account's devices and players see a
 // lineup's entry, as AccountChannels lists it, and returns ErrNotFound if
-// they do not.
+// they do not, and another error if the entry cannot be read now.
 func (s *Store) AccountSees(ctx context.Context, acct Account, entryID int64) error {
 	if err := s.EntryShown(ctx, acct.LineupID, entryID); err != nil || !acct.Sources.Only {
 		return err
@@ -214,7 +225,7 @@ func (s *Store) AccountSees(ctx context.Context, acct Account, entryID int64) er
 		return err
 	}
 	if _, ok := acct.Sources.For(p); !ok {
-		return ErrNotFound
+		return acct.Sources.Missing(p)
 	}
 	return nil
 }

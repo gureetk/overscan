@@ -321,6 +321,9 @@ func (r *Recorder) ready(ctx context.Context, rec store.Recording, limit int64) 
 		return entry, 0, "", err
 	}
 	if _, ok := acct.Sources.For(entry); !ok {
+		if err := acct.Sources.Missing(entry); !errors.Is(err, store.ErrNotFound) {
+			return entry, 0, "", err
+		}
 		return entry, 0, errSources, nil
 	}
 	if err := os.MkdirAll(r.dir, 0o750); err != nil {
@@ -346,7 +349,8 @@ const errSources = "its account no longer uses the channel's source"
 
 // usesSource reports whether a recording's account still uses a source
 // that its channel plays from, its own or a backup's, as the lineup has
-// them now (D114). A recording whose account cannot be read goes on.
+// them now (D114). A recording whose account, or whose backup, cannot be
+// read goes on.
 func (r *Recorder) usesSource(ctx context.Context, rec store.Recording, entry store.PlayableEntry) bool {
 	acct, err := r.store.Account(ctx, rec.AccountID)
 	if err != nil || !acct.Sources.Only {
@@ -356,7 +360,7 @@ func (r *Recorder) usesSource(ctx context.Context, rec store.Recording, entry st
 		entry = now
 	}
 	_, ok := acct.Sources.For(entry)
-	return ok
+	return ok || !errors.Is(acct.Sources.Missing(entry), store.ErrNotFound)
 }
 
 // begin returns when a recording begins: a minute before its programme,
