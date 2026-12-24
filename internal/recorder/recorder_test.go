@@ -28,13 +28,15 @@ import (
 // request for a moment, and refuses the others. With cut, it ends what it
 // plays and refuses the channel, as the hub does once an account no longer
 // uses any of the channel's sources (D114); with end, it ends what it plays
-// once, as the hub does when a backup can take over.
+// once, as the hub does when a backup can take over. With down, it answers
+// as many first requests as the hub does when the source fails.
 type fakeHub struct {
 	mu       sync.Mutex
 	refuse   bool
 	once     bool
 	cut      bool
 	end      bool
+	down     int
 	requests int
 	devices  []int64
 }
@@ -51,7 +53,12 @@ func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.requests++
 	refuse := h.refuse || (h.once && h.requests > 1)
 	brief := h.once
+	down := h.requests <= h.down
 	h.mu.Unlock()
+	if down {
+		http.Error(w, "the source did not answer", http.StatusBadGateway)
+		return
+	}
 	if h.isCut() {
 		http.Error(w, "this channel is not available", http.StatusNotFound)
 		return
@@ -680,4 +687,43 @@ func FuzzFileName(f *testing.F) {
 			}
 		}
 	})
+}
+
+// A source that fails when a recording begins is asked again until the
+// recording's end, not given up at once.
+func TestRecordingBeginsLate(t *testing.T) {
+	hub := &fakeHub{down: 3}
+	r, st, entry := newRecorder(t, hub)
+	rt, mr := retry, maxRetry
+	retry, maxRetry = 10*time.Millisecond, 40*time.Millisecond
+	t.Cleanup(func() { retry, maxRetry = rt, mr })
+	now := time.Now()
+	late := schedule(t, st, entry, "Late", now.Add(-time.Second), now.Add(time.Hour))
+	r.Check(context.Background())
+	for range 400 {
+		if hub.asked() == 4 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	r.Cancel(late.ID)
+	if done := waitState(t, st, late.ID, store.RecordingDone); done.Size == 0 || hub.asked() != 4 {
+		t.Errorf("after %d requests %+v", hub.asked(), done)
+	}
+
+	// Where nothing ever comes, it fails at its end, and says how the source
+	// refused it.
+	hub.mu.Lock()
+	hub.down = 1 << 30
+	hub.mu.Unlock()
+	never := schedule(t, st, entry, "Never", now.Add(-2*time.Second), now.Add(2*time.Second))
+	r.Check(context.Background())
+	if failed := waitState(t, st, never.ID, store.RecordingFailed); failed.Error != "its source would not play the channel (502 Bad Gateway)" ||
+		failed.File != "" || hub.asked() < 7 {
+		t.Errorf("after %d requests %+v", hub.asked(), failed)
+	}
+	if entries, _ := os.ReadDir(r.Dir()); len(entries) != 1 {
+		t.Errorf("files %v", entries)
+	}
 }
