@@ -430,10 +430,9 @@ func TestRenameShelvesKeepsTranscoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sh := range shelves {
-		if sh.Key == "name:Drama" && !sh.Transcode.Never {
-			t.Errorf("renaming another shelf left Drama's transcoding as %+v", sh.Transcode)
-		}
+	i := slices.IndexFunc(shelves, func(sh LibraryShelf) bool { return sh.Key == "name:Drama" })
+	if i < 0 || !shelves[i].Transcode.Never {
+		t.Errorf("renaming another shelf left Drama's transcoding off: %+v", shelves)
 	}
 }
 
