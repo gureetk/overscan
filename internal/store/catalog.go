@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"overscan.gureet.ca/internal/catchup"
@@ -32,12 +33,20 @@ type CatalogChannel struct {
 	// channel, "" if none. A channel stored under it, and not under
 	// IdentityKey, takes IdentityKey, so that a source whose type changes
 	// keeps its channels' IDs, numbers and edits.
-	AltKey   string
-	Name     string
-	Number   int    // the source's number, 0 if none
-	Logo     string // the source's logo address
-	Category string // "" if none
-	XMLTVID  string
+	AltKey string
+	// NameKey and SharedKey are for the channels of playlists, whose
+	// IdentityKey is their guide ID's while no other channel has the same,
+	// and their name's and group's otherwise: the key that such a channel
+	// had, or will have, the other way about. NameKey is set where
+	// IdentityKey is the guide ID's, and SharedKey, the guide ID's, where
+	// it is not; both are "" for a channel without a guide ID.
+	NameKey   string
+	SharedKey string
+	Name      string
+	Number    int    // the source's number, 0 if none
+	Logo      string // the source's logo address
+	Category  string // "" if none
+	XMLTVID   string
 	// StreamURL is what the source needs to play the channel: its address,
 	// or for an Xtream source, the reference that source.Settings.StreamURL
 	// turns into one.
@@ -121,36 +130,23 @@ func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []Cat
 		categories[c.Category] = id
 	}
 
-	known := map[string]bool{}
-	rows, err := tx.QueryContext(ctx, "SELECT identity_key FROM channels WHERE source_id = ?", sourceID)
+	known, err := storedChannels(ctx, tx, sourceID)
 	if err != nil {
 		return fail(err)
 	}
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			rows.Close()
-			return fail(err)
-		}
-		known[key] = true
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	if err := followGuideIDs(ctx, tx, known, channels); err != nil {
 		return fail(err)
 	}
 
 	// Channels stored under the key that another kind of source gives them
 	// take their key from this one.
 	for _, c := range channels {
-		if c.AltKey == "" || c.AltKey == c.IdentityKey || known[c.IdentityKey] || !known[c.AltKey] {
+		if c.AltKey == "" || c.AltKey == c.IdentityKey || known[c.IdentityKey] != nil || known[c.AltKey] == nil {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE channels SET identity_key = ? WHERE source_id = ? AND identity_key = ?",
-			c.IdentityKey, sourceID, c.AltKey); err != nil {
+		if err := known.move(ctx, tx, c.AltKey, c.IdentityKey); err != nil {
 			return fail(err)
 		}
-		delete(known, c.AltKey)
-		known[c.IdentityKey] = true
 	}
 
 	// Stream addresses are sealed (D46); stream_url is for those that older
@@ -202,11 +198,11 @@ func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []Cat
 			c.XMLTVID, sealed, c.ArchiveDays, catchupSealed, c.Adult, c.Radio, i+1, when); err != nil {
 			return fail(err)
 		}
-		if known[c.IdentityKey] {
+		if known[c.IdentityKey] != nil {
 			ch.Updated++
 		} else {
 			ch.Added++
-			known[c.IdentityKey] = true
+			known[c.IdentityKey] = &storedChannel{}
 		}
 	}
 
@@ -256,6 +252,141 @@ func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []Cat
 		return fail(err)
 	}
 	return ch, nil
+}
+
+// storedChannel is a channel of a source as the refresh before left it.
+type storedChannel struct {
+	id             int64
+	name, category string // as the source gave them
+	missing        bool   // the source did not list it
+}
+
+// channelsByKey are a source's stored channels, by their identity keys.
+type channelsByKey map[string]*storedChannel
+
+func storedChannels(ctx context.Context, tx *sql.Tx, sourceID int64) (channelsByKey, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT c.identity_key, c.id, c.name, COALESCE(g.name, ''), c.missing_since IS NOT NULL
+		FROM channels c LEFT JOIN categories g ON g.id = c.category_id
+		WHERE c.source_id = ?`, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := channelsByKey{}
+	for rows.Next() {
+		var key string
+		var c storedChannel
+		if err := rows.Scan(&key, &c.id, &c.name, &c.category, &c.missing); err != nil {
+			return nil, err
+		}
+		out[key] = &c
+	}
+	return out, rows.Err()
+}
+
+// move gives the channel stored under one key another, which no channel
+// has.
+func (k channelsByKey) move(ctx context.Context, tx *sql.Tx, from, to string) error {
+	c := k[from]
+	if _, err := tx.ExecContext(ctx, "UPDATE channels SET identity_key = ? WHERE id = ?", to, c.id); err != nil {
+		return err
+	}
+	delete(k, from)
+	k[to] = c
+	return nil
+}
+
+// replace is move for a key that a channel can have, one that the source
+// no longer lists: that channel gives it up, for its name's and group's,
+// under which it is found again if it comes back.
+func (k channelsByKey) replace(ctx context.Context, tx *sql.Tx, from, to string) error {
+	if old := k[to]; old != nil {
+		aside := NameKey(old.name, old.category)
+		if k[aside] != nil {
+			aside = "old:" + strconv.FormatInt(old.id, 10)
+		}
+		if err := k.move(ctx, tx, to, aside); err != nil {
+			return err
+		}
+	}
+	return k.move(ctx, tx, from, to)
+}
+
+// followGuideIDs gives the stored channels of a playlist the keys that the
+// refresh has for them, where those changed only because another channel
+// came to have the same guide ID, or no longer has it. The channels then
+// keep their IDs, and with them their numbers, edits, locks and favourites.
+func followGuideIDs(ctx context.Context, tx *sql.Tx, known channelsByKey, channels []CatalogChannel) error {
+	listed := make(map[string]bool, len(channels))
+	shared := map[string][]CatalogChannel{}
+	for _, c := range channels {
+		listed[c.IdentityKey] = true
+		if c.SharedKey != "" {
+			shared[c.SharedKey] = append(shared[c.SharedKey], c)
+		}
+	}
+	for _, c := range channels {
+		// A guide ID that is this channel's alone now: the channel was
+		// stored by its name. One that is stored under the guide ID, but
+		// is no longer listed, is another that had it before.
+		if c.NameKey != "" && known[c.NameKey] != nil && !listed[c.NameKey] {
+			if old := known[c.IdentityKey]; old == nil || old.missing {
+				if err := known.replace(ctx, tx, c.NameKey, c.IdentityKey); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	// A guide ID that several channels have now: the channel stored under
+	// it is the one of them with its name.
+	for _, c := range channels {
+		sharing, old := shared[c.SharedKey], known[c.SharedKey]
+		if sharing == nil || old == nil {
+			continue
+		}
+		delete(shared, c.SharedKey)
+		same := namedAs(sharing, old)
+		if same == nil {
+			continue
+		}
+		if now := known[same.IdentityKey]; now == nil || now.missing && !old.missing {
+			if err := known.replace(ctx, tx, c.SharedKey, same.IdentityKey); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// namedAs returns the first of channels that has a stored channel's name,
+// one in its category before one in another, or nil if none has.
+func namedAs(channels []CatalogChannel, stored *storedChannel) *CatalogChannel {
+	var found *CatalogChannel
+	for i, c := range channels {
+		if foldSpace(c.Name) != foldSpace(stored.name) {
+			continue
+		}
+		if c.Category == stored.category {
+			return &channels[i]
+		}
+		if found == nil {
+			found = &channels[i]
+		}
+	}
+	return found
+}
+
+// NameKey returns the identity key of a playlist's channel that has no
+// guide ID of its own: its name and its group, whatever their case and
+// white space.
+func NameKey(name, group string) string {
+	return "name:" + foldSpace(name) + "|" + foldSpace(group)
+}
+
+// foldSpace lower-cases s and collapses its white space.
+func foldSpace(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
 // liveCategories returns the categories of channels, in the order of their
