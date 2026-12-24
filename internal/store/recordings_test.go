@@ -337,8 +337,47 @@ func TestScheduleProgramme(t *testing.T) {
 	if rest, err := schedule(1, next, next.Add(-20*time.Second)); err != nil || rest.ID == early.ID || !rest.Start.Equal(next.Add(-20*time.Second)) {
 		t.Errorf("failed before the programme began, then again %+v, %v", rest, err)
 	}
+	if rest, err := st.RecordingByID(ctx, early.ID); err != nil || rest.File != "early.ts" {
+		t.Errorf("kept %+v, %v", rest, err)
+	}
 	end(early.ID, RecordingDone, "early.ts", "")
 	if again, err := schedule(1, next, next.Add(-10*time.Second)); !errors.Is(err, ErrRecorded) {
 		t.Errorf("stopped before the programme began, then again %+v, %v", again, err)
+	}
+}
+
+// A recording that is in the two minutes after its programme is not one of
+// the programme that follows it.
+func TestRecordingOfTheProgrammeBefore(t *testing.T) {
+	st := openTest(t, newPath(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	schedule := func(start, now time.Time) Recording {
+		t.Helper()
+		r, err := st.ScheduleProgramme(ctx, Recording{AccountID: 1, EntryID: 7, Channel: "Example News", Title: "News",
+			Start: start, Stop: start.Add(time.Hour), CreatedAt: now}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	before := schedule(at, at)
+	if err := st.SetRecordingState(ctx, before.ID, RecordingRecording, "", "before.ts", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.ActiveRecording(ctx, 7, at.Add(59*time.Minute)); err != nil || got.ID != before.ID {
+		t.Errorf("while its programme is on %+v, %v", got, err)
+	}
+	next := at.Add(time.Hour)
+	if got, err := st.ActiveRecording(ctx, 7, next.Add(time.Minute)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("once the next programme is on %+v, %v", got, err)
+	}
+	// The next one failed in the minute before it began.
+	early := schedule(next, at)
+	if err := st.SetRecordingState(ctx, early.ID, RecordingFailed, "", "early.ts", 188, "the recordings folder is full"); err != nil {
+		t.Fatal(err)
+	}
+	if rest := schedule(next, next.Add(-30*time.Second)); rest.ID == before.ID || rest.ID == early.ID || rest.State != RecordingScheduled {
+		t.Errorf("the next programme again %+v", rest)
 	}
 }

@@ -194,8 +194,9 @@ func (s *Store) ScheduleRecording(ctx context.Context, r Recording) (Recording, 
 // ScheduleProgramme schedules a programme, as ScheduleRecording does. Where
 // a recording of it has ended and kept its file, the rest of the programme
 // is a recording of its own, from now on, whichever account asks; if the
-// channel records already, that recording is returned. One that was stopped
-// before the programme began is ErrRecorded.
+// channel records already for longer than until the programme begins, that
+// recording is returned. One that was stopped before the programme began is
+// ErrRecorded.
 func (s *Store) ScheduleProgramme(ctx context.Context, r Recording, now time.Time) (Recording, error) {
 	out, err := s.ScheduleRecording(ctx, r)
 	if err != nil || !out.Kept() {
@@ -204,8 +205,10 @@ func (s *Store) ScheduleProgramme(ctx context.Context, r Recording, now time.Tim
 	if out.State == RecordingDone && r.Start.After(now) {
 		return out, ErrRecorded
 	}
-	if active, err := s.ActiveRecording(ctx, r.EntryID, now); !errors.Is(err, ErrNotFound) {
-		return active, err
+	if active, err := s.ActiveRecording(ctx, r.EntryID, now); err != nil && !errors.Is(err, ErrNotFound) {
+		return Recording{}, err
+	} else if err == nil && active.Stop.After(r.Start) {
+		return active, nil
 	}
 	r.Start = now
 	out, err = s.ScheduleRecording(ctx, r)
@@ -216,13 +219,15 @@ func (s *Store) ScheduleProgramme(ctx context.Context, r Recording, now time.Tim
 	return out, err
 }
 
-// ActiveRecording returns the recording of a lineup entry that is under
-// way, or due to run at a time, or ErrNotFound.
+// ActiveRecording returns the recording of a lineup entry whose time takes
+// in a time given and that is under way or due, or ErrNotFound. One that
+// only records the two minutes after its programme (D89) is not returned:
+// it is not for what is on now.
 func (s *Store) ActiveRecording(ctx context.Context, entryID int64, at time.Time) (Recording, error) {
 	r, err := scanRecording(s.db.QueryRowContext(ctx, `SELECT `+recordingColumns+` FROM recordings
-		WHERE entry_id = ? AND (state = ? OR state = ? AND start <= ? AND stop > ?)
+		WHERE entry_id = ? AND stop > ? AND (state = ? OR state = ? AND start <= ?)
 		ORDER BY start DESC, id DESC LIMIT 1`,
-		entryID, RecordingRecording, RecordingScheduled, at.Unix(), at.Unix()))
+		entryID, at.Unix(), RecordingRecording, RecordingScheduled, at.Unix()))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Recording{}, ErrNotFound
 	}

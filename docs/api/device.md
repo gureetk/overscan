@@ -22,7 +22,7 @@ Version 0, in M1, covers what the first page needs: a session, the channel list,
 | `recording_off` | 409 | The server does not record: the administrator has not turned recording on ([D89](../decisions.md)). |
 | `programme_ended` | 409 | The programme has ended, so it cannot be recorded. |
 | `too_many` | 409 | The household has 100 recordings to come or under way, the most it may. |
-| `recorded` | 409 | A programme to come has been recorded already. |
+| `recorded` | 409 | A programme to come has been recorded already, or a recording of the channel that began in this very second has ended. |
 | `overlaps` | 409 | The channel records at that time already ([D101](../decisions.md)). |
 | `being_recorded` | 409 | Another account's box has the programme scheduled or under way, for the channel from now on, or at an overlapping time; the server records it once, for everyone, and the answer says nothing of that recording ([D173](../decisions.md)). |
 | `pin_required` | 403 | The channel, film or series is locked: send the parental PIN ([D55](../decisions.md), [D85](../decisions.md)). |
