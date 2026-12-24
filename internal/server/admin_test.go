@@ -122,8 +122,11 @@ func TestRunFailsWhenTheAdminAddressIsTaken(t *testing.T) {
 	cfg := config.Default()
 	cfg.Listen = "127.0.0.1:0"
 	cfg.AdminListen = taken.Addr().String()
+	// Making the server's database takes some seconds on a busy machine,
+	// which are not Run's.
+	srv := newServer(t, cfg)
 	errc := make(chan error, 1)
-	go func() { errc <- newServer(t, cfg).Run(context.Background()) }()
+	go func() { errc <- srv.Run(context.Background()) }()
 	select {
 	case err := <-errc:
 		if err == nil {
