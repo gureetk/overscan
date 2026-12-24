@@ -45,9 +45,19 @@ type resource struct {
 	target string // the upstream address
 	// ranged says that the playlist lists parts of it by their bytes, as
 	// where many segments are one file. Its player then asks for such a
-	// part and gets it, unless the part may be text (partOfText).
+	// part, and gets it if partsOf says so.
 	ranged bool
+	parts  parts
 }
+
+// parts says whether the parts of a file go to a player as they are.
+type parts int
+
+const (
+	partsUnknown parts = iota // the hub has not looked at the file yet
+	partsPass
+	partsNever // the player gets all of it, whatever it asks for
+)
 
 // onePart matches a request for one part of a file by its bytes.
 var onePart = regexp.MustCompile(`^bytes=([0-9]+-[0-9]*|-[0-9]+)$`)
@@ -62,10 +72,48 @@ func (h *Hub) proxy(w http.ResponseWriter, r *http.Request, s *session, res reso
 	}
 	defer h.finish(s)
 	part := ""
-	if v := r.Header.Get("Range"); res.ranged && onePart.MatchString(v) {
+	if v := r.Header.Get("Range"); res.ranged && onePart.MatchString(v) && h.partsOf(r.Context(), s, res) == partsPass {
 		part = v
 	}
 	h.copyIn(r.Context(), w, s, res.target, part, false)
+}
+
+// partsOf says whether the parts of a file that a playlist lists go to the
+// player as they are. Those of a playlist do not: the hub rewrites its
+// addresses, for which it takes all of it. A part does not show what its file
+// is, so the hub asks for the file's first bytes, once in a session.
+func (h *Hub) partsOf(ctx context.Context, s *session, res resource) parts {
+	if res.parts != partsUnknown {
+		return res.parts
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.ctx, cancel)()
+	resp, err := h.getPart(ctx, s, res.target, "bytes=0-1023")
+	if err != nil {
+		return partsUnknown // the request for the file itself says what is wrong
+	}
+	defer resp.Body.Close()
+	found := partsNever
+	if resp.StatusCode == http.StatusPartialContent && !encoded(resp) && !isPlaylist(resp, bufio.NewReader(resp.Body)) {
+		found = partsPass
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if n, ok := s.indexes[res.target]; ok {
+		now := s.resources[n]
+		now.parts = found
+		s.resources[n] = now
+	}
+	return found
+}
+
+// encoded reports whether an answer with a part of a file holds something
+// other than the file's own bytes, such as a part of it compressed. The hub
+// cannot tell what that is.
+func encoded(resp *http.Response) bool {
+	e := resp.Header.Get("Content-Encoding")
+	return e != "" && !strings.EqualFold(e, "identity")
 }
 
 // copyIn plays target, an upstream address, or the part of it that part, a
@@ -92,9 +140,7 @@ func (h *Hub) copyIn(parent context.Context, w http.ResponseWriter, s *session, 
 	defer stop()
 
 	resp, err := h.getPart(ctx, s, target, part)
-	if err == nil && resp.StatusCode == http.StatusPartialContent && partOfText(resp) {
-		// All of it instead, which the hub knows for a playlist and
-		// rewrites if it is one.
+	if err == nil && resp.StatusCode == http.StatusPartialContent && encoded(resp) {
 		resp.Body.Close()
 		resp, err = h.get(ctx, s, target)
 	}
@@ -104,6 +150,9 @@ func (h *Hub) copyIn(parent context.Context, w http.ResponseWriter, s *session, 
 		// the channel, so it does not count as failing.
 		h.log.Info("a player asked for a part that a stream's file does not have", s.what(), s.channel,
 			"source", h.source(s.sourceID).Name)
+		if refused.size != "" {
+			w.Header().Set("Content-Range", refused.size)
+		}
 		http.Error(w, "the file has no such part", http.StatusRequestedRangeNotSatisfiable)
 		return
 	}
@@ -297,6 +346,7 @@ func (h *Hub) bufferWriteFailed(ctx context.Context, w http.ResponseWriter, s *s
 type statusError struct {
 	code   int
 	status string // such as "404 Not Found"
+	size   string // the Content-Range of a 416, such as "bytes */1234"
 }
 
 func (e *statusError) Error() string { return "the source answered " + e.status }
@@ -359,7 +409,7 @@ func (h *Hub) getPart(ctx context.Context, s *session, target, part string) (*ht
 	resp = opened(s, resp, conn)
 	if resp.StatusCode != http.StatusOK && !(part != "" && resp.StatusCode == http.StatusPartialContent) {
 		resp.Body.Close()
-		return nil, &statusError{code: resp.StatusCode, status: resp.Status}
+		return nil, &statusError{code: resp.StatusCode, status: resp.Status, size: resp.Header.Get("Content-Range")}
 	}
 	return resp, nil
 }
@@ -384,24 +434,6 @@ func isPlaylist(resp *http.Response, body *bufio.Reader) bool {
 	}
 	start, _ := body.Peek(64)
 	return hls.IsPlaylist(start)
-}
-
-// partOfText reports whether resp, an answer with a part of a file, may be a
-// part of a playlist. Its source's addresses would then go to the player as
-// they are, since the hub knows a playlist by its start, and cannot rewrite
-// a line that is cut. Video and sound hold control characters within a few
-// bytes, and a playlist holds none. It reads the start of the answer, and
-// leaves it in place.
-func partOfText(resp *http.Response) bool {
-	body := bufio.NewReaderSize(resp.Body, 1<<10)
-	start, _ := body.Peek(512)
-	resp.Body = struct {
-		io.Reader
-		io.Closer
-	}{body, resp.Body}
-	return isPlaylist(resp, body) || !bytes.ContainsFunc(start, func(r rune) bool {
-		return r < ' ' && r != '\t' && r != '\n' && r != '\r'
-	})
 }
 
 var errPlaylistTooLarge = errors.New("the playlist is too large")
@@ -498,7 +530,9 @@ func (h *Hub) resourcePath(s *session, base *url.URL, ref string, ranged bool) (
 			delete(s.indexes, old.target)
 		}
 	} else if ranged {
-		s.resources[n] = resource{target: target, ranged: true}
+		res := s.resources[n]
+		res.ranged = true
+		s.resources[n] = res
 	}
 	return "/live/" + s.token + "/r/" + strconv.Itoa(n) + extension(u.Path), true
 }

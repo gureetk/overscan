@@ -3,6 +3,8 @@
 package hub
 
 import (
+	"bytes"
+	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,21 +20,22 @@ import (
 type partSource struct {
 	*httptest.Server
 	mu     sync.Mutex
-	ranges map[string]string // the last request's Range, by path
+	ranges map[string][]string // each request's Range, by path
 }
 
-// partFile stands for video: it holds characters that text does not.
-const partFile = "\x00123456789\x00bcdefghijklmnopqrstuvwxyz"
+// partFile stands for a file of segments. It looks like text, as subtitles
+// do.
+const partFile = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 // hiddenList is a playlist that its source lists as a part of a file, and
-// does not say is a playlist.
-const hiddenList = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nhttp://hidden.example/secret/1.ts\n"
+// does not say is a playlist. It holds a character that text does not.
+const hiddenList = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\x01\nhttp://hidden.example/secret/1.ts\n"
 
 func newPartSource(t *testing.T) *partSource {
-	s := &partSource{ranges: map[string]string{}}
+	s := &partSource{ranges: map[string][]string{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		s.ranges[r.URL.Path] = r.Header.Get("Range")
+		s.ranges[r.URL.Path] = append(s.ranges[r.URL.Path], r.Header.Get("Range"))
 		s.mu.Unlock()
 		switch r.URL.Path {
 		case "/master.m3u8":
@@ -43,10 +46,19 @@ func newPartSource(t *testing.T) *partSource {
 				"#EXT-X-MAP:URI=\"init.ts\",BYTERANGE=\"5@0\"\n"+
 				"#EXTINF:4,\n#EXT-X-BYTERANGE:10@0\none.ts\n#EXTINF:4,\n#EXT-X-BYTERANGE:10@10\none.ts\n"+
 				"#EXTINF:4,\n#EXT-X-BYTERANGE:10@0\nwhole.ts\n#EXTINF:4,\nplain.ts\n"+
-				"#EXTINF:4,\n#EXT-X-BYTERANGE:40@20\nhidden\n"))
+				"#EXTINF:4,\n#EXT-X-BYTERANGE:40@20\nhidden\n#EXTINF:4,\n#EXT-X-BYTERANGE:40@20\npacked\n"))
 		case "/hidden":
 			w.Header().Set("Content-Type", "application/octet-stream")
 			http.ServeContent(w, r, "", time.Time{}, strings.NewReader(hiddenList))
+		case "/packed":
+			// Compressed, though the hub did not ask for that.
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Encoding", "gzip")
+			var packed bytes.Buffer
+			zw := gzip.NewWriter(&packed)
+			_, _ = io.WriteString(zw, hiddenList)
+			_ = zw.Close()
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(packed.Bytes()))
 		case "/whole.ts":
 			w.Header().Set("Content-Type", "video/mp2t")
 			_, _ = io.WriteString(w, partFile)
@@ -59,10 +71,14 @@ func newPartSource(t *testing.T) *partSource {
 	return s
 }
 
+// asked returns the parts that path was asked for since the last time, in
+// order.
 func (s *partSource) asked(path string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.ranges[path]
+	got := strings.Join(s.ranges[path], " ")
+	delete(s.ranges, path)
+	return got
 }
 
 // getPart asks for a part of an address, as a player does.
@@ -89,26 +105,31 @@ func TestSegmentsThatArePartsOfAFile(t *testing.T) {
 	playlist := body(t, get(t, list))
 	lines := regexp.MustCompile(`(?m)^/live/.*$`).FindAllString(playlist, -1)
 	init := uriAttr.FindStringSubmatch(playlist)
-	if len(lines) != 5 || lines[0] != lines[1] || init == nil {
+	if len(lines) != 6 || lines[0] != lines[1] || init == nil {
 		t.Fatalf("playlist:\n%s", playlist)
 	}
-	one, whole, plain, hidden := h.front.URL+lines[0], h.front.URL+lines[2], h.front.URL+lines[3], h.front.URL+lines[4]
+	one, whole, plain := h.front.URL+lines[0], h.front.URL+lines[2], h.front.URL+lines[3]
+	hidden, packed := h.front.URL+lines[4], h.front.URL+lines[5]
+	src.asked("/list")
 
 	for _, c := range []struct {
-		name, address, part, asked string
-		status                     int
-		contentRange, body         string
+		name, address, path, part string
+		asked                     string
+		status                    int
+		contentRange, body        string
 	}{
-		{"a segment", one, "bytes=10-19", "/one.ts", 206, "bytes 10-19/36", partFile[10:20]},
-		{"the first of a file", h.front.URL + init[1], "bytes=0-4", "/init.ts", 206, "bytes 0-4/36", partFile[:5]},
-		{"a segment of a server that knows no parts", whole, "bytes=0-9", "/whole.ts", 200, "", partFile},
+		{"a segment", one, "/one.ts", "bytes=10-19", "bytes=0-1023 bytes=10-19", 206, "bytes 10-19/36", partFile[10:20]},
+		{"the next segment of its file", one, "/one.ts", "bytes=20-29", "bytes=20-29", 206, "bytes 20-29/36", partFile[20:30]},
+		{"the first of a file", h.front.URL + init[1], "/init.ts", "bytes=0-4", "bytes=0-1023 bytes=0-4", 206, "bytes 0-4/36", partFile[:5]},
+		{"a segment of a server that knows no parts", whole, "/whole.ts", "bytes=0-9", "bytes=0-1023 ", 200, "", partFile},
+		{"the next segment of that server's", whole, "/whole.ts", "bytes=10-19", "", 200, "", partFile},
 	} {
 		resp := getPart(t, c.address, c.part)
 		if got := body(t, resp); resp.StatusCode != c.status || got != c.body || resp.Header.Get("Content-Range") != c.contentRange {
 			t.Errorf("%s: %s, %q, %q", c.name, resp.Status, resp.Header.Get("Content-Range"), got)
 		}
-		if got := src.asked(c.asked); got != c.part {
-			t.Errorf("%s: the source was asked for %q", c.name, got)
+		if got := src.asked(c.path); got != c.asked {
+			t.Errorf("%s: the source was asked for %q, want %q", c.name, got, c.asked)
 		}
 	}
 
@@ -130,18 +151,20 @@ func TestSegmentsThatArePartsOfAFile(t *testing.T) {
 
 	// Nor does a source that lists a playlist as a part of a file have the
 	// hub pass on its addresses.
-	for _, part := range []string{"bytes=20-59", "bytes=50-", "bytes=45-60"} {
-		resp := getPart(t, hidden, part)
-		if got := body(t, resp); resp.StatusCode != http.StatusOK || strings.Contains(got, "secret") || !resourceLine.MatchString(got) {
-			t.Errorf("%s of a playlist: %s, %q", part, resp.Status, got)
+	for _, address := range []string{hidden, packed} {
+		for _, part := range []string{"bytes=0-", "bytes=20-59", "bytes=50-", "bytes=52-60", "bytes=-20"} {
+			resp := getPart(t, address, part)
+			if got := body(t, resp); resp.StatusCode != http.StatusOK || strings.Contains(got, "secret") || !resourceLine.MatchString(got) {
+				t.Errorf("%s of a playlist: %s, %q", part, resp.Status, got)
+			}
 		}
 	}
 
 	// A part that the file does not have says nothing of the channel.
 	resp := getPart(t, one, "bytes=99-")
 	body(t, resp)
-	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
-		t.Errorf("a part past the end: %s", resp.Status)
+	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable || resp.Header.Get("Content-Range") != "bytes */36" {
+		t.Errorf("a part past the end: %s, %q", resp.Status, resp.Header.Get("Content-Range"))
 	}
 	h.hub.mu.Lock()
 	defer h.hub.mu.Unlock()
