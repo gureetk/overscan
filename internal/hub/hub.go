@@ -42,6 +42,7 @@ import (
 	"overscan.gureet.ca/internal/gpu"
 	"overscan.gureet.ca/internal/media"
 	"overscan.gureet.ca/internal/redirects"
+	"overscan.gureet.ca/internal/stall"
 	"overscan.gureet.ca/internal/store"
 	"overscan.gureet.ca/internal/streaminfo"
 	"overscan.gureet.ca/internal/streamprofile"
@@ -1133,14 +1134,18 @@ func (h *Hub) lookup(nonce uint64) *session {
 	return nil
 }
 
+// playerStall is how long a player may take nothing before the hub ends its
+// request, a variable so that tests can shorten it.
+var playerStall = stall.Wait
+
 // ServeHTTP serves /live/<token>.ts or .m3u8, which starts or resumes a
 // session, and /live/<token>/r/<n>, an HLS resource of a session. A .ts
 // link asks for a continuous stream, which the relay makes of an HLS one.
 // It serves /vod/<token>.<ext>, a film or an episode, and
 // /archive/<token>.ts, a past programme, too.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	sw := newStallWriter(w, playerStall)
-	defer sw.done()
+	sw := stall.New(w, playerStall)
+	defer sw.Done()
 	h.route(sw, r)
 }
 

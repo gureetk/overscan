@@ -45,19 +45,21 @@ type Output struct {
 	store  *store.Store
 	hub    *hub.Hub
 	logins *admin.Logins
+	down   *output.Downloads
 	log    *slog.Logger
 	now    func() time.Time
 }
 
-// New returns the output, which finds accounts by their tokens with logins.
-func New(st *store.Store, h *hub.Hub, logins *admin.Logins, log *slog.Logger) *Output {
-	return &Output{store: st, hub: h, logins: logins, log: log, now: time.Now}
+// New returns the output, which finds accounts by their tokens with logins,
+// and has down, shared with the other outputs, look after its downloads.
+func New(st *store.Store, h *hub.Hub, logins *admin.Logins, down *output.Downloads, log *slog.Logger) *Output {
+	return &Output{store: st, hub: h, logins: logins, down: down, log: log, now: time.Now}
 }
 
 // Register adds the output's paths to mux.
 func (o *Output) Register(mux *routes.Mux) {
-	mux.HandleFunc("GET /playlist/{file}", o.playlist)
-	mux.HandleFunc("GET /epg/{file}", o.guide)
+	mux.HandleFunc("GET /playlist/{file}", o.down.Handler(o.playlist))
+	mux.HandleFunc("GET /epg/{file}", o.down.Handler(o.guide))
 	mux.HandleFunc("GET /playlist/{token}/{file}", o.live)
 	mux.HandleFunc("GET /playlist/{token}/archive/{file}", o.archive)
 }
@@ -220,6 +222,11 @@ func (o *Output) guide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	done, err := o.down.Guide(ctx, acct.ID)
+	if err != nil {
+		return // the player left while it waited
+	}
+	defer done()
 	list, err := output.Channels(ctx, o.store, acct)
 	if err != nil {
 		o.failed(w, "list an account's channels", err)
