@@ -212,8 +212,7 @@ func TestParseProbeScanAndTurn(t *testing.T) {
 		{"h264", `"field_order": "tt"`, true, false},
 		{"mpeg2video", `"field_order": "bt"`, true, false},
 		// ffprobe does not say it of every codec.
-		{"mpeg4", `"level": 1`, true, false},
-		{"av1", `"level": 1`, false, false},
+		{"mpeg4", `"level": 1`, false, false},
 		{"h264", `"field_order": "progressive", "side_data_list": [{"side_data_type": "Display Matrix", "rotation": -90}]`, false, true},
 		{"h264", `"field_order": "progressive", "side_data_list": [{"side_data_type": "Display Matrix", "rotation": 270}]`, false, true},
 		{"h264", `"field_order": "progressive", "side_data_list": [{"side_data_type": "Display Matrix", "rotation": 180}]`, false, false},

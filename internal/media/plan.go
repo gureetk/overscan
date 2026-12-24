@@ -161,8 +161,8 @@ type Plan struct {
 	Width, Height int
 	ToneMap       bool
 	FrameRate     float64
-	// Interlaced says that the video is, or may be, interlaced, so that a
-	// transcode deinterlaces it.
+	// Interlaced says that the video is interlaced, so that a transcode
+	// with a profile may make a picture of each of its fields.
 	Interlaced bool
 	// Profile, for a title that its setting transcodes always (D150), is
 	// the profile that ffmpeg makes it with; the zero Profile for D73's
@@ -530,14 +530,11 @@ func (p Plan) encodeArgs(args []string, input string, from float64) []string {
 }
 
 // neededFilter returns the filters that make the pictures of D73's
-// transcode: deinterlaced where the video is interlaced, a picture of each
+// transcode: deinterlaced where a picture is interlaced, a picture of each
 // frame, since one of each field would take the processor twice the work, and
 // then as videoFilter makes them.
 func (p Plan) neededFilter() string {
-	if p.Interlaced {
-		return streamprofile.DeinterlaceFilter(false) + "," + p.videoFilter()
-	}
-	return p.videoFilter()
+	return streamprofile.DeinterlaceFilter(false) + "," + p.videoFilter()
 }
 
 // videoFilter returns the filters that make the pictures of a transcode:
@@ -565,13 +562,14 @@ func (p Plan) videoFilter() string {
 }
 
 // profileFilter returns the filters that make the pictures of a transcode
-// with a profile in software (D150): deinterlaced where the video is
-// interlaced and kept to at most 30 pictures a second as the profile says,
-// then as videoFilter makes them.
+// with a profile in software (D150): deinterlaced and kept to at most 30
+// pictures a second as the profile says, with a picture of each field only
+// of a video that is interlaced (streamprofile.DeinterlaceFilter), then as
+// videoFilter makes them.
 func (p Plan) profileFilter() string {
 	var f []string
-	if p.Profile.Deinterlace && p.Interlaced {
-		f = append(f, streamprofile.DeinterlaceFilter(p.Profile.FrameRate != streamprofile.RateAtMost))
+	if p.Profile.Deinterlace {
+		f = append(f, streamprofile.DeinterlaceFilter(p.Interlaced && p.Profile.FrameRate != streamprofile.RateAtMost))
 	}
 	if p.Profile.FrameRate == streamprofile.RateAtMost {
 		f = append(f, streamprofile.HalfFast)

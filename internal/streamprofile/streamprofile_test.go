@@ -143,9 +143,8 @@ func TestFixedArgs(t *testing.T) {
 	if got != want {
 		t.Errorf("h264-720p's arguments changed:\n got %s\nwant %s", got, want)
 	}
-	// Of a picture that is known not to be interlaced, nothing is
-	// deinterlaced.
-	got, want = strings.Join(p.Args(true), " "), strings.Replace(want, "bwdif=deint=interlaced,", "", 1)
+	// A picture that is known not to be interlaced keeps its rate.
+	got, want = strings.Join(p.Args(true), " "), strings.Replace(want, "bwdif=deint", "bwdif=mode=send_frame:deint", 1)
 	if got != want {
 		t.Errorf("h264-720p's arguments for a picture that is not interlaced:\n got %s\nwant %s", got, want)
 	}
@@ -177,8 +176,8 @@ func TestMadeArgs(t *testing.T) {
 				t.Errorf("%s: %q not in %s", p.Name, w, got)
 			}
 		}
-		if got := strings.Join(p.Args(true), " "); strings.Contains(got, "bwdif") {
-			t.Errorf("%s: deinterlaces a picture that is not interlaced: %s", p.Name, got)
+		if got := strings.Join(p.Args(true), " "); strings.Contains(got, "send_field") || strings.Contains(got, "send_frame") != p.Deinterlace {
+			t.Errorf("%s: of a picture that is not interlaced: %s", p.Name, got)
 		}
 		if !strings.HasPrefix(got, "-hide_banner -nostdin -nostats -loglevel warning -protocol_whitelist pipe ") ||
 			!strings.Contains(got, " -force_key_frames expr:gte(t,n_forced*2) ") ||

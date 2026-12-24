@@ -147,8 +147,8 @@ func TestFilmAlways(t *testing.T) {
 }
 
 // ffmpeg turns the pictures of a film that was filmed upright only where it
-// decodes in software, so the graphics do not decode it. They deinterlace
-// only an interlaced one.
+// decodes in software, so the graphics do not decode it. They make a picture
+// of each field only of an interlaced one.
 func TestFilmHardwareScanAndTurn(t *testing.T) {
 	h, _ := filmGPU(t, "", intel)
 	for _, c := range []struct {

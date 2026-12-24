@@ -85,8 +85,9 @@ type Stream struct {
 	HDR string `json:"hdr,omitempty"`
 	// FrameRate is a video's pictures a second, 0 if not known.
 	FrameRate float64 `json:"fps,omitempty"`
-	// Interlaced says that a video's pictures are of two fields each, or,
-	// for a codec that allows it, that ffprobe does not say.
+	// Interlaced says that a video's pictures are of two fields each, as
+	// ffprobe says of its first ones. It does not say it of every codec,
+	// and later pictures may be otherwise.
 	Interlaced bool `json:"interlaced,omitempty"`
 	// Turned says that a player turns the picture a quarter, as of a video
 	// that a phone filmed upright. ffmpeg turns it too where it decodes in
@@ -200,7 +201,7 @@ func ParseProbe(data []byte) (Info, error) {
 			if st.FrameRate = frameRate(s.AvgRate); st.FrameRate == 0 {
 				st.FrameRate = frameRate(s.RawRate)
 			}
-			st.Interlaced = interlaced(s.FieldOrder, st.Codec)
+			st.Interlaced = slices.Contains([]string{"tt", "bb", "tb", "bt"}, s.FieldOrder)
 			for _, d := range s.SideData {
 				if turn, ok := d.Rotation.(float64); ok && math.Mod(math.Abs(math.Round(turn)), 180) == 90 {
 					st.Turned = true
@@ -214,20 +215,6 @@ func ParseProbe(data []byte) (Info, error) {
 		info.Streams = append(info.Streams, st)
 	}
 	return info, nil
-}
-
-// interlaced reports whether a video may be interlaced, from the order of
-// its fields as ffprobe writes it: tt, bb, tb or bt where it is, progressive
-// where it is not, and nothing where ffprobe does not know, as of a codec
-// that says it only picture by picture.
-func interlaced(order, codec string) bool {
-	switch order {
-	case "progressive":
-		return false
-	case "tt", "bb", "tb", "bt":
-		return true
-	}
-	return slices.Contains([]string{"mpeg4", "dvvideo", "vc1", "wmv3", "mpeg2video", "h264"}, codec)
 }
 
 // frameRate reads a frame rate as ffprobe writes it, such as 24000/1001;

@@ -357,9 +357,9 @@ func TestGraphicsMakeWhatSoftwareCannot(t *testing.T) {
 	}
 }
 
-// A channel that was last seen not to be interlaced is not deinterlaced, on
-// the graphics or in software, since the filter would state twice its rate.
-// One that is interlaced, or not yet seen, is.
+// A channel that was last seen not to be interlaced keeps its rate, on the
+// graphics and in software. Of one that is interlaced, or not yet seen, a
+// transcode makes a picture of each field.
 func TestDeinterlacesWhatIsInterlaced(t *testing.T) {
 	g := newGPUHarness(t, "", intel)
 	ctx := context.Background()
@@ -387,14 +387,14 @@ func TestDeinterlacesWhatIsInterlaced(t *testing.T) {
 		if !ok {
 			t.Fatal("no graphics")
 		}
-		if args := strings.Join(made.HardwareArgs(hw), " "); strings.Contains(args, "deinterlace") != c.want {
+		if args := strings.Join(made.HardwareArgs(hw), " "); strings.Contains(args, "rate=field") != c.want || !strings.Contains(args, "auto=1") {
 			t.Errorf("%s: on the graphics: %s", c.name, args)
 		}
 		job, why, _ := g.hub.softwareJob(ctx, s, make([]any, 8))
 		if why != "" {
 			t.Fatal(why)
 		}
-		if args := strings.Join(job.args, " "); strings.Contains(args, "bwdif") != c.want {
+		if args := strings.Join(job.args, " "); strings.Contains(args, "send_field") != c.want || !strings.Contains(args, "deint=interlaced") {
 			t.Errorf("%s: in software: %s", c.name, args)
 		}
 	}

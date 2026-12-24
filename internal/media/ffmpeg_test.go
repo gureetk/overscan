@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -379,4 +380,72 @@ func TestUprightWithFFmpeg(t *testing.T) {
 	if len(got) == 0 || got[0] != "360,640,1:1" {
 		t.Errorf("made %v, want 360 by 640 with square pixels", got)
 	}
+}
+
+// A film that begins with whole pictures and goes on with interlaced ones,
+// as some recordings and discs do, is deinterlaced from there on, though
+// ffprobe goes by its start and says that it is not interlaced.
+func TestFilmThatTurnsInterlacedWithFFmpeg(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	dir := t.TempDir()
+	src := filepath.Join(dir, "film.ts")
+	var film []byte
+	for _, part := range [][]string{
+		{"testsrc2=size=720x576:rate=25:duration=3", "null"},
+		{"testsrc2=size=720x576:rate=50:duration=3", "interlace=scan=tff:lowpass=0,setfield=tff"},
+	} {
+		args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", part[0], "-vf", part[1],
+			"-c:v", "mpeg2video", "-b:v", "6M"}
+		if part[1] != "null" {
+			args = append(args, "-flags", "+ildct+ilme")
+		}
+		film = append(film, run(t, ffmpeg, append(args, "-output_ts_offset", strconv.Itoa(3*min(len(film), 1)), "-f", "mpegts", "pipe:1")...)...)
+	}
+	if err := os.WriteFile(src, film, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, src) }))
+	defer srv.Close()
+	info, err := ParseProbe(run(t, ffprobe, ProbeArgs(srv.URL+"/in/film")...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := info.First(Video); v == nil || v.Interlaced {
+		t.Fatalf("ffprobe says of the film: %+v", v)
+	}
+	made, err := streamprofile.Check(streamprofile.Profile{Name: "made", Deinterlace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, plan := range map[string]Plan{"needed": EncodePlan(info, MAG322, false), "always": ProfilePlan(info, MAG322, made, false)} {
+		out := filepath.Join(dir, name+".ts")
+		if err := os.WriteFile(out, run(t, ffmpeg, plan.Args(srv.URL+"/in/film", 0)...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if combed := combedPictures(t, ffmpeg, out); combed > 15 {
+			t.Errorf("%s: %d pictures have comb lines", name, combed)
+		}
+	}
+	if combed := combedPictures(t, ffmpeg, src); combed < 50 {
+		t.Errorf("the film itself has only %d pictures with comb lines, which shows nothing", combed)
+	}
+}
+
+// combedPictures counts the pictures of a file that look interlaced, from its
+// 79th on, where TestFilmThatTurnsInterlacedWithFFmpeg's film is interlaced.
+func combedPictures(t *testing.T, ffmpeg, file string) int {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-nostdin", "-i", file, "-vf", "trim=start_frame=78,idet", "-an", "-f", "null", "-").CombinedOutput()
+	if err != nil {
+		t.Fatalf("idet: %v: %s", err, out)
+	}
+	n := 0
+	for _, m := range regexp.MustCompile(`Multi frame detection: TFF:\s*(\d+) BFF:\s*(\d+)`).FindAllStringSubmatch(string(out), -1) {
+		tff, _ := strconv.Atoi(m[1])
+		bff, _ := strconv.Atoi(m[2])
+		n = max(n, tff+bff)
+	}
+	return n
 }

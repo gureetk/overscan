@@ -276,8 +276,8 @@ func (p Profile) crf() int {
 // profile: MPEG-TS from standard input, with pipes the only protocol
 // allowed, as stream repair reads it (D57), and MPEG-TS on standard output.
 //
-// progressive says that the picture is known not to be interlaced, so that
-// no filter deinterlaces it (deinterlaceFilter).
+// progressive says that the picture is known not to be interlaced
+// (DeinterlaceFilter).
 //
 // A fixed profile (D110) deinterlaces its first video track where it is
 // interlaced, scales it down to fit the profile's size, never up, and
@@ -289,9 +289,9 @@ func (p Profile) Args(progressive bool) []string {
 	if p.Made {
 		return p.madeArgs(progressive)
 	}
-	deinterlace := ""
-	if !progressive {
-		deinterlace = "bwdif=deint=interlaced," // a picture of each field
+	deinterlace := "bwdif=deint=interlaced" // a picture of each field
+	if progressive {
+		deinterlace = DeinterlaceFilter(false)
 	}
 	fit := "scale=w='min(" + strconv.Itoa(p.Width) + ",iw)':h='min(" + strconv.Itoa(p.Height) + ",ih)'" +
 		":force_original_aspect_ratio=decrease:force_divisible_by=2"
@@ -302,7 +302,7 @@ func (p Profile) Args(progressive bool) []string {
 		"-analyzeduration", "2000000", "-probesize", "4000000",
 		"-f", "mpegts", "-i", "pipe:0",
 		"-map", "0:v:0?", "-map", "0:a:0?",
-		"-vf", deinterlace + fit + ",format=yuv420p",
+		"-vf", deinterlace + "," + fit + ",format=yuv420p",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(p.CRF),
 		"-maxrate", p.MaxRate, "-bufsize", p.BufSize, "-profile:v", "high", "-level:v", p.Level,
 		"-force_key_frames", "expr:gte(t,n_forced*2)",
@@ -322,7 +322,9 @@ const HalfFast = "fps=fps='if(gt(source_fps,30),source_fps/2,source_fps)'"
 // With a picture of each field, it says that it makes twice as many as it is
 // given, also of a video that is not interlaced and that it leaves as it is.
 // The transcode then names a rate, and a level for it, that it does not
-// have, so what is known not to be interlaced goes without the filter.
+// have. What is known not to be interlaced gets a picture of each frame
+// instead, which leaves its rate as it is, and still deinterlaces it should
+// it become interlaced, as some films and channels do.
 func DeinterlaceFilter(eachField bool) string {
 	if eachField {
 		return "bwdif=mode=send_field:deint=interlaced"
@@ -331,15 +333,15 @@ func DeinterlaceFilter(eachField bool) string {
 }
 
 // VideoFilter returns the filters that a profile that the administrator
-// made runs on the pictures in software: deinterlacing, a picture of each
-// field or of each frame, where the picture is interlaced, unless
-// progressive says that it is known not to be; the frame rate
+// made runs on the pictures in software: deinterlacing where a picture is
+// interlaced, a picture of each field, or of each frame where progressive
+// says that it is known not to be interlaced; the frame rate
 // kept to at most 30 a second, steadily, where it says so; the picture
 // scaled down to fit its largest size, never up; and 8-bit 4:2:0.
 func (p Profile) VideoFilter(progressive bool) string {
 	var f []string
-	if p.Deinterlace && !progressive {
-		f = append(f, DeinterlaceFilter(p.FrameRate != RateAtMost))
+	if p.Deinterlace {
+		f = append(f, DeinterlaceFilter(!progressive && p.FrameRate != RateAtMost))
 	}
 	if p.FrameRate == RateAtMost {
 		f = append(f, HalfFast)
