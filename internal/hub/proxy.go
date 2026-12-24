@@ -214,8 +214,11 @@ func (h *Hub) serve(ctx context.Context, w http.ResponseWriter, s *session, targ
 	}
 
 	w.Header().Set("Content-Type", contentType(resp.Header.Get("Content-Type")))
-	// A repaired stream's length is ffmpeg's to say.
-	if cl := resp.Header.Get("Content-Length"); cl != "" && !(continuous && h.repairs(s)) {
+	// What a continuous stream comes to is not what its source sends: a
+	// transcode or a repair makes a stream of its own, and the repeat
+	// filter leaves packets out. A player given the source's length would
+	// wait for bytes that never come, or lose those past it.
+	if cl := resp.Header.Get("Content-Length"); cl != "" && !continuous {
 		w.Header().Set("Content-Length", cl)
 	}
 	status := http.StatusOK

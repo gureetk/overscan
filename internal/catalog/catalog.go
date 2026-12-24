@@ -655,6 +655,13 @@ func (r *Refresher) read(ctx context.Context, src source.Settings, id int64) (re
 	channels := make([]store.CatalogChannel, len(entries))
 	for i, e := range entries {
 		channels[i] = channel(e, header.Attrs, keys[i], i)
+		if id := strings.TrimSpace(fields[i].id); id != "" {
+			if key := guideKeyPrefix + id; key == keys[i] {
+				channels[i].NameKey = store.NameKey(fields[i].name, fields[i].group)
+			} else {
+				channels[i].SharedKey = key
+			}
+		}
 		// A playlist from an Xtream server that this source was before
 		// finds its channels under their stream IDs.
 		if sid, ok := xtreamStreamID(e.URL, "", ""); ok {
@@ -1099,10 +1106,15 @@ func logo(s string) string {
 // name and the group.
 type keyFields struct{ id, name, group string }
 
+// guideKeyPrefix starts the identity key of a playlist's channel that is
+// known by its tvg-id, before the tvg-id.
+const guideKeyPrefix = "id:"
+
 // identityKeys gives each entry of a playlist a key that stays the same
 // across refreshes (plan, section 4): its tvg-id when no other entry shares
 // it, or else its normalized name and group, with a running number for
-// repeats.
+// repeats. A key changes when another entry comes to share the tvg-id or no
+// longer does, which CatalogChannel's NameKey and SharedKey tell the store.
 func identityKeys(entries []keyFields) []string {
 	ids := map[string]int{}
 	for _, e := range entries {
@@ -1114,10 +1126,10 @@ func identityKeys(entries []keyFields) []string {
 	seen := map[string]int{}
 	for i, e := range entries {
 		if id := strings.TrimSpace(e.id); id != "" && ids[id] == 1 {
-			keys[i] = "id:" + id
+			keys[i] = guideKeyPrefix + id
 			continue
 		}
-		key := "name:" + normalize(e.name) + "|" + normalize(e.group)
+		key := store.NameKey(e.name, e.group)
 		seen[key]++
 		if n := seen[key]; n > 1 {
 			key += "#" + strconv.Itoa(n)
@@ -1125,11 +1137,6 @@ func identityKeys(entries []keyFields) []string {
 		keys[i] = key
 	}
 	return keys
-}
-
-// normalize lower-cases s and collapses its white space.
-func normalize(s string) string {
-	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
 // clean makes text from a source fit to show: see textclean.Clean. It cuts

@@ -179,7 +179,7 @@ Each adapter also declares its **identity key** (section 4), what it **mirrors**
 - Parse `#EXTM3U` headers (`url-tvg`/`x-tvg-url`) and `#EXTINF` attributes: `tvg-id`, `tvg-name`, `tvg-logo`, `tvg-chno`, `group-title`, `catchup*`.
 - Sources can be a URL, a local file, or a file uploaded in the admin (D156); refresh on a schedule.
 - XMLTV import is streamed, not loaded whole. Match by `tvg-id` first, then by normalized name.
-- Identity: `tvg-id` when present and unique, else normalized name plus group.
+- Identity: `tvg-id` when present and unique, else normalized name plus group. A channel whose `tvg-id` another comes to share, or no longer shares, is found by its name, and keeps its entry in every lineup.
 - Numbers (D40): playlist order by default; `numbers: provider` uses `tvg-chno`. A listed channel takes its number back from one the source no longer lists, so a replaced playlist starts again from 1.
 - Plain streams: redirect or proxy. Fuzz-test the parsers.
 - Movie and series entries in the layout Xtream-style providers use in their playlists (`/movie/` and `/series/` addresses) are left out of live TV.
