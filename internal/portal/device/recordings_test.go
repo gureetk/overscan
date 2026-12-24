@@ -599,3 +599,63 @@ func TestAnotherAccountsRecordingUnderWayAndStopped(t *testing.T) {
 		t.Errorf("the second account lists %+v", list.Recordings)
 	}
 }
+
+// A recording that failed part-way through a programme on now keeps its
+// part: whoever asks for the programme again, the same account or another,
+// records the rest of it as a recording of its own, and the part stays the
+// first account's (D173).
+func TestRecordingAgainKeepsTheFirstPart(t *testing.T) {
+	h, ids, tokenA, tokenB := twoAccounts(t)
+	ctx := context.Background()
+	onNow := fmt.Sprintf(`{"channel":%d,"start":%d}`, ids["Channel 0"], h.now.Unix()) // P2 is on now
+	var first recording
+	if code := h.call("POST", Prefix+"recordings", tokenA, onNow, &first); code != http.StatusOK {
+		t.Fatalf("the first: %d %+v", code, first)
+	}
+	fail := func(id int64) {
+		t.Helper()
+		h.now = h.now.Add(time.Minute)
+		if err := h.store.SetRecordingState(ctx, id, store.RecordingFailed, "", fmt.Sprintf("part %d.ts", id), 188,
+			"the recordings folder is full"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail(first.ID)
+	ended := []int64{first.ID}
+	for what, token := range map[string]string{"the same account": tokenA, "another account": tokenB} {
+		var rest recording
+		if code := h.call("POST", Prefix+"recordings", token, onNow, &rest); code != http.StatusOK || rest.State != store.RecordingScheduled ||
+			rest.Start != h.now.Unix() || rest.Stop != first.Stop || rest.Title != first.Title {
+			t.Fatalf("%s: %d %+v", what, code, rest)
+		}
+		var list struct{ Recordings []recording }
+		h.call("GET", Prefix+"recordings", token, "", &list)
+		if len(list.Recordings) != 1 || list.Recordings[0].ID != rest.ID {
+			t.Errorf("%s lists %+v", what, list.Recordings)
+		}
+		fail(rest.ID)
+		ended = append(ended, rest.ID)
+	}
+	for _, id := range ended {
+		if rec, err := h.store.RecordingByID(ctx, id); err != nil || rec.State != store.RecordingFailed || rec.File != fmt.Sprintf("part %d.ts", id) || rec.Size != 188 {
+			t.Errorf("a part %+v, %v", rec, err)
+		}
+	}
+	if rec, _ := h.store.RecordingByID(ctx, first.ID); rec.AccountID != 1 {
+		t.Errorf("the first part is account %d's", rec.AccountID)
+	}
+
+	// The channel from now on, within the second that the last one failed in.
+	if code := h.call("POST", Prefix+"recordings", tokenA, fmt.Sprintf(`{"channel":%d,"now":true}`, ids["Channel 0"]), &first); code != http.StatusOK {
+		t.Fatalf("now: %d %+v", code, first)
+	}
+	if err := h.store.SetRecordingState(ctx, first.ID, store.RecordingFailed, "", "short.ts", 188, "the recordings folder is full"); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{fmt.Sprintf(`{"channel":%d,"now":true}`, ids["Channel 0"]),
+		fmt.Sprintf(`{"channel":%d,"start":%d,"stop":%d}`, ids["Channel 0"], h.now.Unix(), h.now.Add(10*time.Minute).Unix())} {
+		if code, e := h.errorCodeBody("POST", Prefix+"recordings", tokenA, body); code != http.StatusConflict || e != errRecorded {
+			t.Errorf("in the same second, %s: %d %s", body, code, e)
+		}
+	}
+}

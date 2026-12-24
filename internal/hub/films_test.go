@@ -125,6 +125,51 @@ func TestFilmAlways(t *testing.T) {
 	if logs := h.logs.String(); !strings.Contains(logs, `with=small set_by="films and series"`) {
 		t.Errorf("logs: %s", logs)
 	}
+
+	// What an older version read of the file does not say all that the
+	// transcode needs, so the file is read again, though the box plays it as
+	// it is.
+	titleID, episodeID := h.film.MediaKey()
+	info, ok, err := st.Media(ctx, titleID, episodeID)
+	if err != nil || !ok {
+		t.Fatalf("kept %+v, %v, %v", info, ok, err)
+	}
+	info.Probed = media.ProbeVersion - 1
+	if err := st.SetMedia(ctx, titleID, episodeID, info, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if pb, err = h.hub.Prepare(ctx, 7, h.film, media.MAG322, nil); err != nil || !pb.Converted {
+		t.Fatalf("after an upgrade: Prepare = %+v, %v", pb, err)
+	}
+	if info, _, _ := st.Media(ctx, titleID, episodeID); info.Probed != media.ProbeVersion {
+		t.Errorf("an upgrade's transcode goes by what version %d read of the file", info.Probed)
+	}
+}
+
+// ffmpeg turns the pictures of a film that was filmed upright only where it
+// decodes in software, so the graphics do not decode it. They make a picture
+// of each field only of an interlaced one.
+func TestFilmHardwareScanAndTurn(t *testing.T) {
+	h, _ := filmGPU(t, "", intel)
+	for _, c := range []struct {
+		name                        string
+		video                       media.Stream
+		decode, progressive, turned bool
+	}{
+		{"plain", media.Stream{Type: media.Video, Codec: "hevc", Width: 1920, Height: 1080}, true, true, false},
+		{"interlaced", media.Stream{Type: media.Video, Codec: "hevc", Width: 1920, Height: 1080, Interlaced: true}, true, false, false},
+		{"upright", media.Stream{Type: media.Video, Codec: "hevc", Width: 1920, Height: 1080, Turned: true}, false, true, true},
+	} {
+		info := media.Info{Format: "matroska,webm", Duration: 60, Streams: []media.Stream{c.video}}
+		plan := media.EncodePlan(info, media.MAG322, false)
+		hw, ok := h.hub.filmHardware(context.Background(), &plan, &info)
+		if !ok || hw.Decode != c.decode || hw.Progressive != c.progressive {
+			t.Errorf("%s: %+v, %v", c.name, hw, ok)
+		}
+		if turned := plan.Width < plan.Height; turned != c.turned {
+			t.Errorf("%s: %d×%d", c.name, plan.Width, plan.Height)
+		}
+	}
 }
 
 func TestFilmNever(t *testing.T) {

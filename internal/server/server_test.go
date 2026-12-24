@@ -81,7 +81,8 @@ func TestServeStopsWhenContextIsDone(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- newServer(t, config.Default()).Serve(ctx, ln) }()
+	srv := newServer(t, config.Default())
+	go func() { done <- srv.Serve(ctx, ln) }()
 
 	resp, err := http.Get("http://" + ln.Addr().String() + "/healthz")
 	if err != nil {

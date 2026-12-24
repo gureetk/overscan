@@ -188,10 +188,16 @@ func (h *Hub) prepare(ctx context.Context, deviceID int64, item store.PlayableIt
 		known = known && info.Size == size && info.ModTime == mtime
 	}
 
-	// What was kept before D73 does not say whether the video has a high
-	// dynamic range, nor its frame rate, which its transcode needs: such a
-	// file is read again before ffmpeg transcodes it.
-	stale := known && info.Probed < media.ProbeVersion && h.transcodeLimit(ctx, item, media.Decide(info, profile)) > 0
+	// What is transcoded of the title (D150): its own setting, its
+	// shelf's, or films' and series'.
+	tc, tcBy := h.titleTranscode(ctx, item)
+
+	// What an older version kept does not say all that a transcode needs
+	// (media.ProbeVersion): such a file is read again before ffmpeg
+	// transcodes it, because the box cannot play it or because its setting
+	// says always.
+	stale := known && info.Probed < media.ProbeVersion &&
+		(tc.Profile != "" || h.transcodeLimit(ctx, item, media.Decide(info, profile)) > 0)
 
 	var s *session
 	if !known || stale {
@@ -230,9 +236,6 @@ func (h *Hub) prepare(ctx context.Context, deviceID int64, item store.PlayableIt
 
 	plan := media.Decide(info, profile)
 	limit := h.transcodeLimit(ctx, item, plan)
-	// What is transcoded of the title (D150): its own setting, its
-	// shelf's, or films' and series'.
-	tc, tcBy := h.titleTranscode(ctx, item)
 	var always streamprofile.Profile
 	if tc.Profile != "" && info.First(media.Video) != nil {
 		always, _ = h.alwaysProfile(ctx, item, tc, tcBy)
