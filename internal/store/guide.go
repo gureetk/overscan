@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -577,29 +578,128 @@ const lineupProgrammeQuery = `
 // onlyMarker stands in lineupProgrammeQuery for more conditions.
 const onlyMarker = "/*only*/"
 
+// lineupProgrammesOf returns lineupProgrammeQuery and its arguments for the
+// programmes of a lineup between from and to, or of the entries given among
+// its own.
+func lineupProgrammesOf(lineupID int64, from, to time.Time, entryIDs []int64) (string, []any) {
+	args := []any{lineupID, from.Add(-longestProgramme).Unix(), to.Unix(), from.Unix()}
+	only := ""
+	if len(entryIDs) > 0 {
+		only = " AND e.id IN (?" + strings.Repeat(", ?", len(entryIDs)-1) + ")"
+		for _, id := range entryIDs {
+			args = append(args, id)
+		}
+	}
+	return strings.Replace(lineupProgrammeQuery, onlyMarker, only, 1), args
+}
+
+// How much of a lineup's guide EachLineupProgramme reads at a time: the
+// programmes of at most programmeChannels channels, and no more channels
+// once a query has given programmeBytes.
+const (
+	programmeChannels = 50
+	programmeBytes    = 1 << 20
+	// programmeOverhead is about what a programme takes beside its texts.
+	programmeOverhead = 160
+)
+
 // EachLineupProgramme calls fn with each programme of every channel that a
 // lineup shows that ends after from and starts before to, each channel's
 // programmes together and by start time, without holding them all in
 // memory. It stops at fn's first error, which it returns.
+//
+// It reads some channels at a time, and calls fn only once their query is
+// closed: fn may write to a player, which can take as long as it likes, and
+// a query that waits for it would hold one of the few connections that the
+// whole server shares.
 func (s *Store) EachLineupProgramme(ctx context.Context, lineupID int64, from, to time.Time, fn func(entryID int64, p Programme) error) error {
-	var fnErr error
-	query := strings.Replace(lineupProgrammeQuery, onlyMarker, "", 1)
-	err := s.lineupProgrammes(ctx, query, []any{lineupID, from.Add(-longestProgramme).Unix(), to.Unix(), from.Unix()},
-		func(rows *sql.Rows) error {
+	ids, err := s.shownEntries(ctx, lineupID)
+	if err != nil {
+		return err
+	}
+	for some := programmeChannels; len(ids) > 0; {
+		ps, n, err := s.programmesOfSome(ctx, lineupID, ids[:min(len(ids), some)], from, to, programmeBytes)
+		if err != nil {
+			return fmt.Errorf("store: programmes of lineup %d: %w", lineupID, err)
+		}
+		for _, p := range ps {
+			if err := fn(p.entryID, p.Programme); err != nil {
+				return err
+			}
+		}
+		ids = ids[n:]
+		// Where the texts are long, asking for many more channels than a
+		// read gives only has the database sort their programmes in vain.
+		some = min(n+n/4+1, programmeChannels)
+	}
+	return nil
+}
+
+// shownEntries returns the IDs of the entries that a lineup shows, in
+// rising order.
+func (s *Store) shownEntries(ctx context.Context, lineupID int64) ([]int64, error) {
+	var ids []int64
+	err := eachRow(ctx, s.db, "SELECT e.id"+lineupEntryJoins+" WHERE e.lineup_id = ? AND "+shownEntry+" ORDER BY e.id",
+		[]any{lineupID}, func(rows *sql.Rows) error {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+			return nil
+		})
+	if err != nil {
+		return nil, fmt.Errorf("store: channels of lineup %d: %w", lineupID, err)
+	}
+	return ids, nil
+}
+
+// entryProgramme is a programme of a lineup entry's channel.
+type entryProgramme struct {
+	entryID int64
+	Programme
+}
+
+// programmesOfSome returns the programmes, between from and to, of the
+// first n of the lineup entries given, whose IDs rise, and n: all of the
+// entries, or as many as a query had read in full when it had given limit
+// bytes, one at least.
+func (s *Store) programmesOfSome(ctx context.Context, lineupID int64, entryIDs []int64, from, to time.Time, limit int) (out []entryProgramme, n int, err error) {
+	query, args := lineupProgrammesOf(lineupID, from, to, entryIDs)
+	queries, err := s.programmeQueries(ctx, query)
+	if err != nil {
+		return nil, 0, err
+	}
+	n = len(entryIDs)
+	enough := errors.New("enough read")
+	for _, q := range queries {
+		size, last := 0, int64(0)
+		err := eachRow(ctx, s.db, q, args, func(rows *sql.Rows) error {
 			entryID, p, err := scanEntryProgramme(rows)
 			if err != nil {
 				return err
 			}
-			fnErr = fn(entryID, p)
-			return fnErr
+			if entryID > entryIDs[n-1] {
+				// The query before stopped ahead of this entry.
+				return enough
+			}
+			if entryID != last && size >= limit {
+				n = slices.Index(entryIDs, entryID)
+				return enough
+			}
+			last = entryID
+			size += programmeOverhead + len(p.Title) + len(p.SubTitle) + len(p.Description) + len(p.Category)
+			out = append(out, entryProgramme{entryID, p})
+			return nil
 		})
-	if fnErr != nil {
-		return fnErr
+		if err != nil && !errors.Is(err, enough) {
+			return nil, 0, err
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("store: programmes of lineup %d: %w", lineupID, err)
-	}
-	return nil
+	// The query after can have stopped ahead of entries that the one before
+	// read.
+	out = slices.DeleteFunc(out, func(p entryProgramme) bool { return p.entryID > entryIDs[n-1] })
+	return out, n, nil
 }
 
 // scanEntryProgramme reads a row of lineupProgrammeQuery.
@@ -617,16 +717,9 @@ func scanEntryProgramme(rows *sql.Rows) (int64, Programme, error) {
 // that a lineup shows, or of the entries given, that end after from and
 // start before to, by start time. Entries without any are left out.
 func (s *Store) LineupProgrammes(ctx context.Context, lineupID int64, from, to time.Time, entryIDs ...int64) (map[int64][]Programme, error) {
-	args := []any{lineupID, from.Add(-longestProgramme).Unix(), to.Unix(), from.Unix()}
-	only := ""
-	if len(entryIDs) > 0 {
-		only = " AND e.id IN (?" + strings.Repeat(", ?", len(entryIDs)-1) + ")"
-		for _, id := range entryIDs {
-			args = append(args, id)
-		}
-	}
+	query, args := lineupProgrammesOf(lineupID, from, to, entryIDs)
 	out := map[int64][]Programme{}
-	err := s.lineupProgrammes(ctx, strings.Replace(lineupProgrammeQuery, onlyMarker, only, 1), args, func(rows *sql.Rows) error {
+	err := s.lineupProgrammes(ctx, query, args, func(rows *sql.Rows) error {
 		entryID, p, err := scanEntryProgramme(rows)
 		if err != nil {
 			return err
