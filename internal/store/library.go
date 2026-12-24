@@ -721,6 +721,15 @@ func (s *Store) titlesOf(ctx context.Context, kind string, shelfID int64, text, 
 	return q, nil
 }
 
+// byID returns the query of n of the titles by their IDs, which follow the
+// arguments of from. NOT INDEXED has SQLite find each by its ID: it would
+// otherwise go through a whole source or category by an index, to find the
+// few that are asked for.
+func (q titleQuery) byID(n int) string {
+	return `SELECT ` + listingColumns + strings.Replace(q.from, "FROM titles t ", "FROM titles t NOT INDEXED ", 1) +
+		` AND t.id IN (?` + strings.Repeat(", ?", n-1) + `) ORDER BY ` + q.sort
+}
+
 // listingColumns are what listings reads, of titlesOf's tables.
 const listingColumns = titleRowColumns + `, COALESCE(c.name, ''), COALESCE(t.category_id, 0),
 		t.summary, t.details, t.container, t.poster_fill, t.backdrop_fill`
@@ -771,16 +780,12 @@ func (s *Store) EachTitle(ctx context.Context, kind string, shelfID int64, unloc
 	}); err != nil {
 		return fmt.Errorf("store: list of %s: %w", kind, err)
 	}
-	// The + keeps SQLite from going through every film by its index of when
-	// each was added, to find the few that are asked for.
-	byID := strings.Replace(q.from, "t.kind = ?", "+t.kind = ?", 1)
 	for some := range slices.Chunk(ids, titlesAtOnce) {
 		args := slices.Clone(q.args)
 		for _, id := range some {
 			args = append(args, id)
 		}
-		list, err := s.listings(ctx, "list of "+kind, `SELECT `+listingColumns+byID+
-			` AND t.id IN (?`+strings.Repeat(", ?", len(some)-1)+`) ORDER BY `+q.sort, args...)
+		list, err := s.listings(ctx, "list of "+kind, q.byID(len(some)), args...)
 		if err != nil {
 			return err
 		}

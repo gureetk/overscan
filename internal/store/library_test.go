@@ -4,9 +4,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -301,6 +303,26 @@ func TestEachTitle(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %d titles, not the %d of one page in its order", c.what, len(got), len(want))
+		}
+
+		// Each part finds its titles by their IDs, and does not go through
+		// all of a source, a shelf or a kind for them.
+		q, err := s.titlesOf(ctx, KindMovie, c.shelf, "", ByAdded, true, c.u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		if err := eachRow(ctx, s.db, "EXPLAIN QUERY PLAN "+q.byID(2), append(q.args, int64(1), int64(2)), func(rows *sql.Rows) error {
+			var id, parent, unused int
+			var detail string
+			err := rows.Scan(&id, &parent, &unused, &detail)
+			plan = append(plan, detail)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(plan, "SEARCH t USING INTEGER PRIMARY KEY (rowid=?)") {
+			t.Errorf("%s: a part is not read by its IDs: %q", c.what, plan)
 		}
 	}
 
