@@ -598,7 +598,7 @@ func lineupProgrammesOf(lineupID int64, from, to time.Time, entryIDs []int64) (s
 // once a query has given programmeBytes.
 const (
 	programmeChannels = 50
-	programmeBytes    = 8 << 20
+	programmeBytes    = 1 << 20
 	// programmeOverhead is about what a programme takes beside its texts.
 	programmeOverhead = 160
 )
@@ -617,8 +617,8 @@ func (s *Store) EachLineupProgramme(ctx context.Context, lineupID int64, from, t
 	if err != nil {
 		return err
 	}
-	for len(ids) > 0 {
-		ps, n, err := s.programmesOfSome(ctx, lineupID, ids[:min(len(ids), programmeChannels)], from, to, programmeBytes)
+	for some := programmeChannels; len(ids) > 0; {
+		ps, n, err := s.programmesOfSome(ctx, lineupID, ids[:min(len(ids), some)], from, to, programmeBytes)
 		if err != nil {
 			return fmt.Errorf("store: programmes of lineup %d: %w", lineupID, err)
 		}
@@ -628,6 +628,9 @@ func (s *Store) EachLineupProgramme(ctx context.Context, lineupID int64, from, t
 			}
 		}
 		ids = ids[n:]
+		// Where the texts are long, asking for many more channels than a
+		// read gives only has the database sort their programmes in vain.
+		some = min(n+n/4+1, programmeChannels)
 	}
 	return nil
 }
