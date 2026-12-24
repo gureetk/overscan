@@ -114,9 +114,9 @@ func lineupNameError(err error) error {
 
 // CopyLineup makes a lineup named name as a copy of another: whether it
 // holds only what its groups take (D136), its groups, with their names,
-// marks and the categories they hold, its entries, with their numbers,
-// pins, names, groups, visibility and locks, and its rules, which then run
-// on it. It returns the new lineup's ID.
+// marks, transcoding and the categories they hold, its entries, with their
+// numbers, pins, names, groups, visibility and locks, and its rules, which
+// then run on it. It returns the new lineup's ID.
 func (s *Store) CopyLineup(ctx context.Context, from int64, name string) (int64, error) {
 	fail := func(err error) (int64, error) { return 0, fmt.Errorf("store: copy lineup %d: %w", from, err) }
 	var id int64
