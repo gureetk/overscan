@@ -464,9 +464,11 @@ func (r *Recorder) run(ctx context.Context, rec store.Recording, entry store.Pla
 }
 
 // record plays the channel until ctx ends, writing its stream to out, and
-// plays it again when it breaks off. It returns why it failed, or "".
+// plays it again when it breaks off or does not begin. It returns why it
+// failed, or "".
 func (r *Recorder) record(ctx context.Context, rec store.Recording, entry store.PlayableEntry, out *file) string {
 	wait := retry
+	refused := 0 // the last status that was not a stream
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		before := out.n
 		// The link that plays the channel as one continuous stream, even
@@ -491,18 +493,27 @@ func (r *Recorder) record(ctx context.Context, rec store.Recording, entry store.
 			// account, and the hub ended its stream: playing it again
 			// would only be refused until its end.
 			return errSources
-		case w.status != 0 && w.status != http.StatusOK && out.n == 0 && attempt == 0:
-			// Its source would not play it, most often because it plays
-			// as many streams as it may.
-			return fmt.Sprintf("its source would not play the channel (%d %s)", w.status, http.StatusText(w.status))
+		case w.status == http.StatusServiceUnavailable && out.n == 0 && attempt == 0 && len(entry.Backups) == 0:
+			// The hub has no free connection to its source for it, or no
+			// room to play it, and it does not wait for one (D89). For a
+			// channel with backups, that can be said of the last of them,
+			// after the channel's own source failed for another reason.
+			return wouldNotPlay(w.status)
+		}
+		if w.status != 0 && w.status != http.StatusOK {
+			refused = w.status
 		}
 		if ctx.Err() != nil {
 			break
 		}
-		if out.n > before {
+		switch {
+		case out.n > before:
 			wait = retry
 			r.log.Warn("a recording's stream broke off; it plays the channel again", "title", rec.Title, "channel", rec.Channel)
-		} else if attempt > 0 {
+		case attempt == 0:
+			r.log.Warn("a recording's channel does not play; it tries again until its end", "title", rec.Title,
+				"channel", rec.Channel, "status", w.status)
+		default:
 			wait = min(2*wait, maxRetry)
 		}
 		select {
@@ -510,10 +521,20 @@ func (r *Recorder) record(ctx context.Context, rec store.Recording, entry store.
 		case <-time.After(wait):
 		}
 	}
-	if out.n == 0 {
+	switch {
+	case out.n > 0:
+		return ""
+	case refused != 0:
+		return wouldNotPlay(refused)
+	default:
 		return errNothing
 	}
-	return ""
+}
+
+// wouldNotPlay is why a recording failed whose channel was refused with an
+// HTTP status.
+func wouldNotPlay(status int) string {
+	return fmt.Sprintf("its source would not play the channel (%d %s)", status, http.StatusText(status))
 }
 
 // errNothing is why a recording that wrote nothing failed.

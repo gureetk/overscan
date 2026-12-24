@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -20,7 +21,12 @@ func TestOutputProfileWithFFmpeg(t *testing.T) {
 	ffmpeg := realFFmpeg(t)
 	program := encode(t, ffmpeg, "testsrc", 4, 0)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/program/{n}", func(w http.ResponseWriter, r *http.Request) { w.Write(program) })
+	mux.HandleFunc("/program/{n}", func(w http.ResponseWriter, r *http.Request) {
+		// A source that gives its stream a length, which is not the
+		// transcode's.
+		w.Header().Set("Content-Length", strconv.Itoa(len(program)))
+		w.Write(program)
+	})
 	srv := newServer(t, mux)
 	h := newHarnessWith(t, 0, srv.URL, []string{"/program/1", "/program/2"})
 	h.hub.UseFFmpeg(ffmpeg, RepairSet)
