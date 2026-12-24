@@ -428,6 +428,7 @@ export class App {
   private setLineup(lineup: Lineup): void {
     const playing = this.player.channel;
     this.lineup.set(lineup);
+    this.guide.forget();
     if (playing) {
       const c = this.lineup.channel(playing.id);
       if (c) {

@@ -42,7 +42,7 @@ The page is written in TypeScript and built into `dist/`, which is committed: th
     npm ci --ignore-scripts
     npm run check
 
-`check` type-checks the sources, builds `dist/` and lints the build. After a change, commit `dist/` with the sources; CI builds the page again and fails if the two differ.
+`check` type-checks the sources, runs the tests in `test/`, builds `dist/` and lints the build. The tests load modules of `src/` into Node.js, so they cover what needs no browser. After a change, commit `dist/` with the sources; CI builds the page again and fails if the two differ.
 
 The toolchain follows from what the MAG322w1's browser supports ([D32](../../docs/decisions.md)):
 
