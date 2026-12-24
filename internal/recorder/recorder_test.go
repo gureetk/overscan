@@ -525,7 +525,7 @@ func TestRecordingStopsWithItsSources(t *testing.T) {
 	}
 
 	later, err := st.ScheduleRecording(ctx, store.Recording{AccountID: 1, EntryID: entry, Channel: "Example News",
-		Title: "Later", Start: time.Now().Add(-time.Second), Stop: time.Now().Add(time.Hour), CreatedAt: now})
+		Title: "Later", Start: now.Add(-2 * time.Second), Stop: now.Add(time.Hour), CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -680,4 +680,36 @@ func FuzzFileName(f *testing.F) {
 			}
 		}
 	})
+}
+
+// A recording never takes the name of a file that is there already, as when
+// a backup that was put back gives an earlier recording's number again.
+func TestRecordingKeepsAFileOfItsName(t *testing.T) {
+	r, st, entry := newRecorder(t, &fakeHub{})
+	now := time.Now()
+	rec := schedule(t, st, entry, "News Hour", now.Add(-time.Second), now.Add(time.Hour))
+	name := FileName(rec)
+	if err := os.MkdirAll(r.Dir(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	second := strings.Replace(name, "].ts", "-2].ts", 1)
+	kept := map[string]string{name: "a recording", "." + second: "a part"}
+	for file, content := range kept {
+		if err := os.WriteFile(filepath.Join(r.Dir(), file), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.Check(context.Background())
+	waitState(t, st, rec.ID, store.RecordingRecording)
+	time.Sleep(50 * time.Millisecond)
+	r.Cancel(rec.ID)
+	done := waitState(t, st, rec.ID, store.RecordingDone)
+	if want := strings.Replace(name, "].ts", "-3].ts", 1); done.File != want || done.Size == 0 || sizeOf(filepath.Join(r.Dir(), want)) != done.Size {
+		t.Errorf("made %+v, not %s", done, want)
+	}
+	for file, content := range kept {
+		if got, err := os.ReadFile(filepath.Join(r.Dir(), file)); err != nil || string(got) != content {
+			t.Errorf("%s holds %d bytes, %v", file, len(got), err)
+		}
+	}
 }

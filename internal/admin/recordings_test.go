@@ -228,6 +228,27 @@ func TestRecordings(t *testing.T) {
 	}
 	apiErrorOf(t, ta.apiDo("POST", "recordings", body(ta.clock.Add(-3*time.Hour)), c, h...), http.StatusConflict, "programme_ended")
 	apiErrorOf(t, ta.apiDo("POST", "recordings", body(ta.clock.Add(30*time.Minute)), c, h...), http.StatusNotFound, "not_found")
+	// One that failed part-way through a programme on now keeps its file: the
+	// rest is a recording of its own.
+	if err := ta.st.SetRecordingState(ctx, now.ID, store.RecordingDone, "", now.File, 2, ""); err != nil {
+		t.Fatal(err)
+	}
+	noon := ta.apiDo("POST", "recordings", body(ta.clock.Add(-time.Hour)), c, h...)
+	if err := json.Unmarshal(noon.Body.Bytes(), &scheduled); err != nil || noon.Code != http.StatusOK || scheduled.Title != "Noon" {
+		t.Errorf("on now: status %d, %s", noon.Code, noon.Body)
+	}
+	part := scheduled.ID
+	if err := ta.st.SetRecordingState(ctx, part, store.RecordingFailed, "", "Noon.ts", 188, "the recordings folder is full"); err != nil {
+		t.Fatal(err)
+	}
+	noon = ta.apiDo("POST", "recordings", body(ta.clock.Add(-time.Hour)), c, h...)
+	if err := json.Unmarshal(noon.Body.Bytes(), &scheduled); err != nil || noon.Code != http.StatusOK || scheduled.ID == part ||
+		!scheduled.Start.Equal(ta.clock.Truncate(time.Second)) || scheduled.State != store.RecordingScheduled {
+		t.Errorf("the rest: status %d, %s", noon.Code, noon.Body)
+	}
+	if r, err := ta.st.RecordingByID(ctx, part); err != nil || r.File != "Noon.ts" || r.State != store.RecordingFailed {
+		t.Errorf("the part %+v, %v", r, err)
+	}
 
 	// Turning recording off keeps the source and the folder.
 	answer = ta.do("POST", "/admin/settings/recordings", lineupForm(csrf, "", "cap", "0"), c, hx...)

@@ -242,8 +242,7 @@ func (r *Recorder) start(ctx context.Context, rec store.Recording, limit int64) 
 		r.fail(ctx, rec, why)
 		return
 	}
-	name := FileName(rec)
-	f, err := os.OpenFile(filepath.Join(r.dir, partName(name)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	f, name, err := r.create(rec)
 	if err != nil {
 		r.fail(ctx, rec, "its file cannot be made: "+err.Error())
 		return
@@ -260,6 +259,32 @@ func (r *Recorder) start(ctx context.Context, rec store.Recording, limit int64) 
 		"until", until.UTC().Format(time.DateTime))
 	r.run(ctx, rec, entry, r.fileFor(f, limit, used), false, until)
 }
+
+// create makes the file that a recording is written to, and returns it with
+// the name that it takes once the recording ends: one that no file in the
+// folder has. A recording's number may have been another's before, as after
+// a backup was put back, and that one's file is kept.
+func (r *Recorder) create(rec store.Recording) (*os.File, string, error) {
+	for try := 1; ; try++ {
+		name := fileName(rec, try)
+		_, err := os.Lstat(filepath.Join(r.dir, name))
+		if err == nil {
+			err = fs.ErrExist
+		} else if errors.Is(err, fs.ErrNotExist) {
+			var f *os.File
+			f, err = os.OpenFile(filepath.Join(r.dir, partName(name)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+			if err == nil {
+				return f, name, nil
+			}
+		}
+		if try == mostNames || !errors.Is(err, fs.ErrExist) {
+			return nil, "", err
+		}
+	}
+}
+
+// mostNames is how many names a recording's file tries.
+const mostNames = 100
 
 // resume goes on with a recording that a stop of the server cut short, if
 // its programme has not ended, adding to its file. Otherwise it ends it,
@@ -603,8 +628,16 @@ func (w *writer) Flush() {}
 // that file systems refuse, and its number in square brackets, which keeps
 // it apart from another and which a folder source leaves out of the title,
 // as in "News Hour - Example News - 2026-12-04 21.00 [7].ts".
-func FileName(rec store.Recording) string {
+func FileName(rec store.Recording) string { return fileName(rec, 1) }
+
+// fileName returns the name that a recording's file tries at a try, from 1:
+// FileName's at first, and then one with the try after the number, as in
+// "[7-2]".
+func fileName(rec store.Recording, try int) string {
 	name := clean(rec.Title) + " - " + clean(rec.Channel) + " - " + rec.Start.Local().Format("2006-01-02 15.04")
+	if try > 1 {
+		return fmt.Sprintf("%s [%d-%d].ts", name, rec.ID, try)
+	}
 	return fmt.Sprintf("%s [%d].ts", name, rec.ID)
 }
 

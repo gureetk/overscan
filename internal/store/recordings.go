@@ -145,6 +145,15 @@ type Recording struct {
 // after it: one that runs until it is stopped, or one set by time.
 func (r Recording) Exact() bool { return r.UntilStopped || r.Timed }
 
+// Kept reports whether a recording has ended and kept what it wrote: one
+// that was made or stopped, or one that failed after it had begun to write.
+func (r Recording) Kept() bool {
+	return r.State == RecordingDone || r.State == RecordingFailed && r.File != ""
+}
+
+// ErrRecorded says that a programme to come has been recorded already.
+var ErrRecorded = errors.New("store: recorded already")
+
 const recordingColumns = `id, account_id, device_id, entry_id, channel, title, start, stop, state, file, size, error, created_at, dir, until_stopped, timed`
 
 func scanRecording(row rowScanner) (Recording, error) {
@@ -157,8 +166,9 @@ func scanRecording(row rowScanner) (Recording, error) {
 }
 
 // ScheduleRecording schedules a programme on a lineup entry. One already
-// scheduled or under way is returned as it is; one that failed or was
-// cancelled is scheduled again.
+// scheduled, under way or made is returned as it is, and so is one that
+// failed and kept a file, which scheduling it again would lose. One that
+// failed with no file, or was called off, is scheduled again.
 func (s *Store) ScheduleRecording(ctx context.Context, r Recording) (Recording, error) {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO recordings (account_id, device_id, entry_id, channel, title, start, stop, state, created_at, until_stopped, timed)
@@ -167,7 +177,7 @@ func (s *Store) ScheduleRecording(ctx context.Context, r Recording) (Recording, 
 			account_id = excluded.account_id, device_id = excluded.device_id, channel = excluded.channel,
 			title = excluded.title, stop = excluded.stop, state = excluded.state, error = '', size = 0, file = '', dir = '',
 			created_at = excluded.created_at, until_stopped = excluded.until_stopped, timed = excluded.timed
-		WHERE recordings.state IN (?, ?)`,
+		WHERE recordings.state IN (?, ?) AND recordings.file = ''`,
 		r.AccountID, r.DeviceID, r.EntryID, r.Channel, r.Title, r.Start.Unix(), r.Stop.Unix(), RecordingScheduled,
 		r.CreatedAt.Unix(), r.UntilStopped, r.Timed, RecordingFailed, RecordingCancelled)
 	if err != nil {
@@ -179,6 +189,31 @@ func (s *Store) ScheduleRecording(ctx context.Context, r Recording) (Recording, 
 		return Recording{}, fmt.Errorf("store: schedule a recording: %w", err)
 	}
 	return out, nil
+}
+
+// ScheduleProgramme schedules a programme, as ScheduleRecording does. Where
+// a recording of it has ended and kept its file, the rest of the programme
+// is a recording of its own, from now on, whichever account asks; if the
+// channel records already, that recording is returned. One that was stopped
+// before the programme began is ErrRecorded.
+func (s *Store) ScheduleProgramme(ctx context.Context, r Recording, now time.Time) (Recording, error) {
+	out, err := s.ScheduleRecording(ctx, r)
+	if err != nil || !out.Kept() {
+		return out, err
+	}
+	if out.State == RecordingDone && r.Start.After(now) {
+		return out, ErrRecorded
+	}
+	if active, err := s.ActiveRecording(ctx, r.EntryID, now); !errors.Is(err, ErrNotFound) {
+		return active, err
+	}
+	r.Start = now
+	out, err = s.ScheduleRecording(ctx, r)
+	if err == nil && out.Kept() {
+		// It too began and ended within this very second.
+		err = ErrRecorded
+	}
+	return out, err
 }
 
 // ActiveRecording returns the recording of a lineup entry that is under

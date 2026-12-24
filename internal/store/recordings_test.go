@@ -73,6 +73,19 @@ func TestRecordings(t *testing.T) {
 		t.Errorf("made, then again %+v", again)
 	}
 
+	// One that failed after it had begun to write keeps its file.
+	part := schedule("Part", at.Add(-4*time.Hour))
+	if err := st.SetRecordingState(ctx, part.ID, RecordingFailed, "/srv/recordings", "Part.ts", 376, "the recordings folder is full"); err != nil {
+		t.Fatal(err)
+	}
+	if again := schedule("Part", at.Add(-4*time.Hour)); again.ID != part.ID || again.State != RecordingFailed || again.File != "Part.ts" ||
+		again.Size != 376 || !again.Kept() {
+		t.Errorf("failed part-way, then again %+v", again)
+	}
+	if err := st.DeleteRecording(ctx, part.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	later := schedule("Later", at.Add(2*time.Hour))
 	failed := schedule("Failed", at.Add(-2*time.Hour))
 	if err := st.SetRecordingState(ctx, failed.ID, RecordingFailed, "", "", 0, "its source would not play the channel"); err != nil {
@@ -255,5 +268,77 @@ func TestRecordingsByTime(t *testing.T) {
 	}
 	if _, err := st.OverlappingRecording(ctx, 7, now.Add(time.Hour), now.Add(2*time.Hour)); !errors.Is(err, ErrNotFound) {
 		t.Errorf("called off: %v", err)
+	}
+}
+
+// The rest of a programme whose recording ended and kept its file is a
+// recording of its own, and the first stays as it is.
+func TestScheduleProgramme(t *testing.T) {
+	st := openTest(t, newPath(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	schedule := func(account int64, start, now time.Time) (Recording, error) {
+		return st.ScheduleProgramme(ctx, Recording{AccountID: account, EntryID: 7, Channel: "Example News", Title: "News",
+			Start: start, Stop: start.Add(time.Hour), CreatedAt: now}, now)
+	}
+	end := func(id int64, state, file, why string) {
+		t.Helper()
+		if err := st.SetRecordingState(ctx, id, state, "", file, int64(len(file)), why); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := schedule(1, at, at.Add(-time.Hour))
+	if err != nil || first.State != RecordingScheduled || !first.Start.Equal(at) {
+		t.Fatalf("scheduled %+v, %v", first, err)
+	}
+	// Nothing came of it: it is scheduled again as it was.
+	end(first.ID, RecordingFailed, "", "its source would not play the channel")
+	if again, err := schedule(1, at, at.Add(time.Minute)); err != nil || again.ID != first.ID || again.State != RecordingScheduled || !again.Start.Equal(at) {
+		t.Errorf("failed with no file, then again %+v, %v", again, err)
+	}
+	// It failed half an hour in, and either account asks for the rest.
+	end(first.ID, RecordingFailed, "first.ts", "the recordings folder is full")
+	half := at.Add(30 * time.Minute)
+	rest, err := schedule(2, at, half)
+	if err != nil || rest.ID == first.ID || rest.AccountID != 2 || rest.State != RecordingScheduled || !rest.Start.Equal(half) || !rest.Stop.Equal(first.Stop) {
+		t.Errorf("the rest %+v, %v", rest, err)
+	}
+	// Asked for again while it is due or under way, it is the same one.
+	for _, state := range []string{RecordingScheduled, RecordingRecording} {
+		if state == RecordingRecording {
+			end(rest.ID, state, "rest.ts", "")
+		}
+		if again, err := schedule(1, at, half.Add(time.Minute)); err != nil || again.ID != rest.ID || again.State != state {
+			t.Errorf("the rest while %s: %+v, %v", state, again, err)
+		}
+	}
+	// And that one can end early too, more than once, even in one second.
+	end(rest.ID, RecordingDone, "rest.ts", "")
+	last, err := schedule(1, at, half.Add(2*time.Minute))
+	if err != nil || last.ID == rest.ID || last.ID == first.ID {
+		t.Errorf("the last of it %+v, %v", last, err)
+	}
+	end(last.ID, RecordingFailed, "last.ts", "the recordings folder is full")
+	if again, err := schedule(1, at, half.Add(2*time.Minute)); !errors.Is(err, ErrRecorded) {
+		t.Errorf("in the same second %+v, %v", again, err)
+	}
+	for id, file := range map[int64]string{first.ID: "first.ts", rest.ID: "rest.ts", last.ID: "last.ts"} {
+		if got, err := st.RecordingByID(ctx, id); err != nil || got.File != file || !got.Kept() {
+			t.Errorf("kept %+v, %v", got, err)
+		}
+	}
+
+	// A recording begins a minute before its programme. One that failed in
+	// that minute leaves the whole programme to record; one that was stopped
+	// then was made.
+	next := at.Add(2 * time.Hour)
+	early, _ := schedule(1, next, next.Add(-time.Hour))
+	end(early.ID, RecordingFailed, "early.ts", "the recordings folder is full")
+	if rest, err := schedule(1, next, next.Add(-20*time.Second)); err != nil || rest.ID == early.ID || !rest.Start.Equal(next.Add(-20*time.Second)) {
+		t.Errorf("failed before the programme began, then again %+v, %v", rest, err)
+	}
+	end(early.ID, RecordingDone, "early.ts", "")
+	if again, err := schedule(1, next, next.Add(-10*time.Second)); !errors.Is(err, ErrRecorded) {
+		t.Errorf("stopped before the programme began, then again %+v, %v", again, err)
 	}
 }
