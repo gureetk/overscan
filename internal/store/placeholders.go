@@ -301,9 +301,8 @@ func (s *Store) LineupListings(ctx context.Context, lineupID int64, from, to, no
 // EachLineupListing calls fn with what the guides that devices and
 // players read list on every channel that a lineup shows between from and
 // to, at now, as EachLineupProgramme does: their programmes, with
-// placeholders where the setting asks for them (D142). It holds one
-// channel's programmes at a time, and stops at fn's first error, which it
-// returns.
+// placeholders where the setting asks for them (D142). It stops at fn's
+// first error, which it returns.
 func (s *Store) EachLineupListing(ctx context.Context, lineupID int64, from, to, now time.Time, fn func(entryID int64, p Programme) error) error {
 	f, on, err := s.placeholdersAt(ctx, now)
 	if err != nil {
