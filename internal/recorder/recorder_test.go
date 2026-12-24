@@ -29,7 +29,8 @@ import (
 // plays and refuses the channel, as the hub does once an account no longer
 // uses any of the channel's sources (D114); with end, it ends what it plays
 // once, as the hub does when a backup can take over. With down, it answers
-// as many first requests as the hub does when the source fails.
+// as many first requests as the hub does when the source fails, and with
+// full, as it does when a source has no free connection.
 type fakeHub struct {
 	mu       sync.Mutex
 	refuse   bool
@@ -37,6 +38,7 @@ type fakeHub struct {
 	cut      bool
 	end      bool
 	down     int
+	full     int
 	requests int
 	devices  []int64
 }
@@ -51,7 +53,7 @@ func (h *fakeHub) Link(deviceID int64, entry store.PlayableEntry) string {
 func (h *fakeHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.requests++
-	refuse := h.refuse || (h.once && h.requests > 1)
+	refuse := h.refuse || (h.once && h.requests > 1) || h.requests <= h.full
 	brief := h.once
 	down := h.requests <= h.down
 	h.mu.Unlock()
@@ -725,5 +727,53 @@ func TestRecordingBeginsLate(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(r.Dir()); len(entries) != 1 {
 		t.Errorf("files %v", entries)
+	}
+}
+
+// A channel with a backup is asked for again when the backup has no free
+// connection at the start: its own source may only have failed for a moment.
+func TestRecordingWithAFullBackupBeginsLate(t *testing.T) {
+	hub := &fakeHub{full: 2}
+	r, st, entry := newRecorder(t, hub)
+	rt := retry
+	retry = 10 * time.Millisecond
+	t.Cleanup(func() { retry = rt })
+	ctx := context.Background()
+	src, err := st.AddSource(ctx, source.Settings{Name: "one", URL: "http://provider.example/one.m3u"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ApplyCatalog(ctx, src, []store.CatalogChannel{{IdentityKey: "1", Name: "Example News HD",
+		StreamURL: "http://streams.example/one/1.ts"}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := st.LineupChannels(ctx, store.DefaultLineupID)
+	if err != nil || len(cs) != 2 {
+		t.Fatalf("channels %+v, %v", cs, err)
+	}
+	backup := cs[0].EntryID
+	if backup == entry {
+		backup = cs[1].EntryID
+	}
+	if err := st.SetEntryBackups(ctx, store.DefaultLineupID, entry, []int64{backup}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	rec, err := st.ScheduleRecording(ctx, store.Recording{AccountID: 1, EntryID: entry, Channel: "Example News", Title: "Late",
+		Start: now.Add(-time.Second), Stop: now.Add(time.Hour), CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Check(ctx)
+	for range 400 {
+		if hub.asked() == 3 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	r.Cancel(rec.ID)
+	if done := waitState(t, st, rec.ID, store.RecordingDone); done.Size == 0 || hub.asked() != 3 {
+		t.Errorf("after %d requests %+v", hub.asked(), done)
 	}
 }

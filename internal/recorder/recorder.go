@@ -468,9 +468,11 @@ func (r *Recorder) record(ctx context.Context, rec store.Recording, entry store.
 			// account, and the hub ended its stream: playing it again
 			// would only be refused until its end.
 			return errSources
-		case w.status == http.StatusServiceUnavailable && out.n == 0 && attempt == 0:
+		case w.status == http.StatusServiceUnavailable && out.n == 0 && attempt == 0 && len(entry.Backups) == 0:
 			// The hub has no free connection to its source for it, or no
-			// room to play it, and it does not wait for one (D89).
+			// room to play it, and it does not wait for one (D89). For a
+			// channel with backups, that can be said of the last of them,
+			// after the channel's own source failed for another reason.
 			return wouldNotPlay(w.status)
 		}
 		if w.status != 0 && w.status != http.StatusOK {
