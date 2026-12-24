@@ -410,6 +410,33 @@ func TestRenameShelves(t *testing.T) {
 	}
 }
 
+// Renaming shelves leaves alone what is transcoded of the others, of which
+// a shelf may say nothing else.
+func TestRenameShelvesKeepsTranscoding(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	src := addSources(t, s, xtreamSource("main"))
+	at := time.Date(2026, 12, 4, 18, 0, 0, 0, time.UTC)
+	if _, err := s.ApplyLibrary(ctx, src["main"], KindMovie, filmCategories, films, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetShelfTranscode(ctx, KindMovie, "name:Drama", Transcode{Never: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameShelves(ctx, KindMovie, map[string]string{"name:Comedy": "Comedies"}); err != nil {
+		t.Fatal(err)
+	}
+	shelves, err := s.LibraryShelves(ctx, KindMovie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sh := range shelves {
+		if sh.Key == "name:Drama" && !sh.Transcode.Never {
+			t.Errorf("renaming another shelf left Drama's transcoding as %+v", sh.Transcode)
+		}
+	}
+}
+
 // A lineup file holds a group's first number and a merge's order of
 // sources, by name, in version 2 (D112, D137).
 func TestExportAndImportGroupNumbers(t *testing.T) {
