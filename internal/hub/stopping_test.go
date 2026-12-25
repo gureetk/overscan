@@ -3,8 +3,12 @@
 package hub
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -104,4 +108,51 @@ func TestNothingStartsOnceTheHubStops(t *testing.T) {
 			t.Errorf("the source was asked %d times, want 0", n)
 		}
 	})
+}
+
+// A stream that someone watches ends when the hub stops, so that the server
+// need not wait for it: the HTTP server stops once its open requests are
+// done, or after ten seconds. A player that has stopped reading is no
+// exception.
+func TestStreamsEndOnceTheHubStops(t *testing.T) {
+	// The source sends as fast as it is read, so that a write to the paused
+	// player soon waits.
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "video/mp2t")
+		for data := bytes.Repeat([]byte{0x47}, 188*200); ; {
+			if _, err := w.Write(data); err != nil {
+				return
+			}
+		}
+	}))
+	defer src.Close()
+	h := newHarnessWith(t, 2, src.URL, []string{"/one", "/two"})
+	watched := h.play(h.link(7, "one"))
+	defer watched.Body.Close()
+	paused := h.play(h.link(8, "two"))
+	defer paused.Body.Close()
+	time.Sleep(300 * time.Millisecond)
+	stoppedHub(t, h)
+	ended := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, watched.Body)
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream goes on after the hub stopped")
+	}
+	h.waitIdle()
+	if n := len(h.hub.Streams()); n != 0 {
+		t.Errorf("%d streams are open, want none", n)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.front.Config.Shutdown(ctx); err != nil {
+		t.Errorf("the HTTP server still waits: %v", err)
+	}
+	if n := strings.Count(h.logs.String(), "the server stopped"); n != 2 {
+		t.Errorf("the log says of %d streams that the server stopped, want 2:\n%s", n, h.logs.String())
+	}
 }
