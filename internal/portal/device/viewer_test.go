@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,6 +169,17 @@ func TestSearch(t *testing.T) {
 	want := []int64{entries["Channel 0"], entries["Channel 1"], entries["Channel 2"], entries["HLS channel"]}
 	if !reflect.DeepEqual(got.Channels, want) {
 		t.Errorf("channels %v, want %v", got.Channels, want)
+	}
+	// Case and accents do not matter, in any alphabet.
+	if _, err := h.store.ApplyCatalog(context.Background(), h.srcID, append(slices.Clone(h.catalog),
+		store.CatalogChannel{IdentityKey: "ecole", Name: "École", Category: "News", StreamURL: "http://streams.example/ecole"},
+		store.CatalogChannel{IdentityKey: "gorod", Name: "Город", Category: "News", StreamURL: "http://streams.example/gorod"}), h.now); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"ecole", "%C3%89COLE", "%D0%B3%D0%BE%D1%80%D0%BE%D0%B4"} {
+		if h.call("GET", Prefix+"search?q="+q, token, "", &got); len(got.Channels) != 1 {
+			t.Errorf("%s: channels %v, want one", q, got.Channels)
+		}
 	}
 	// P0 and P1 ended before now; P2, starting now, is the first one on.
 	if h.call("GET", Prefix+"search?q=p", token, "", &got); len(got.Programmes) == 0 || got.Programmes[0].Title != "P2" {

@@ -433,8 +433,8 @@ func (s *Store) LineupEntries(ctx context.Context, lineupID int64, q EntryQuery)
 		args = append(args, *q.NotGroup)
 	}
 	if q.Text != "" {
-		where += ` AND ` + entryName + ` LIKE ? ESCAPE '\'`
-		args = append(args, "%"+likeEscaper.Replace(q.Text)+"%")
+		where += ` AND fold_name(` + entryName + `) LIKE ? ESCAPE '\'`
+		args = append(args, likeText(q.Text))
 	}
 	var total int
 	if err := s.db.QueryRowContext(ctx, "SELECT count(*)"+lineupEntryJoins+where, args...).Scan(&total); err != nil {
@@ -526,8 +526,6 @@ func scanEntry(row rowScanner) (LineupEntry, error) {
 	e.RuleShift = time.Duration(shift) * time.Second
 	return e, err
 }
-
-var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // mustAffect returns ErrNotFound if a statement changed no row.
 func mustAffect(res sql.Result) error {

@@ -187,12 +187,12 @@ func (a *API) search(w http.ResponseWriter, r *http.Request, d store.Device) {
 		return
 	}
 	resp := searchResponse{Channels: []int64{}, Programmes: []searchProgramme{}}
-	lower := strings.ToLower(q)
+	folded := store.Fold(q)
 	for _, c := range entries {
 		if len(resp.Channels) == maxSearchChannels {
 			break
 		}
-		if strings.Contains(strings.ToLower(c.Name), lower) || strconv.Itoa(c.Number) == q {
+		if strings.Contains(store.Fold(c.Name), folded) || strconv.Itoa(c.Number) == q {
 			resp.Channels = append(resp.Channels, c.EntryID)
 		}
 	}

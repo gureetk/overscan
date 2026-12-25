@@ -16,7 +16,8 @@ import (
 // and returns the titles' IDs by name.
 func oldOwnChannel(t *testing.T, s *Store, at time.Time) map[string]int64 {
 	t.Helper()
-	titles, _, _, _ := ownLibrary(t, s)
+	var titles map[string]int64
+	withFoldedNames(t, s, func() { titles, _, _, _ = ownLibrary(t, s) })
 	for _, q := range []struct {
 		sql  string
 		args []any

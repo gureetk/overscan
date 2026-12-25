@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -155,10 +154,9 @@ type EntryProgramme struct {
 }
 
 // SearchProgrammes returns up to limit programmes of a lineup's shown
-// entries whose titles hold query, ignoring case for ASCII letters, that
+// entries whose titles hold query, whatever its case and accents (Fold), that
 // end after from and start before to, the earliest first.
 func (s *Store) SearchProgrammes(ctx context.Context, lineupID int64, query string, from, to time.Time, limit int) ([]EntryProgramme, error) {
-	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
 	type found struct {
 		EntryProgramme
 		number int
@@ -168,9 +166,9 @@ func (s *Store) SearchProgrammes(ctx context.Context, lineupID int64, query stri
 		SELECT e.id, `+programmeIDSQL+`, p.start + `+guideShiftSQL+` AS shown_start, p.stop + `+guideShiftSQL+`, p.title,
 			p.subtitle, p.description, p.category, e.number`+lineupEntryJoins+programmesMarker+`
 		WHERE e.lineup_id = ? AND `+shownEntry+` AND p.stop > ? - `+guideShiftSQL+` AND p.start < ? - `+guideShiftSQL+`
-			AND p.title LIKE ? ESCAPE '\'
+			AND `+programmeFolded+` LIKE ? ESCAPE '\'
 		ORDER BY shown_start, e.number
-		LIMIT ?`, []any{lineupID, from.Unix(), to.Unix(), pattern, limit}, func(rows *sql.Rows) error {
+		LIMIT ?`, []any{lineupID, from.Unix(), to.Unix(), likeText(query), limit}, func(rows *sql.Rows) error {
 		var f found
 		var start, stop int64
 		if err := rows.Scan(&f.EntryID, &f.ID, &start, &stop, &f.Title, &f.SubTitle, &f.Description, &f.Category, &f.number); err != nil {

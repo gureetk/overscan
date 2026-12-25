@@ -305,8 +305,8 @@ func categoryText(sourceID int64, kind, text string) (string, []any) {
 	where := "source_id = ? AND kind = ?"
 	args := []any{sourceID, kind}
 	if text = strings.TrimSpace(text); text != "" {
-		where += ` AND instr(lower(name), lower(?)) > 0`
-		args = append(args, text)
+		where += ` AND fold_name(name) LIKE ? ESCAPE '\'`
+		args = append(args, likeText(text))
 	}
 	return where, args
 }

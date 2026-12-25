@@ -272,9 +272,9 @@ func scanAdminTitle(row rowScanner) (AdminTitle, error) {
 
 // AdminTitles returns a page of the films or of the series that the admin
 // lists, hidden ones too: those on a shelf, by its LibraryShelf, or all of
-// them for nil; whose names hold text if it is not "" (ignoring the case of
-// letters A to Z); by name, from offset, at most limit of them; and how many
-// there are in all.
+// them for nil; whose names hold text if it is not "" (whatever its case and
+// accents); by name, from offset, at most limit of them; and how many there
+// are in all.
 func (s *Store) AdminTitles(ctx context.Context, kind string, shelf *LibraryShelf, text string, offset, limit int) ([]AdminTitle, int, error) {
 	if err := checkKind(kind); err != nil {
 		return nil, 0, err
@@ -291,8 +291,8 @@ func (s *Store) AdminTitles(ctx context.Context, kind string, shelf *LibraryShel
 		args = append(args, kind, shelf.Own)
 	}
 	if text = strings.TrimSpace(text); text != "" {
-		where += ` AND t.name LIKE ? ESCAPE '\'`
-		args = append(args, "%"+likeEscaper.Replace(text)+"%")
+		where += ` AND ` + titleFolded + ` LIKE ? ESCAPE '\'`
+		args = append(args, likeText(text))
 	}
 	const from = ` FROM titles t JOIN sources s ON s.id = t.source_id
 		LEFT JOIN library_categories c ON c.id = t.category_id WHERE `

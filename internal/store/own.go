@@ -1090,14 +1090,14 @@ func (s *Store) OwnShelfChoices(ctx context.Context) ([]OwnChoice, error) {
 }
 
 // OwnTitleChoices returns at most limit films and series of the library
-// sources that an own channel can play whose names hold text, whatever the
-// case of letters A to Z, by name.
+// sources that an own channel can play whose names hold text, whatever its
+// case and accents, by name.
 func (s *Store) OwnTitleChoices(ctx context.Context, text string, limit int) ([]OwnChoice, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT t.id, t.kind, t.name, t.year, s.name
 		FROM titles t JOIN sources s ON s.id = t.source_id
-		WHERE t.missing_since IS NULL AND `+ownOnSQL+` AND instr(lower(t.name), lower(?)) > 0
-		ORDER BY lower(t.name), t.year, t.id LIMIT ?`, strings.TrimSpace(text), limit)
+		WHERE t.missing_since IS NULL AND `+ownOnSQL+` AND `+titleFolded+` LIKE ? ESCAPE '\'
+		ORDER BY lower(t.name), t.year, t.id LIMIT ?`, likeText(strings.TrimSpace(text)), limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: titles to pick: %w", err)
 	}

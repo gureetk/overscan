@@ -241,12 +241,13 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 	}
 
 	upsert, err := tx.PrepareContext(ctx, `
-		INSERT INTO titles (source_id, kind, source_key, category_id, name, year, rating, poster, container, file,
+		INSERT INTO titles (source_id, kind, source_key, category_id, name, folded, year, rating, poster, container, file,
 			added_at, summary, adult, position, generation, missing_since)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
 		ON CONFLICT (source_id, kind, source_key) DO UPDATE SET
 			category_id = excluded.category_id,
 			name = excluded.name,
+			folded = excluded.folded,
 			year = excluded.year,
 			rating = excluded.rating,
 			poster = CASE WHEN excluded.poster <> '' THEN excluded.poster ELSE titles.poster END,
@@ -278,7 +279,7 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		if err != nil {
 			return fail(err)
 		}
-		if _, err := upsert.ExecContext(ctx, sourceID, kind, t.Key, category, t.Name, max(0, t.Year),
+		if _, err := upsert.ExecContext(ctx, sourceID, kind, t.Key, category, t.Name, foldedColumn(t.Name), max(0, t.Year),
 			min(max(0, t.Rating), 100), t.Poster, t.Container, t.File, unixOrZero(t.AddedAt), string(summary), t.Adult,
 			i+1, gen); err != nil {
 			return fail(err)
@@ -645,22 +646,21 @@ func (s *Store) RecentTitles(ctx context.Context, kind string, limit int, u Sour
 }
 
 // SearchTitles returns the films and series of the given sources (D114)
-// whose names hold text, ignoring the case of letters A to Z, by name, at
+// whose names hold text, whatever its case and accents (Fold), by name, at
 // most limit of each kind.
 func (s *Store) SearchTitles(ctx context.Context, text string, limit int, u Sources) ([]TitleRow, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return []TitleRow{}, nil
 	}
-	pattern := "%" + likeEscaper.Replace(text) + "%"
 	bySource, args := u.where("t.source_id")
 	return s.titleRows(ctx, "search titles", `
 		SELECT `+titleRowColumns+` FROM (
 			SELECT t.*, row_number() OVER (PARTITION BY t.kind ORDER BY t.name COLLATE NOCASE, t.id) AS n
 			FROM titles t JOIN sources s ON s.id = t.source_id
-			WHERE t.name LIKE ? ESCAPE '\' AND `+libraryShown+` AND `+bySource+`) t
+			WHERE `+titleFolded+` LIKE ? ESCAPE '\' AND `+libraryShown+` AND `+bySource+`) t
 		WHERE t.n <= ?
-		ORDER BY t.kind, t.name COLLATE NOCASE, t.id`, append(append([]any{pattern}, args...), limit)...)
+		ORDER BY t.kind, t.name COLLATE NOCASE, t.id`, append(append([]any{likeText(text)}, args...), limit)...)
 }
 
 // TitleListing is a film or a series as a list of the Stalker API shows it:
@@ -683,8 +683,8 @@ type titleQuery struct {
 
 // titlesOf returns the query of the films or of the series that devices
 // see, of the given sources (D114): those on a shelf, or all of them for
-// shelf 0, whose names hold text if it is not "" (ignoring the case of
-// letters A to Z), in an order (ByAdded or ByName). With unlocked, it leaves
+// shelf 0, whose names hold text if it is not "" (whatever its case and
+// accents), in an order (ByAdded or ByName). With unlocked, it leaves
 // out the titles that are locked (D85). It returns ErrNotFound for a shelf
 // that does not exist.
 func (s *Store) titlesOf(ctx context.Context, kind string, shelfID int64, text, order string, unlocked bool, u Sources) (titleQuery, error) {
@@ -715,8 +715,8 @@ func (s *Store) titlesOf(ctx context.Context, kind string, shelfID int64, text, 
 		q.args = append(q.args, kind, name)
 	}
 	if text = strings.TrimSpace(text); text != "" {
-		q.from += ` AND t.name LIKE ? ESCAPE '\'`
-		q.args = append(q.args, "%"+likeEscaper.Replace(text)+"%")
+		q.from += ` AND ` + titleFolded + ` LIKE ? ESCAPE '\'`
+		q.args = append(q.args, likeText(text))
 	}
 	return q, nil
 }
