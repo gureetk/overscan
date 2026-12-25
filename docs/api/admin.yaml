@@ -2080,7 +2080,7 @@ paths:
       parameters:
         - name: q
           in: query
-          description: Only the categories whose names hold this text, in any case.
+          description: Only the categories whose names hold this text, whatever its case and accents.
           schema:
             type: string
       responses:
@@ -2174,7 +2174,7 @@ paths:
             minimum: 0
         - name: q
           in: query
-          description: Only the channels whose name holds this, in any case.
+          description: Only the channels whose name holds this, whatever its case and accents.
           schema:
             type: string
         - name: offset
@@ -3148,7 +3148,7 @@ paths:
             type: integer
         - name: q
           in: query
-          description: A part of the names, whatever the case of letters A to Z.
+          description: A part of the names, whatever its case and accents.
           schema:
             type: string
         - name: offset
@@ -3952,7 +3952,7 @@ paths:
             enum: [all, without, by_name, by_hand]
         - name: find
           in: query
-          description: Only the channels whose names hold this, whatever its case.
+          description: Only the channels whose names hold this, whatever its case and accents.
           schema:
             type: string
         - name: offset
@@ -4102,10 +4102,10 @@ paths:
       description: >-
         The channels of the enabled guides of the household's own, and the
         channels whose own sources' guides give them programmes, whose names
-        or guide IDs hold `find`, whatever its case: those named exactly so
-        first, then those whose names start with it, then the others. At most
-        50, the first 20 with what is on now and next where Overscan holds
-        their programmes.
+        or guide IDs hold `find`, whatever its case and accents: those named
+        exactly so first, then those whose names start with it, then the
+        others. At most 50, the first 20 with what is on now and next where
+        Overscan holds their programmes.
       parameters:
         - name: find
           in: query
@@ -4569,7 +4569,7 @@ paths:
         - name: q
           in: query
           required: false
-          description: Only the categories whose names hold this text, whatever its case.
+          description: Only the categories whose names hold this text, whatever its case and accents.
           schema:
             type: string
       responses:

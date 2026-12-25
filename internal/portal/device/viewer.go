@@ -168,7 +168,7 @@ type searchResponse struct {
 // search answers GET search?q=: the channels of the box's lineup whose name
 // holds q, or whose number is q, the programmes whose title holds q that are
 // on now or in the next 24 hours, and the films and series whose name holds
-// q. Case is ignored.
+// q. Case and accents are ignored.
 func (a *API) search(w http.ResponseWriter, r *http.Request, d store.Device) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" || utf8.RuneCountInString(q) > maxQueryLen {

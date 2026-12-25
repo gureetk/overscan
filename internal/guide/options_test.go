@@ -139,6 +139,13 @@ func TestSearch(t *testing.T) {
 	if got := x.search("granite", 2); len(got) != 2 {
 		t.Errorf("two found: %+v", got)
 	}
+	accents := newOptionIndex([]Option{{GuideChannelID: 1, XMLTVID: "one.example", Names: []string{"Évening École"}},
+		{GuideChannelID: 2, XMLTVID: "two.example", Names: []string{"Ecole"}}})
+	for _, text := range []string{"ecole", "ÉCOLE"} {
+		if got := accents.search(text, 10); len(got) != 2 || got[0].GuideChannelID != 2 {
+			t.Errorf("%q: %+v, want both, the one named so first", text, got)
+		}
+	}
 }
 
 // TestOwnGuideChosenByHand checks that a guide's channel chosen by hand

@@ -406,7 +406,7 @@ type LineupEntry struct {
 type EntryQuery struct {
 	Group    *int64 // only the entries in this group (0: in none); nil for all
 	NotGroup *int64 // only the entries in other groups than this, or in none
-	Text     string // only the entries whose name holds this, in any case
+	Text     string // only the entries whose name holds this, whatever its case and accents
 	// Untaken adds the entries that a lineup of its own groups does not
 	// hold (D136).
 	Untaken bool
