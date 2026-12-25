@@ -15,11 +15,19 @@ import { meta } from './library';
 import { Clock, type Ctx, Footer, type Screen, type VideoArea } from './screen';
 
 const columns = 7;
-/** The keyboard's keys; the last three are wider: space, delete, clear. */
-const letters = 'abcdefghijklmnopqrstuvwxyz0123456789'.split('');
+/**
+ * The keyboard's alphabets, each with the name that the yellow key's hint
+ * gives it. After an alphabet's keys come three wider ones: space, delete and
+ * clear. They share the last row with one key, so an alphabet has a key more
+ * than fills its rows. A search ignores accents, so ё needs no key;
+ * where the letters leave no room for digits, the remote has them.
+ */
+const alphabets = [
+  { name: 'ABC', keys: 'abcdefghijklmnopqrstuvwxyz0123456789'.split('') },
+  { name: 'АБВ', keys: 'абвгдежзийклмнопрстуфхцчшщъыьэюяіїєґўјљњђћџ'.split('') },
+  { name: 'ΑΒΓ', keys: 'αβγδεζηθικλμνξοπρστυφχψω0123456789-.'.split('') },
+];
 const resultRows = 9;
-/** The keyboard's last row: 9, then the wide keys. */
-const lastRow = [35, 36, 37, 38];
 const maxQuery = 64;
 
 interface Result {
@@ -36,8 +44,11 @@ export class SearchScreen implements Screen {
   private ctx: Ctx;
   private query = '';
   private queryText: HTMLElement;
+  private board: HTMLElement;
+  /** Which of the alphabets the keyboard has, and its keys on the page. */
+  private alphabet = 0;
   private keys: HTMLElement[] = [];
-  /** The key in focus: 0 to 35 the letters and digits, then 36 space, 37 delete, 38 clear. */
+  /** The key in focus: first those of the alphabet, then space, delete and clear. */
   private focusKey = 0;
   private onResults = false;
   private results: Result[] = [];
@@ -61,13 +72,8 @@ export class SearchScreen implements Screen {
     const field = el('div', 'field', left);
     this.queryText = el('span', 'query', field);
     el('span', 'caret acc', field);
-    const board = el('div', 'board', left);
-    for (let i = 0; i < letters.length; i++) {
-      this.keys.push(el('span', 'kb-key', board, letters[i]!.toUpperCase()));
-    }
-    this.keys.push(el('span', 'kb-key wide', board, 'Space'));
-    this.keys.push(el('span', 'kb-key wide', board, 'Delete'));
-    this.keys.push(el('span', 'kb-key wide', board, 'Clear'));
+    this.board = el('div', 'board', left);
+    this.setAlphabet(0);
 
     const right = el('div', 'search-right', this.el);
     this.status = el('div', 'status', right);
@@ -91,6 +97,21 @@ export class SearchScreen implements Screen {
     this.footer = new Footer(this.el);
   }
 
+  /** setAlphabet gives the keyboard the keys of an alphabet. */
+  private setAlphabet(n: number): void {
+    this.alphabet = n;
+    this.keys = [];
+    this.focusKey = 0;
+    this.board.innerHTML = '';
+    const letters = alphabets[n]!.keys;
+    for (let i = 0; i < letters.length; i++) {
+      this.keys.push(el('span', 'kb-key', this.board, letters[i]!.toUpperCase()));
+    }
+    this.keys.push(el('span', 'kb-key wide', this.board, 'Space'));
+    this.keys.push(el('span', 'kb-key wide', this.board, 'Delete'));
+    this.keys.push(el('span', 'kb-key wide', this.board, 'Clear'));
+  }
+
   enter(): void {
     this.onResults = false;
     this.draw();
@@ -103,6 +124,7 @@ export class SearchScreen implements Screen {
   }
 
   private draw(): void {
+    const letters = alphabets[this.alphabet]!.keys;
     setText(this.queryText, this.query);
     for (let i = 0; i < this.keys.length; i++) {
       setClass(this.keys[i]!, 'kb-key' + (i >= letters.length ? ' wide' : '') + (!this.onResults && i === this.focusKey ? ' focus' : ''));
@@ -116,7 +138,7 @@ export class SearchScreen implements Screen {
       setText(this.status, this.results.length + (this.results.length === 1 ? ' match' : ' matches'));
     }
     this.footer.set(
-      [],
+      this.onResults ? [] : [{ key: 'yellow', text: alphabets[(this.alphabet + 1) % alphabets.length]!.name }],
       this.onResults
         ? [
             { key: 'OK', text: this.results[this.list.focus()] && this.results[this.list.focus()]!.title ? 'Open' : 'Watch' },
@@ -247,21 +269,23 @@ export class SearchScreen implements Screen {
       return this.resultsKey(p);
     }
     const k = this.focusKey;
+    const letters = alphabets[this.alphabet]!.keys;
+    // The last row: the alphabet's last key, then the wide ones.
+    const last = letters.length - 1;
+    const end = letters.length + 2;
     switch (p.key) {
       case 'left':
-        if (k >= lastRow[0]!) {
-          this.focusKey = lastRow[(lastRow.indexOf(k) + lastRow.length - 1) % lastRow.length]!;
+        if (k >= last) {
+          this.focusKey = k === last ? end : k - 1;
         } else {
           this.focusKey = k % columns === 0 ? k + columns - 1 : k - 1;
         }
         break;
       case 'right':
-        if (k === lastRow[lastRow.length - 1] || (k < lastRow[0]! && k % columns === columns - 1)) {
+        if (k === end || (k < last && k % columns === columns - 1)) {
           if (this.results.length) {
             this.onResults = true;
           }
-        } else if (k >= lastRow[0]!) {
-          this.focusKey = lastRow[lastRow.indexOf(k) + 1]!;
         } else {
           this.focusKey = k + 1;
         }
@@ -291,6 +315,9 @@ export class SearchScreen implements Screen {
           this.changed();
         }
         return true;
+      case 'yellow':
+        this.setAlphabet((this.alphabet + 1) % alphabets.length);
+        break;
       case 'back':
         if (this.query) {
           this.query = this.query.slice(0, -1);
