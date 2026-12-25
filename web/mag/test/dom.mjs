@@ -8,10 +8,18 @@ class Element {
     this.tagName = tag.toUpperCase();
     this.className = '';
     this.textContent = '';
-    this.innerHTML = '';
+    this.html = '';
     this.style = {};
     this.children = [];
     this.attributes = {};
+  }
+  get innerHTML() {
+    return this.html;
+  }
+  /** Markup is kept as text; it takes the place of the children, as in a browser. */
+  set innerHTML(html) {
+    this.html = html;
+    this.children = [];
   }
   appendChild(child) {
     this.children.push(child);

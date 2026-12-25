@@ -209,6 +209,7 @@ A checklist for the MAG322w1, to go through with each release that changes the p
 - Red adds a channel to the favourites and takes it out, in Live TV, the guide and the banner, and the account's other boxes see the change.
 - The guide shows two hours of programmes, moves earlier and later with Left and Right and a page at a time with the channel keys, and plays what is on with OK.
 - Search finds channels by name and number, and programmes, with the on-screen keyboard. A name with accents is found by the same letters without them.
+- In Search, the yellow key changes the keyboard from the Latin alphabet to the Cyrillic and then to the Greek, and every letter shows on its key and in what is typed.
 - A locked channel asks for the PIN; a wrong PIN says so, and the right one plays it.
 - Changing the appearance changes the page at once, and survives *Restart Portal*.
 - With *Channel Numbers* set to *Each Group from 1*, a group's channels count from 1, and typing a number in the group plays that channel of the group. All Channels keeps the lineup's numbers.
