@@ -270,7 +270,7 @@ type entryRow struct {
 	Guide      *store.ChannelGuide
 	Programmes []store.Programme
 	// Logo is, for the entry open in the panel, where its logo comes from
-	// (D141), and Packs whether a logo pack has any to choose from (D179).
+	// (D141), and Packs whether a logo pack has any to choose from (D185).
 	Logo  *store.EntryLogoInfo
 	Packs bool
 }

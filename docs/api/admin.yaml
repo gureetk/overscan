@@ -114,11 +114,11 @@ tags:
     description: >-
       ZIP files of logos that the administrator uploads on the Logos page,
       which Overscan matches with the channels by guide ID, by name and
-      country, and by name alone where the administrator allows it (D178).
+      country, and by name alone where the administrator allows it (D184).
       The setting `logo_source` says whether they come first. Only the page
       takes a new pack or a pack's new file. A logo of a pack can be set by
       hand, and the channels are listed by where their logos come from
-      (D179).
+      (D185).
   - name: streams
     description: What is playing now, through the stream hub.
   - name: health
@@ -2328,7 +2328,7 @@ paths:
                   maxLength: 2048
                   description: >-
                     Its logo set by hand: an http or https address, the `logo`
-                    of a PackLogo (D179), or empty for no logo at all; null
+                    of a PackLogo (D185), or empty for no logo at all; null
                     gives it back to its rules, source, guide and logo packs
                     (D141).
       responses:
@@ -2807,13 +2807,13 @@ paths:
                   type: string
                   enum: [provider, guide, pack]
                   description: >-
-                    Which of a channel's logos comes first (D178): its
+                    Which of a channel's logos comes first (D184): its
                     provider's, its guide's or a logo pack's.
                 logo_placeholders:
                   type: boolean
                   description: >-
                     A provider's logo that ten or more of its channels share
-                    comes last (D179).
+                    comes last (D185).
                 live_transcode:
                   $ref: "#/components/schemas/Transcode"
                 vod_transcode:
@@ -3805,7 +3805,7 @@ paths:
       description: >-
         The logos of the packs that are on which have every word given in
         their names or folders, 60 at most, those with the closest names
-        first, and of those as close the ones of the country given (D179). A
+        first, and of those as close the ones of the country given (D185). A
         channel shows one once its `logo` is set to the logo's.
       parameters:
         - name: find
@@ -3851,7 +3851,7 @@ paths:
       summary: Channels and where their logos come from
       description: >-
         The channels that devices see in the lineups, in their order, with
-        the logos that they show (D179): on the list `all` once for each
+        the logos that they show (D185): on the list `all` once for each
         lineup that has them; on the others once for all of these, as they
         are in the first, or on `by_hand` once for each logo set.
       parameters:
@@ -5112,7 +5112,7 @@ components:
             What it left out, since this server has no such source or channel,
             and the groups whose transcode names a profile that this server
             lacks, which are transcoded as needed (D147), and the logos of
-            packs that this server lacks (D179).
+            packs that this server lacks (D185).
           required: [categories, channels, backups, rules, transcodes, logos]
           properties:
             categories:
@@ -5699,7 +5699,7 @@ components:
           type: string
         logo:
           type: string
-          description: Its logo's address, or the `logo` of a PackLogo (D179), "" for none.
+          description: Its logo's address, or the `logo` of a PackLogo (D185), "" for none.
         number:
           type: integer
           description: The number it would like in each lineup, 0 for none.
@@ -5752,7 +5752,7 @@ components:
           maxLength: 80
         logo:
           type: string
-          description: An http or https address, the `logo` of a PackLogo (D179), or "" for none.
+          description: An http or https address, the `logo` of a PackLogo (D185), or "" for none.
         number:
           type: integer
           minimum: 0
@@ -6113,12 +6113,12 @@ components:
             the one set by hand, a rule's, and then its source's, its guide's
             and a logo pack's, each only if it loads, in the order that the
             setting `logo_source` says; a guide set to give its logos first
-            comes before its source's (D141, D178).
+            comes before its source's (D141, D184).
         logo_by_hand:
           type: [string, "null"]
           description: >-
             Its logo set by hand: an address, a logo pack's logo as a
-            PackLogo's `logo` gives it (D179), or empty for no logo at all;
+            PackLogo's `logo` gives it (D185), or empty for no logo at all;
             null if none is set.
     RuleMatch:
       type: object
@@ -6302,7 +6302,7 @@ components:
       description: "`group`: shown unless its group is hidden; `shown`: shown even in a hidden group; `hidden`: hidden."
     PackLogo:
       type: object
-      description: A logo in a logo pack (D179).
+      description: A logo in a logo pack (D185).
       required: [pack_id, pack, picture, country, logo]
       properties:
         pack_id:
@@ -6324,7 +6324,7 @@ components:
             of the household's own, to show it. It is no address of the web.
     ChannelLogo:
       type: object
-      description: A channel of a lineup, and the logo that it shows (D179).
+      description: A channel of a lineup, and the logo that it shows (D185).
       required: [id, channel_id, lineup_id, lineup, lineups, number, name, source, logo, logo_by_hand, placeholder, pack]
       properties:
         id:
@@ -6366,7 +6366,7 @@ components:
             $ref: "#/components/schemas/PackLogo"
     LogoPack:
       type: object
-      description: A logo pack (D178), what its file holds and what it gives the channels.
+      description: A logo pack (D184), what its file holds and what it gives the channels.
       required: [id, name, file, file_gone, bytes, enabled, position, added_at, replaced_at, pictures, left_out, matches, countries]
       properties:
         id:
@@ -6425,7 +6425,7 @@ components:
               type: integer
             by_hand:
               type: integer
-              description: Channels that show a logo of it which was chosen for them by hand (D179).
+              description: Channels that show a logo of it which was chosen for them by hand (D185).
         countries:
           type: array
           description: The countries that its pictures' names or folders name, and those ticked.
@@ -7681,7 +7681,7 @@ components:
                 type: string
                 enum: [provider, guide, pack]
                 description: >-
-                  Which of a channel's logos comes first (D178). `provider`:
+                  Which of a channel's logos comes first (D184). `provider`:
                   its source's, then its guide's, then a logo pack's.
                   `guide`: its guide's, its source's, a pack's. `pack`: a
                   pack's, its source's, its guide's. One that is missing or
@@ -7694,7 +7694,7 @@ components:
                   A logo that at least ten channels of one source share is
                   taken as its provider's stand-in for no logo: it comes
                   after the guide's and the packs', and shows only where
-                  neither has one (D179). Off at first, since some families
+                  neither has one (D185). Off at first, since some families
                   of channels do share a logo.
               live_transcode:
                 allOf:

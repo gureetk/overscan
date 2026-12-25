@@ -16,7 +16,7 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// Choosing a channel's logo from the packs by hand (D179): what a pack's
+// Choosing a channel's logo from the packs by hand (D185): what a pack's
 // pictures are called, a search in them, and those whose names are close to
 // a channel's. Close names are only offered, never applied, as a guide's are
 // (D140).

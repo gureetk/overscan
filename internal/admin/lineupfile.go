@@ -88,7 +88,7 @@ func (a *Admin) importLineups(ctx context.Context, data []byte) ([]store.LineupI
 }
 
 // findPackLogos gives the logos that a file's channels take from packs their
-// addresses here, where a pack of that name has them (D179).
+// addresses here, where a pack of that name has them (D185).
 func (a *Admin) findPackLogos(ctx context.Context, f lineupfile.File) error {
 	wanted := map[string][]*lineupfile.PackLogo{}
 	for _, l := range f.Lineups {
@@ -235,7 +235,7 @@ type apiLeftOut struct {
 	// this server lacks (D147).
 	Transcodes int `json:"transcodes"`
 	// Logos counts the channels whose logo is of a pack that this server
-	// lacks, or that lacks it (D179).
+	// lacks, or that lacks it (D185).
 	Logos int `json:"logos"`
 }
 

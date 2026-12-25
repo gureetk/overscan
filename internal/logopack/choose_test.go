@@ -22,7 +22,7 @@ func paths(all []Choice) string {
 	return strings.Join(out, " ")
 }
 
-// TestChoices finds logos to choose by hand (D179): close names, and a
+// TestChoices finds logos to choose by hand (D185): close names, and a
 // search.
 func TestChoices(t *testing.T) {
 	ctx := context.Background()

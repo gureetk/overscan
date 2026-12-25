@@ -70,7 +70,7 @@ func kept(dir string) int {
 	return len(entries)
 }
 
-// TestLogosPage checks the Logos page (D178): a pack uploaded, changed,
+// TestLogosPage checks the Logos page (D184): a pack uploaded, changed,
 // moved, turned off and deleted, and the choice of which logos come first.
 func TestLogosPage(t *testing.T) {
 	ta := newTestAdmin(t)
@@ -221,7 +221,7 @@ func (ta *testAdmin) entryID(c *http.Cookie, name string) int64 {
 	return chs[name].ID
 }
 
-// TestLogoPacksAPI checks the packs in the admin API (D178).
+// TestLogoPacksAPI checks the packs in the admin API (D184).
 func TestLogoPacksAPI(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, dir := ta.withPacks()

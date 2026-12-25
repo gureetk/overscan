@@ -237,7 +237,7 @@ type ownChannelData struct {
 	Seasons      []int
 	Episodes     []store.Episode
 	CanTranscode bool
-	// PackLogo is its logo if it is one of a pack's (D179), else nil, and
+	// PackLogo is its logo if it is one of a pack's (D185), else nil, and
 	// ChooseLogo the page that chooses one, "" if there are no packs.
 	PackLogo   *ownPackLogo
 	ChooseLogo string
@@ -466,7 +466,7 @@ func (a *Admin) ownChannelAction(w http.ResponseWriter, r *http.Request, s store
 				typed.ID = id
 				if typed.Logo == "" && r.PostFormValue("keep_logo") != "" && store.IsPackPicture(c.Logo) {
 					// A pack's logo stays unless an address takes its place:
-					// the page that chooses one takes it away (D179).
+					// the page that chooses one takes it away (D185).
 					typed.Logo = c.Logo
 				}
 				if err = a.store.ChangeOwnChannel(ctx, typed, a.now()); err == nil {

@@ -195,7 +195,7 @@ type entryChange struct {
 const maxLogo = 2048
 
 // checkLogo checks a logo's address set by hand: one of the web, or that of
-// a logo in a pack, which must have it (D179).
+// a logo in a pack, which must have it (D185).
 func (a *Admin) checkLogo(ctx context.Context, logo string) error {
 	if store.IsPackPicture(logo) {
 		_, err := a.packLogo(ctx, logo)
@@ -390,7 +390,7 @@ type apiEntry struct {
 	Health apiHealth `json:"health"`
 	// Logo is where Overscan serves its logo, null if it has none, and
 	// LogoByHand the logo set by hand: an address, which can be that of a
-	// logo in a pack (D179), "" for none, or null for the one that its
+	// logo in a pack (D185), "" for none, or null for the one that its
 	// rules, source, guide and packs give it (D141).
 	Logo       *string `json:"logo"`
 	LogoByHand *string `json:"logo_by_hand"`

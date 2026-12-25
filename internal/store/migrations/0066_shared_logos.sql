@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- Schema 62: logos that many channels share (D179).
+-- Schema 66: logos that many channels share (D185).
 --
 -- A source's logo that many of its channels share can be taken for a
 -- placeholder, which gives way to every other logo: a setting,

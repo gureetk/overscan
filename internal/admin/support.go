@@ -330,7 +330,7 @@ func (a *Admin) bundleGuides(ctx context.Context, now time.Time) (string, error)
 	return b.String(), nil
 }
 
-// bundleLogos says where the channels' logos come from (D178).
+// bundleLogos says where the channels' logos come from (D184).
 func (a *Admin) bundleLogos(ctx context.Context, now time.Time) (string, error) {
 	d, err := a.logosData(ctx)
 	if err != nil {

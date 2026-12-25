@@ -20,7 +20,7 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// The Logos page (D178): which of a channel's logos comes first, its
+// The Logos page (D184): which of a channel's logos comes first, its
 // source's, its guide's or a logo pack's, and the packs, ZIP files of logos
 // that the administrator uploads.
 
@@ -123,7 +123,7 @@ func (a *Admin) setLogoSource(ctx context.Context, v string) error {
 }
 
 // setLogoPlaceholders sets whether a provider's logo that many of its channels
-// share is taken for a placeholder (D179).
+// share is taken for a placeholder (D185).
 func (a *Admin) setLogoPlaceholders(ctx context.Context, on bool) error {
 	if err := a.store.SetLogoPlaceholders(ctx, on); err != nil {
 		return err

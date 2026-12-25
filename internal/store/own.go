@@ -313,7 +313,7 @@ func (s *Store) ownPicks(ctx context.Context, id, block int64) ([]OwnPick, error
 }
 
 // ownLogoFits reports whether an own channel's logo can have an address: one
-// of the web, or that of a picture in a logo pack (D179).
+// of the web, or that of a picture in a logo pack (D185).
 func ownLogoFits(address string) bool {
 	if _, ok := ParsePackPicture(address); ok {
 		return len(address) <= MaxOwnLogo

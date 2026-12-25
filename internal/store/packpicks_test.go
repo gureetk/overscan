@@ -37,7 +37,7 @@ func picture(pack int64, path string) string {
 	return PackPicture{PackID: pack, CRC: 1, Path: path}.Address()
 }
 
-// TestPackPicks checks logos chosen by hand from packs (D179): what says
+// TestPackPicks checks logos chosen by hand from packs (D185): what says
 // where they come from, that they follow their pictures, and that the
 // channels of a pack that is deleted find theirs by themselves again, the
 // household's own among them.
@@ -210,7 +210,7 @@ func TestPackLogosInLineupFiles(t *testing.T) {
 }
 
 // TestSharedLogos checks the switch that takes a logo that many of a
-// source's channels share for a placeholder (D179): it comes after every
+// source's channels share for a placeholder (D185): it comes after every
 // other logo, and stays where there is none.
 func TestSharedLogos(t *testing.T) {
 	if sharedPictureText != strconv.Itoa(SharedPicture) {
@@ -310,7 +310,7 @@ func TestSharedLogos(t *testing.T) {
 }
 
 // TestLogoChannels checks the lists of channels by where their logos come
-// from (D179).
+// from (D185).
 func TestLogoChannels(t *testing.T) {
 	s, src, _ := lineupSetup(t)
 	ctx := context.Background()

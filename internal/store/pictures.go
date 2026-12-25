@@ -27,7 +27,7 @@ const settingTMDBPictures = "tmdb_pictures"
 
 // SharedPicture is how many of a source's films, or of its series, have
 // the same poster for it to count as a placeholder, and how many of its
-// channels the same logo (D179).
+// channels the same logo (D185).
 const SharedPicture = 10
 
 // sharedPictureText is SharedPicture in a query.

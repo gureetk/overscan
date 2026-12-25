@@ -12,7 +12,7 @@ import (
 	"overscan.gureet.ca/internal/source"
 )
 
-// Logos (D141, D178). A lineup entry's logo is, in this order: one set by
+// Logos (D141, D184). A lineup entry's logo is, in this order: one set by
 // hand on it, or none at all set by hand; a rule's (D107); else,
 // automatically, the first that loads of its channel's own from its source,
 // its guide's and a logo pack's. The setting logo_source can put its
@@ -24,7 +24,7 @@ import (
 // matched with it (logopacks.go). Whether a logo loads is what the
 // background check last found (logo_checks); one never checked counts as
 // loading, as before. While the setting logo_placeholders is on, a channel's
-// own logo that many of its source's channels share comes last (D179).
+// own logo that many of its source's channels share comes last (D185).
 
 // The ways a guide's logos are used: never, where a channel's own is
 // missing or does not load, or before it.
@@ -68,7 +68,7 @@ const (
 	ownLogoSQL = `(CASE WHEN NOT ` + sharedLogoSQL + ` THEN ` + loadedLogoSQL + ` END)`
 	// sharedLogoSQL is true of a channel whose own logo at least
 	// SharedPicture of its source's channels have, while such logos are
-	// taken for placeholders (D179). The channels of the household's own are
+	// taken for placeholders (D185). The channels of the household's own are
 	// left alone: their logos were chosen by hand.
 	sharedLogoSQL = `(COALESCE((SELECT value FROM settings WHERE key = '` + settingLogoPlaceholders + `'), '') = '1'
 		AND c.logo <> '' AND s.type <> '` + source.TypeOwn + `'
@@ -114,7 +114,7 @@ const settingLogoPlaceholders = "logo_placeholders"
 
 // LogoPlaceholders reports whether a source's logo that at least
 // SharedPicture of its channels share is taken for a placeholder, which
-// comes after every other logo (D179).
+// comes after every other logo (D185).
 func (s *Store) LogoPlaceholders(ctx context.Context) (bool, error) {
 	v, _, err := s.setting(ctx, settingLogoPlaceholders)
 	return v == "1", err

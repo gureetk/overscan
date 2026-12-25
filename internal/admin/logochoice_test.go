@@ -66,7 +66,7 @@ func choiceOf(t *testing.T, body, path string) string {
 }
 
 // TestLogoChannelsPage checks the list of channels without a logo, and a
-// logo chosen for one from its close names, and taken back (D179).
+// logo chosen for one from its close names, and taken back (D185).
 func TestLogoChannelsPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, dir := ta.withPacks()
@@ -108,7 +108,7 @@ func TestLogoChannelsPage(t *testing.T) {
 }
 
 // TestLogoChoicePage checks the page where a channel's logo is chosen
-// (D179): its search, its choices, and what it refuses.
+// (D185): its search, its choices, and what it refuses.
 func TestLogoChoicePage(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, dir := ta.withPacks()
@@ -194,7 +194,7 @@ func TestLogoChoicePage(t *testing.T) {
 }
 
 // TestOwnChannelLogo checks a pack's logo for a channel of the household's
-// own (D179).
+// own (D185).
 func TestOwnChannelLogo(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, dir := ta.withPacks()
@@ -258,7 +258,7 @@ func TestOwnChannelLogo(t *testing.T) {
 	}
 }
 
-// TestPackLogosAPI checks the API's lists of logos and of channels (D179),
+// TestPackLogosAPI checks the API's lists of logos and of channels (D185),
 // and the lineup files that name a pack's logo.
 func TestPackLogosAPI(t *testing.T) {
 	ta := newTestAdmin(t)
@@ -336,7 +336,7 @@ func TestPackLogosAPI(t *testing.T) {
 }
 
 // TestPackReplacedPicks says how many logos chosen by hand a pack's new file
-// lacks, and sets the shared logos to come last (D179).
+// lacks, and sets the shared logos to come last (D185).
 func TestPackReplacedPicks(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, dir := ta.withPacks()

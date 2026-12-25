@@ -17,7 +17,7 @@ import (
 	"overscan.gureet.ca/internal/source"
 )
 
-// Logo packs (D178): ZIP files of channels' logos that the administrator
+// Logo packs (D184): ZIP files of channels' logos that the administrator
 // uploads. The packs' files are kept outside the database, in the data
 // directory; the store knows them by their names there, and keeps which
 // picture of which pack each channel uses. The logopack package works that
@@ -46,7 +46,7 @@ const (
 	LogoByNameAlone = "name_alone" // its name, with no country to check it by
 )
 
-// The logos that can come first (D178), before the others in their order.
+// The logos that can come first (D184), before the others in their order.
 const (
 	LogosFromSource = "provider" // the source's, then the guide's, then a pack's
 	LogosFromGuide  = "guide"    // the guide's, then the source's, then a pack's

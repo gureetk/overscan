@@ -22,7 +22,7 @@ import (
 
 // TestPackLogos serves channels the logos that a pack has for them, scaled
 // as any logo is, checks them in the background, and lets one that is no
-// picture, or that its pack lost, give way to the channel's own (D178). A
+// picture, or that its pack lost, give way to the channel's own (D184). A
 // pack that cannot be read for now takes no logo away.
 func TestPackLogos(t *testing.T) {
 	large := encodePNG(t, solid(480, 480, color.NRGBA{40, 40, 200, 255}))

@@ -14,7 +14,7 @@ import (
 )
 
 // Pictures of logo packs, and those that the administrator chose by hand
-// (D179) for a channel in a lineup (lineup_entries.logo) or for a channel of
+// (D185) for a channel in a lineup (lineup_entries.logo) or for a channel of
 // the household's own (own_channels.logo). A choice is the picture's
 // address, as a match is.
 
@@ -148,7 +148,7 @@ func (s *Store) dropPackPicks(ctx context.Context, tx *sql.Tx, id int64, now tim
 }
 
 // ShowWithoutLogo is the list of the channels that no logo is found for
-// (D179). ShowByName, those whose logo a pack has by their names alone, and
+// (D185). ShowByName, those whose logo a pack has by their names alone, and
 // ShowByHand, those whose logo was set by hand, are named as the guides'
 // lists are (D140).
 const ShowWithoutLogo = "without"

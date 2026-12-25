@@ -242,7 +242,7 @@ type LeftOut struct {
 	// this server lacks, which are transcoded as needed (D147).
 	Transcodes int
 	// Logos counts the channels whose logo is of a pack that this server
-	// lacks, or that has it no more, which find theirs by themselves (D179).
+	// lacks, or that has it no more, which find theirs by themselves (D185).
 	Logos int
 }
 

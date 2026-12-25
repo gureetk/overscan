@@ -9,20 +9,20 @@ import (
 	"time"
 )
 
-// TestMigration0061LogoPacks upgrades a database of schema 60 whose channels
+// TestMigration0065LogoPacks upgrades a database of schema 64 whose channels
 // take their logos in every way that they could: from their source, a rule,
 // a hand, a guide of the household's own that fills a gap, one that comes
 // first, their source's guide, and none, set by hand or for want of one. It
-// checks that every logo stays as it was (D178), that the source's come
+// checks that every logo stays as it was (D184), that the source's come
 // first, and that a pack added then only fills the gap.
-func TestMigration0061LogoPacks(t *testing.T) {
+func TestMigration0065LogoPacks(t *testing.T) {
 	ctx := context.Background()
 	path := newPath(t)
-	old, err := open(ctx, path, quiet(), migrations[:60])
+	old, err := open(ctx, path, quiet(), migrations[:64])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, err := old.SchemaVersion(ctx); err != nil || v != 60 {
+	if v, err := old.SchemaVersion(ctx); err != nil || v != 64 {
 		t.Fatalf("the old database's schema: %d, %v", v, err)
 	}
 	if _, err := old.db.Exec(`
@@ -57,7 +57,7 @@ func TestMigration0061LogoPacks(t *testing.T) {
 	old.Close()
 
 	s := openTest(t, path)
-	if v, _ := s.SchemaVersion(ctx); v < 61 {
+	if v, _ := s.SchemaVersion(ctx); v < 65 {
 		t.Fatalf("the upgraded schema: %d", v)
 	}
 	want := map[string]string{"Alpha": "http://logos.example/alpha.png", "Bravo": "http://rules.example/bravo.png",

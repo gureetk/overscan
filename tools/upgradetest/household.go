@@ -56,11 +56,11 @@ type features struct {
 	// channel's main list shuffled and a block by time of day (D163).
 	own, ownBlocks bool
 	// packs is v1.5.0's, from its eleventh pre-release on: a logo pack, a
-	// country ticked for it, and packs' logos first (D178).
+	// country ticked for it, and packs' logos first (D184).
 	packs bool
 	// packPicks is v1.5.0's, from its twelfth pre-release on: logos chosen
 	// from a pack by hand, for a channel and one of the household's own, and
-	// shared logos last (D179).
+	// shared logos last (D185).
 	packPicks bool
 }
 
@@ -1080,7 +1080,7 @@ func (h *household) setUpLogos(a *admin) error {
 	return nil
 }
 
-// setUpPacks uploads a logo pack (D178) with logos for Granite News, by its
+// setUpPacks uploads a logo pack (D184) with logos for Granite News, by its
 // name alone in a country ticked, and Juniper Shop, and puts packs' logos
 // first.
 func (h *household) setUpPacks(a *admin) error {

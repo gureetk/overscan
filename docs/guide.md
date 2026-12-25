@@ -52,7 +52,7 @@ A channel's logo is, in this order: one you set by hand, in its panel on *Live T
 
 ### Logo packs
 
-A logo pack is a ZIP file of logos that you upload on *Logos* → *Add a logo pack* (D178). Overscan finds each channel's logo in it by the picture's name:
+A logo pack is a ZIP file of logos that you upload on *Logos* → *Add a logo pack* (D184). Overscan finds each channel's logo in it by the picture's name:
 
 1. The channel's guide ID: `ExampleOne.uk.png`.
 2. The channel's name and its country: `example-one-uk.png`, `uk-example-one.png`, or `example-one.png` in a folder named `uk` or `united-kingdom`. Capitals, spaces, hyphens and marks of quality such as *HD* make no difference; numbers and *+1* do.
@@ -68,7 +68,7 @@ A channel that fits none of these keeps the logo it had, rather than take a wron
 
 #### Channels without a logo
 
-*Logos* → *See the channels* lists the channels that devices show by name, for want of a logo, those whose logo a pack found by name alone, and those whose logo you set by hand. Beside a channel without one stand up to three logos of your packs with close names: *Use* gives it one, in every lineup but those where you set another by hand. Overscan never uses a close name by itself. *Choose…* shows more of them, and finds any logo of your packs by its file's or its folder's name. A channel's panel on *Live TV* has the same page behind *Choose from a pack*, there for its own lineup unless you tick every one, and so has a channel of your own on its page (D179).
+*Logos* → *See the channels* lists the channels that devices show by name, for want of a logo, those whose logo a pack found by name alone, and those whose logo you set by hand. Beside a channel without one stand up to three logos of your packs with close names: *Use* gives it one, in every lineup but those where you set another by hand. Overscan never uses a close name by itself. *Choose…* shows more of them, and finds any logo of your packs by its file's or its folder's name. A channel's panel on *Live TV* has the same page behind *Choose from a pack*, there for its own lineup unless you tick every one, and so has a channel of your own on its page (D185).
 
 A logo chosen this way comes before rules and every other logo, and stays through your sources' reads. *Undo* on the *By hand* list, or *Automatic* in the panel, lets the channel find its logo by itself again. Turning a pack off keeps the logos chosen from it; deleting it gives its channels their automatic logos back, and Overscan says first how many they are.
 

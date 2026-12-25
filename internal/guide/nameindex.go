@@ -11,7 +11,7 @@ import (
 )
 
 // Names that are close to a channel's (D140): what the suggestions of a
-// guide for a channel, and of a logo in a pack (D179), come from. They are
+// guide for a channel, and of a logo in a pack (D185), come from. They are
 // only offered, never applied.
 
 const (

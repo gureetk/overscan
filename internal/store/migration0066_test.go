@@ -8,17 +8,17 @@ import (
 	"testing"
 )
 
-// TestMigration0062SharedLogos upgrades a database of schema 61 in which
+// TestMigration0066SharedLogos upgrades a database of schema 65 in which
 // many channels of a source share a logo, and a pack has another for them,
-// and checks that each keeps the logo that it has (D179).
-func TestMigration0062SharedLogos(t *testing.T) {
+// and checks that each keeps the logo that it has (D185).
+func TestMigration0066SharedLogos(t *testing.T) {
 	ctx := context.Background()
 	path := newPath(t)
-	old, err := open(ctx, path, quiet(), migrations[:61])
+	old, err := open(ctx, path, quiet(), migrations[:65])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, err := old.SchemaVersion(ctx); err != nil || v != 61 {
+	if v, err := old.SchemaVersion(ctx); err != nil || v != 65 {
 		t.Fatalf("the old database's schema: %d, %v", v, err)
 	}
 	if _, err := old.db.Exec(`
@@ -43,7 +43,7 @@ func TestMigration0062SharedLogos(t *testing.T) {
 	old.Close()
 
 	s := openTest(t, path)
-	if v, _ := s.SchemaVersion(ctx); v < 62 {
+	if v, _ := s.SchemaVersion(ctx); v < 66 {
 		t.Fatalf("the schema after the upgrade: %d", v)
 	}
 	cs, err := s.LineupChannels(ctx, DefaultLineupID)

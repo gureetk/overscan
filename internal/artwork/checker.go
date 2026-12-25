@@ -12,7 +12,7 @@ import (
 
 // Checking whether logos load (D141). A channel's logo is its own, from
 // its source, if it loads, else its guide's, if it loads, else its logo
-// pack's (D178), or in another order; so Overscan needs to know which load
+// pack's (D184), or in another order; so Overscan needs to know which load
 // before devices ask. The checker fetches, in
 // the background and one at a time, the logos that channels choose
 // between: the own, the guide's and the pack's of every channel that has a

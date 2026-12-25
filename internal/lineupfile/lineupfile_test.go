@@ -119,7 +119,7 @@ func TestVersion4(t *testing.T) {
 }
 
 // TestPackLogos writes and reads a channel's logo from a pack, which is of
-// version 5 (D179).
+// version 5 (D185).
 func TestPackLogos(t *testing.T) {
 	f := File{Lineups: []Lineup{{Name: "Kids", Channels: []Channel{
 		{Ref: Ref{"main", "a"}, PackLogo: &PackLogo{Pack: "UK: logos", Picture: "uk/granite one #1.png", Address: "pack:1/00000001/a.png"}},

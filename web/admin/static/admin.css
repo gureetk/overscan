@@ -783,7 +783,7 @@ table.list { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .logo-field .logo-preview { flex: none; width: 7.5rem; height: 3rem; object-fit: contain; padding: 0.25rem; border-radius: 6px; background: var(--logo); }
 .logo-field input[name="logo"] { margin-top: 0.5rem; }
 .logo-field .hint + .button { margin-top: 0.5rem; }
-/* Logos to choose from the packs (D179). */
+/* Logos to choose from the packs (D185). */
 .option-list .logo-preview { flex: none; width: 7.5rem; height: 3rem; object-fit: contain; padding: 0.25rem; border-radius: 6px; background: var(--logo); }
 .choose-logo { margin: 0.5rem 0 1rem; }
 .logo-channels .logo-now { display: flex; align-items: center; gap: 0.5rem 0.75rem; }

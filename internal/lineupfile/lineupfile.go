@@ -37,7 +37,7 @@ import (
 // group's numbers_from, and a merge rule's sources and prefer: best;
 // version 3 a channel's logo set by hand (D141), version 4 a group's
 // transcode (D147), and version 5 a channel's logo chosen from a logo pack
-// (D179). A file is written as the earliest version that holds what it has,
+// (D185). A file is written as the earliest version that holds what it has,
 // so that an Overscan that reads only that version imports it too.
 const (
 	Kind    = "overscan-lineups"
@@ -138,7 +138,7 @@ type Channel struct {
 	Backups  []Ref     `yaml:"backups,omitempty"`
 }
 
-// PackLogo finds a picture in a logo pack (D179): the pack, by name, and
+// PackLogo finds a picture in a logo pack (D185): the pack, by name, and
 // where the pack holds it.
 type PackLogo struct {
 	Pack    string `yaml:"pack"`

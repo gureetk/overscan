@@ -17,7 +17,7 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// Channels' logos chosen by hand from the packs (D179): the list of channels
+// Channels' logos chosen by hand from the packs (D185): the list of channels
 // and where their logos come from, and the page where one is chosen, for a
 // channel in a lineup or for one of the household's own.
 

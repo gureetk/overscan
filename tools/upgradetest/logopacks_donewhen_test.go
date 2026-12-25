@@ -18,13 +18,13 @@ import (
 	"time"
 )
 
-// Logo packs (D178), walked end to end with this tool's fictional provider:
+// Logo packs (D184), walked end to end with this tool's fictional provider:
 // a made-up pack, uploaded on the Logos page as a browser uploads it, gives
 // a box, a Stalker client, the playlist and the Xtream login the right
 // logo of each channel that it has one for, and no wrong one of the names
 // that are nearly the same; the choice of which logos come first, a logo
 // set by hand and a pack turned off are followed; and the matches come
-// back after a restart. A logo chosen from the pack by hand (D179) follows
+// back after a restart. A logo chosen from the pack by hand (D185) follows
 // its picture into the pack's new file and goes with the pack, and a logo
 // that ten channels share gives way to the pack's once shared logos come
 // last. That an upgrade changes no logo is the rest of this tool's work.
