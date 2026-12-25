@@ -118,12 +118,37 @@ func TestGzipAndLatin1(t *testing.T) {
 	if len(c.channels) != 1 || c.channels[0].Names[0] != "Café" || len(c.programmes) != 1 || c.programmes[0].Title != "Déjà vu" {
 		t.Errorf("%+v %+v", c.channels, c.programmes)
 	}
-	r, err := Open(strings.NewReader(`<?xml version="1.0" encoding="KOI8-R"?><tv></tv>`))
-	if err != nil {
-		t.Fatal(err)
+}
+
+// A guide is read in the encoding that it declares, whatever the case of
+// its name, and one in an encoding that is not known says so.
+func TestEncodings(t *testing.T) {
+	for name, title := range map[string]struct{ sent, want string }{
+		"windows-1252": {"Caf\xe9 \x96 5 \x80", "Café – 5 €"},
+		"ISO-8859-15":  {"5 \xa4", "5 €"},
+		"iso-8859-2":   {"\xa3\xf3d\xbc", "Łódź"},
+		"Windows-1251": {"\xcd\xee\xe2\xee\xf1\xf2\xe8", "Новости"},
+		"KOI8-R":       {"\xee\xcf\xd7\xcf\xd3\xd4\xc9", "Новости"},
+		"windows-1253": {"\xcd\xdd\xe1", "Νέα"},
+		"GB2312":       {"\xc4\xe3\xba\xc3", "你好"},
+		"Shift_JIS":    {"\x83j\x83\x85\x81[\x83X", "ニュース"},
+		"utf-8":        {"Café", "Café"},
+		"UTF-16":       {"Café", "Café"}, // which it is not
+	} {
+		c, _ := parse(t, `<?xml version="1.0" encoding="`+name+`"?><tv><programme start="20261204180000" channel="a"><title>`+title.sent+
+			`</title></programme></tv>`)
+		if len(c.programmes) != 1 || c.programmes[0].Title != title.want {
+			t.Errorf("%s: %+v, want %q", name, c.programmes, title.want)
+		}
 	}
-	if _, err := Parse(r, Handler{}); err == nil {
-		t.Error("an encoding Overscan cannot read was taken")
+	for _, name := range []string{"EBCDIC-CP-GB", "iso-2022-kr", "x"} {
+		r, err := Open(strings.NewReader(`<?xml version="1.0" encoding="` + name + `"?><tv></tv>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Parse(r, Handler{}); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

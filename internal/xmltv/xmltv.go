@@ -21,6 +21,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/htmlindex"
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
+
 	"overscan.gureet.ca/internal/textclean"
 )
 
@@ -118,12 +123,15 @@ func Parse(r io.Reader, h Handler) (skipped int, err error) {
 	// encoding, and a reader on top of a reader for each: only the first
 	// counts, and the rest leave the guide read as it is.
 	declared := false
+	var refused error
 	d.CharsetReader = func(charset string, r io.Reader) (io.Reader, error) {
 		if declared {
 			return r, nil
 		}
 		declared = true
-		return charsetReader(charset, r)
+		out, err := charsetReader(charset, r)
+		refused = err
+		return out, err
 	}
 	p := &parser{d: d, in: in}
 	sawTV := false
@@ -134,6 +142,9 @@ func Parse(r io.Reader, h Handler) (skipped int, err error) {
 				return skipped, ErrNotXMLTV
 			}
 			return skipped, nil
+		}
+		if refused != nil {
+			return skipped, refused
 		}
 		if err != nil {
 			// Before the guide's tv element, what cannot be read is no
@@ -270,7 +281,7 @@ func longName(n xml.Name) bool {
 // the reader last gave a token, and fails past MaxTokenLen, so that no token
 // is held whole beyond it. It reads by the byte, so the XML reader keeps no
 // buffer of its own, and what it counts is what the token holds, to within
-// a byte; a guide in ISO-8859-1 is read through a buffer of a few KiB more.
+// a byte; a guide in another encoding is read through buffers of a few KiB more.
 type counter struct {
 	r   *bufio.Reader
 	n   int
@@ -489,37 +500,32 @@ func ParseTime(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// charsetReader reads the encodings other than UTF-8 that guides declare
-// often enough to matter: ISO-8859-1 and US-ASCII.
+// errEncoding is the error for a guide in an encoding that is not known.
+type errEncoding string
+
+func (e errEncoding) Error() string {
+	return fmt.Sprintf("the guide is in the encoding %q, which Overscan cannot read", string(e))
+}
+
+// charsetReader returns a reader of r, which is in the encoding that a
+// guide declares, as UTF-8: any of those that browsers know.
 func charsetReader(charset string, r io.Reader) (io.Reader, error) {
-	switch strings.ToLower(strings.TrimSpace(charset)) {
-	case "iso-8859-1", "iso8859-1", "latin1", "latin-1", "l1":
-		return &latin1Reader{r: r}, nil
-	case "us-ascii", "ascii", "utf8":
+	name := strings.ToLower(strings.TrimSpace(charset))
+	switch name {
+	case "iso8859-1", "latin-1":
+		name = "iso-8859-1"
+	}
+	// A guide whose declaration can be read is not in UTF-16, whatever it
+	// says, and is taken for UTF-8.
+	if strings.HasPrefix(name, "utf-16") {
 		return r, nil
 	}
-	return nil, fmt.Errorf("the guide is in %q, which Overscan cannot read", Clean(charset, 40))
-}
-
-// latin1Reader turns ISO-8859-1 into UTF-8.
-type latin1Reader struct {
-	r   io.Reader
-	buf []byte
-}
-
-func (l *latin1Reader) Read(p []byte) (int, error) {
-	if len(l.buf) == 0 {
-		var chunk [4096]byte
-		n, err := l.r.Read(chunk[:])
-		if n == 0 {
-			return 0, err
-		}
-		l.buf = l.buf[:0]
-		for _, b := range chunk[:n] {
-			l.buf = utf8.AppendRune(l.buf, rune(b))
-		}
+	e, err := htmlindex.Get(name)
+	if err != nil || e == encoding.Replacement {
+		return nil, errEncoding(Clean(charset, 40))
 	}
-	n := copy(p, l.buf)
-	l.buf = l.buf[n:]
-	return n, nil
+	if e == unicode.UTF8 {
+		return r, nil
+	}
+	return transform.NewReader(r, e.NewDecoder()), nil
 }

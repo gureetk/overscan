@@ -100,7 +100,7 @@ Overscan's own code is under the AGPL-3.0-or-later, and the conformance suites a
 | `github.com/goccy/go-yaml` | MIT | The configuration file and lineup files |
 | `golang.org/x/crypto` | BSD-3-Clause | argon2id |
 | `golang.org/x/term` | BSD-3-Clause | Reading a password at the terminal |
-| `golang.org/x/text` | BSD-3-Clause | Subtitles in older character sets |
+| `golang.org/x/text` | BSD-3-Clause | Guides and subtitles in older character sets |
 | `golang.org/x/sys` | BSD-3-Clause | Used by the modules above |
 
 Each licence allows Overscan's. The release's archive holds each module's licence in `licenses/`, copied by `tools/build-release.sh` from the modules that the binary is built from. The admin's pages ship htmx 2.0.11, under the Zero-Clause BSD licence, as `web/admin/README.md` says; the MAG page ships no code but its own. Both use the font Instrument Sans, under the SIL Open Font License, which is beside it. The tools that build the MAG page (TypeScript, Babel, Rollup, ESLint) are not shipped. `go.sum` pins every module, and `govulncheck` checks them in CI with every change.
