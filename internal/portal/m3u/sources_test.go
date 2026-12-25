@@ -13,6 +13,7 @@ import (
 
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
+	"overscan.gureet.ca/internal/store/storetest"
 )
 
 // A playlist whose account uses only some sources lists, guides and plays
@@ -55,5 +56,18 @@ func TestAccountSources(t *testing.T) {
 		if resp, _ := h.get(p); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("%s: %s", p, resp.Status)
 		}
+	}
+}
+
+// A channel whose only stream for the account cannot be read now fails, and
+// the log says why, rather than being called gone.
+func TestBackupThatCannotBeRead(t *testing.T) {
+	h := newHarness(t)
+	entry := storetest.UnreadBackup(t, h.store, h.now)
+	if resp, _ := h.get(fmt.Sprintf("/playlist/%s/%d.ts", h.token, entry)); resp.StatusCode != http.StatusInternalServerError {
+		t.Errorf("playing it: %s, want 500", resp.Status)
+	}
+	if !strings.Contains(h.logs.String(), store.ErrUnreadable.Error()) {
+		t.Errorf("the log does not say why:\n%s", h.logs.String())
 	}
 }

@@ -94,18 +94,18 @@ func TestAccountSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if own, ok := household.Sources.For(p); !ok || own.SourceID != ids["two"] || len(own.Backups) != 1 {
-		t.Errorf("household plays %+v, %v", own, ok)
+	if own, err := household.Sources.For(p); err != nil || own.SourceID != ids["two"] || len(own.Backups) != 1 {
+		t.Errorf("household plays %+v, %v", own, err)
 	}
-	got, ok := kids.Sources.For(p)
-	if !ok || got.SourceID != ids["one"] || got.ChannelID != bravo.ChannelID || got.EntryID != charlie.ID ||
+	got, err := kids.Sources.For(p)
+	if err != nil || got.SourceID != ids["one"] || got.ChannelID != bravo.ChannelID || got.EntryID != charlie.ID ||
 		got.Name != "Charlie" || len(got.Backups) != 0 {
-		t.Errorf("kids play %+v, %v", got, ok)
+		t.Errorf("kids play %+v, %v", got, err)
 	}
 	if p, err := s.PlayableEntry(ctx, delta.ID); err != nil {
 		t.Fatal(err)
-	} else if _, ok := kids.Sources.For(p); ok {
-		t.Error("kids play Delta")
+	} else if _, err := kids.Sources.For(p); !errors.Is(err, ErrNotFound) {
+		t.Errorf("kids play Delta: %v", err)
 	}
 
 	// Films and series of its sources only: none of one, then those of
@@ -226,15 +226,15 @@ func TestSourcesFor(t *testing.T) {
 		{Sources{Only: true, IDs: []int64{4}}, nil},
 		{Sources{Only: true}, nil},
 	} {
-		got, ok := tc.u.For(p)
+		got, err := tc.u.For(p)
 		if tc.want == nil {
-			if ok {
-				t.Errorf("%+v plays %v", tc.u, streams(got))
+			if !errors.Is(err, ErrNotFound) {
+				t.Errorf("%+v plays %v, %v", tc.u, streams(got), err)
 			}
 			continue
 		}
-		if !ok || !reflect.DeepEqual(streams(got), tc.want) || got.EntryID != 7 {
-			t.Errorf("%+v plays %v, %v; want %v", tc.u, streams(got), ok, tc.want)
+		if err != nil || !reflect.DeepEqual(streams(got), tc.want) || got.EntryID != 7 {
+			t.Errorf("%+v plays %v, %v; want %v", tc.u, streams(got), err, tc.want)
 		}
 	}
 	if len(p.Backups) != 3 {

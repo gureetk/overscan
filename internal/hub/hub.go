@@ -1254,15 +1254,7 @@ func (h *Hub) headLive(w http.ResponseWriter, r *http.Request, c claims, s *sess
 		if !ok {
 			return
 		}
-		u, err := h.sourcesOf(r.Context(), c.deviceID)
-		if err != nil {
-			h.sourcesFailed(w, c.deviceID, err)
-			return
-		}
-		if !slices.ContainsFunc(append([]store.PlayableEntry{entry}, entry.Backups...), func(t store.PlayableEntry) bool {
-			return u.Uses(t.SourceID)
-		}) {
-			http.Error(w, "this channel is not available", http.StatusNotFound)
+		if _, ok := h.entryFor(w, r, c.deviceID, entry, "this channel is not available"); !ok {
 			return
 		}
 		if !continuous && !c.cut && h.source(entry.SourceID).Own {

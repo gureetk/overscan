@@ -895,10 +895,20 @@ type PlayableEntry struct {
 	// Backups are the streams that the hub tries in turn when the entry's
 	// own cannot start (D109): the entry with another channel's stream.
 	Backups []PlayableEntry
+	// Unread are its backups whose address cannot be read, as after the key
+	// file is lost, until their source is given its address again (D46).
+	// The entry plays without them.
+	Unread []UnreadBackup
 
 	// groupTranscode and liveTranscode are its group's and live TV's
 	// settings, which its backups' channels follow too.
 	groupTranscode, liveTranscode sql.NullString
+}
+
+// UnreadBackup is a backup whose stream's address cannot be read.
+type UnreadBackup struct {
+	SourceID int64
+	Err      error
 }
 
 // PlayableEntry returns the lineup entry with the given ID if a device may
@@ -925,7 +935,7 @@ func (s *Store) PlayableEntry(ctx context.Context, entryID int64) (PlayableEntry
 		p.StreamURL, err = s.streamAddress(p.SourceID, p.StreamURL, sealed, sourceName, sourceType, sourceSealed)
 	}
 	if err == nil {
-		p.Backups, err = s.playableBackups(ctx, p)
+		p.Backups, p.Unread, err = s.playableBackups(ctx, p)
 	}
 	if err != nil {
 		return PlayableEntry{}, fmt.Errorf("store: lineup entry %d: %w", entryID, err)

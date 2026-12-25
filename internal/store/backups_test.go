@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"overscan.gureet.ca/internal/secrets"
 )
 
 // A lineup's channel has backups of any source, in order, which play when
@@ -104,5 +106,75 @@ func TestBackups(t *testing.T) {
 	// And an empty list removes them.
 	if err := s.SetEntryBackups(ctx, DefaultLineupID, alpha.ID, nil); err != nil {
 		t.Error(err)
+	}
+}
+
+// A backup whose address cannot be read, as after the key file is lost and
+// its source has not been given its address again, does not keep its channel
+// from playing (D46).
+func TestBackupThatCannotBeRead(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC)
+	ids := addSources(t, s, testSource("main", 1, NumbersPlaylist), testSource("one", 1, NumbersPlaylist), testSource("two", 1, NumbersPlaylist))
+	apply(t, s, ids["main"], at, grouped("Alpha/News"))
+	apply(t, s, ids["one"], at, grouped("Alpha HD/News"))
+	apply(t, s, ids["two"], at, grouped("Alpha SD/News"))
+	alpha := entryIn(t, s, DefaultLineupID, "Alpha")
+	hd, sd := entryIn(t, s, DefaultLineupID, "Alpha HD"), entryIn(t, s, DefaultLineupID, "Alpha SD")
+	if err := s.SetEntryBackups(ctx, DefaultLineupID, alpha.ID, []int64{hd.ID, sd.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// With a new key, main and two are read again, and one is not yet.
+	s.UseKey(secrets.NewRandomBox())
+	apply(t, s, ids["main"], at.Add(time.Hour), grouped("Alpha/News"))
+	apply(t, s, ids["two"], at.Add(time.Hour), grouped("Alpha SD/News"))
+	p, err := s.PlayableEntry(ctx, alpha.ID)
+	if err != nil {
+		t.Fatalf("a channel with a backup that cannot be read does not play: %v", err)
+	}
+	if len(p.Backups) != 1 || p.Backups[0].ChannelID != sd.ChannelID {
+		t.Errorf("backups that play: %+v", p.Backups)
+	}
+	if len(p.Unread) != 1 || p.Unread[0].SourceID != ids["one"] || !errors.Is(p.Unread[0].Err, ErrUnreadable) {
+		t.Errorf("backups that cannot be read: %+v", p.Unread)
+	}
+	// An account that uses only the source that cannot be read finds the
+	// channel unreadable, not gone.
+	only := func(name string) Account {
+		return Account{ID: 1, LineupID: DefaultLineupID, Sources: Sources{Only: true, IDs: []int64{ids[name]}}}
+	}
+	if err := s.AccountSees(ctx, only("one"), alpha.ID); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("an account of a source that cannot be read: %v", err)
+	}
+	if err := s.AccountSees(ctx, only("two"), alpha.ID); err != nil {
+		t.Errorf("an account of a source that can: %v", err)
+	}
+	// For an account that uses some of them, it names only what is theirs.
+	for _, tc := range []struct {
+		use    []string
+		unread int
+		want   error
+	}{
+		{nil, 0, ErrNotFound},
+		{[]string{"one"}, 0, ErrUnreadable},
+		{[]string{"two"}, 0, nil},
+		{[]string{"one", "two"}, 1, nil},
+		{[]string{"main"}, 0, nil},
+		{[]string{"main", "one"}, 1, nil},
+	} {
+		u := Sources{Only: true}
+		for _, name := range tc.use {
+			u.IDs = append(u.IDs, ids[name])
+		}
+		got, err := u.For(p)
+		if !errors.Is(err, tc.want) || len(got.Unread) != tc.unread {
+			t.Errorf("an account of %v plays %+v, %v", tc.use, got, err)
+		}
+	}
+	// Its own address must still be readable.
+	if _, err := s.PlayableEntry(ctx, hd.ID); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("a channel whose own address cannot be read: %v", err)
 	}
 }
