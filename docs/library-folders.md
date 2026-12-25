@@ -91,4 +91,4 @@ Text subtitles beside a film or an episode show on the box (D69): SubRip (`.srt`
 - `default`;
 - anything else, as the track's title, such as `Commentary`.
 
-On the box, Blue while a film plays lists them, with the ones in the file itself when the box plays the file as it is. A file in UTF-8 or UTF-16 is read as it is; one in an older code page is read in the one its language used (Windows-1251 for Russian, Windows-1250 for Polish and so on), and otherwise Windows-1252. Subtitles made of pictures (`.sub` and `.idx`, `.sup`) are not shown.
+On the box, Blue while a film plays lists them, with the ones in the file itself when the box plays the file as it is. A file in UTF-8 or UTF-16 is read as it is; one in an older code page is read in the one its language used (Windows-1251 for Russian, Windows-1250 for Polish, Shift JIS for Japanese, GBK or Big5 for Chinese, by which of the two it looks like, and so on), and otherwise Windows-1252. Subtitles made of pictures (`.sub` and `.idx`, `.sup`) are not shown.
