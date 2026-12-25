@@ -35,7 +35,7 @@ Since rules match what the source says, one rule's renaming or regrouping never 
 |---|---|---|
 | `include` | Show them | Shows the channels, even in a hidden group. |
 | `exclude` | Hide them | Hides them. |
-| `rename` | Rename them | Gives them a new name, or replaces text in their names, as the rules before it left them. The text to replace is matched whatever its case; between slashes it is a regular expression, and `$1` in what replaces it is its first group. A name that would be empty stays as it was. |
+| `rename` | Rename them | Gives them a new name, or replaces text in their names, as the rules before it left them. The text to replace is matched whatever its case; between slashes it is a regular expression, and `$1` in what replaces it is its first group. A name that would be empty stays as it was, and one of more than 200 characters is cut there. |
 | `regroup` | Move them to a group | Moves them to the lineup's group of that name, whatever its case, or else to a new group, which goes again once nothing is in it. |
 | `renumber` | Number them | Numbers them in a row from a first number, in their order. The channels that it numbered keep their numbers as others come, after them. Numbers pinned by hand are skipped, and channels that held the others get new numbers after the highest, as new channels do. |
 | `logo` | Give them a logo | Gives them the logo at an http or https address, which devices then load: it must be one that they can reach. |

@@ -588,35 +588,44 @@ func (m *Manager) At(ctx context.Context, id int64, t time.Time) (store.OwnProgr
 
 // Card returns the file of a channel's card in form f: its logo, where it
 // has one that loads, in the middle of a plain ground, as a PNG picture of
-// the form's size, which it draws the first time.
+// the form's size, which it draws the first time. A card without the logo
+// that the channel has goes by a name of its own, so that the logo is
+// looked for again for the next card.
 func (m *Manager) Card(ctx context.Context, id int64, f Form) (string, error) {
 	c, err := m.st.OwnChannel(ctx, id)
 	if err != nil {
 		return "", err
 	}
-	logo := ""
-	if c.Logo != "" {
-		logo = artwork.Key(c.Logo)[:12]
-	}
 	prefix := strconv.FormatInt(id, 10) + "-"
-	name := prefix + strconv.Itoa(f.Width) + "x" + strconv.Itoa(f.Height) + "-" + logo + ".png"
+	form := prefix + strconv.Itoa(f.Width) + "x" + strconv.Itoa(f.Height)
+	name := form + "-plain.png"
+	var logo image.Image
+	var noLogo error
+	if c.Logo != "" && m.art != nil {
+		withLogo := form + "-logo-" + artwork.Key(c.Logo)[:12] + ".png"
+		if path := filepath.Join(m.dir, withLogo); isFile(path) {
+			return path, nil
+		}
+		if logo, noLogo = m.logo(ctx, c.Logo, f); noLogo == nil {
+			name = withLogo
+		}
+	}
 	path := filepath.Join(m.dir, name)
-	if _, err := os.Stat(path); err == nil {
+	if logo == nil && isFile(path) {
 		return path, nil
+	}
+	if noLogo != nil {
+		m.log.Info("a channel's card is drawn without its logo, which does not load", "channel", c.Name, "error", noLogo)
 	}
 	if err := os.MkdirAll(m.dir, 0o700); err != nil {
 		return "", err
 	}
 	img := image.NewRGBA(image.Rect(0, 0, f.Width, f.Height))
 	draw.Draw(img, img.Bounds(), image.NewUniform(ground), image.Point{}, draw.Src)
-	if c.Logo != "" && m.art != nil {
-		if pic, err := m.logo(ctx, c.Logo, f); err != nil {
-			m.log.Info("a channel's card is drawn without its logo, which does not load", "channel", c.Name, "error", err)
-		} else {
-			b := pic.Bounds()
-			at := image.Pt((f.Width-b.Dx())/2, (f.Height-b.Dy())/2)
-			draw.Draw(img, b.Sub(b.Min).Add(at), pic, b.Min, draw.Over)
-		}
+	if logo != nil {
+		b := logo.Bounds()
+		at := image.Pt((f.Width-b.Dx())/2, (f.Height-b.Dy())/2)
+		draw.Draw(img, b.Sub(b.Min).Add(at), logo, b.Min, draw.Over)
 	}
 	var out bytes.Buffer
 	if err := png.Encode(&out, img); err != nil {
@@ -648,6 +657,11 @@ func (m *Manager) Card(ctx context.Context, id int64, f Form) (string, error) {
 		}
 	}
 	return path, nil
+}
+
+func isFile(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // logo returns a channel's logo, fetched once, scaled down to fit half

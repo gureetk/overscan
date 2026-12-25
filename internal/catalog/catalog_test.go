@@ -281,6 +281,27 @@ func TestRefreshFromFile(t *testing.T) {
 	}
 }
 
+// One entry with a line that is too long costs a playlist that entry, not
+// the others, and the log counts it.
+func TestPlaylistWithALongLine(t *testing.T) {
+	h := newHarness(t)
+	long := "#EXTINF:-1 tvg-logo=\"data:image/png;base64," + strings.Repeat("A", 100<<10) + "\",Bravo\nhttp://streams.example/b.ts\n"
+	h.body.Store("#EXTM3U\n#EXTINF:-1,Alpha\nhttp://streams.example/a.ts\n" + long + "#EXTINF:-1,Charlie\nhttp://streams.example/c.ts\n")
+	if _, err := h.r.Refresh(context.Background(), h.source(), h.srcID); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := h.channelNames(), []string{"Alpha", "Charlie"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("channels %v, want %v", got, want)
+	}
+	if !strings.Contains(h.logs.String(), "skipped=1") {
+		t.Errorf("the log does not count what was left out: %s", h.logs)
+	}
+	h.body.Store("#EXTM3U\n" + long)
+	if _, err := h.r.Test(context.Background(), h.source()); err == nil || !strings.Contains(err.Error(), "longer than 64 KiB") {
+		t.Errorf("a playlist of nothing else: %v", err)
+	}
+}
+
 func TestPlaylistFileMustBeRegular(t *testing.T) {
 	h := newHarness(t)
 	dir := t.TempDir()

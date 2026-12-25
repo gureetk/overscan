@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestCheck(t *testing.T) {
@@ -164,6 +165,26 @@ func TestRename(t *testing.T) {
 		if got := fn(tc.name); got != tc.want {
 			t.Errorf("%+v on %q = %q, want %q", tc.rule, tc.name, got, tc.want)
 		}
+	}
+}
+
+// Rules that each make a name longer make none of more than 200 characters,
+// and a longer one that a source gives stays as it is where a rule changes
+// nothing in it.
+func TestRenameKeepsNamesShort(t *testing.T) {
+	grow, err := CompileRename(Rule{Action: Rename, Replace: "é", With: strings.Repeat("é", 150)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "Café"
+	for range 3 {
+		name = grow(name)
+	}
+	if want := "Caf" + strings.Repeat("é", 197); name != want {
+		t.Errorf("%d characters: %.40q", utf8.RuneCountInString(name), name)
+	}
+	if long := strings.Repeat("a", 300); grow(long) != long {
+		t.Error("a long name that the rule does not change is cut")
 	}
 }
 
