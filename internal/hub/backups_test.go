@@ -274,3 +274,57 @@ func TestSourcesOfAnAccount(t *testing.T) {
 		t.Errorf("the log does not say why:\n%s", h.logs.String())
 	}
 }
+
+// A channel plays without a backup whose address cannot be read, and the log
+// says so.
+func TestBackupThatCannotBeRead(t *testing.T) {
+	h := backupHarness(t)
+	h.backups("one:live/1", "two:live/2")
+	ctx := context.Background()
+	entry := h.entries["one:live/1"]
+	h.hub.store.UseKey(secrets.NewRandomBox())
+	if _, err := h.hub.store.ApplyCatalog(ctx, entry.SourceID, []store.CatalogChannel{
+		{IdentityKey: "/live/1", Name: "one:live/1", StreamURL: entry.StreamURL}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	want := `msg="a channel's backup cannot be read, so the channel plays without it" channel=one:live/1 source=two`
+	sam, devs := h.accountDevices("Sam", 0, "00:1A:79:00:00:01")
+	// An account that does not use the backup's source has no use for the
+	// news.
+	if err := h.hub.store.SetAccountSources(ctx, sam, store.Sources{Only: true, IDs: []int64{entry.SourceID}}); err != nil {
+		t.Fatal(err)
+	}
+	h.play(h.link(devs[0], "one:live/1")).Body.Close()
+	h.waitIdle()
+	if logs := h.logs.String(); strings.Contains(logs, want) {
+		t.Errorf("an account that does not use two is told of its backup:\n%s", logs)
+	}
+	if err := h.hub.store.SetAccountSources(ctx, sam, store.EverySource); err != nil {
+		t.Fatal(err)
+	}
+	h.play(h.link(devs[0], "one:live/1")).Body.Close()
+	h.waitIdle()
+	if logs := h.logs.String(); !strings.Contains(logs, want) {
+		t.Errorf("logs lack %s:\n%s", want, logs)
+	}
+	// One that uses only the backup's source is told that the channel fails,
+	// not that there is none, for its headers alone too.
+	if err := h.hub.store.SetAccountSources(ctx, sam, store.Sources{Only: true, IDs: []int64{h.entries["two:live/2"].SourceID}}); err != nil {
+		t.Fatal(err)
+	}
+	link := h.link(devs[0], "one:live/1")
+	head, err := http.Head(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head.Body.Close()
+	resp := get(t, link)
+	resp.Body.Close()
+	if head.StatusCode != http.StatusInternalServerError || resp.StatusCode != http.StatusInternalServerError {
+		t.Errorf("a channel of a backup that cannot be read: %s, and its headers %s", resp.Status, head.Status)
+	}
+	if logs := h.logs.String(); !strings.Contains(logs, `msg="cannot look up a channel" channel=one:live/1`) ||
+		!strings.Contains(logs, store.ErrUnreadable.Error()) {
+		t.Errorf("the log does not say why:\n%s", logs)
+	}
+}

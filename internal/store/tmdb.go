@@ -126,13 +126,17 @@ type TMDBTitle struct {
 	// and a series' seasons.
 	Details TitleDetails
 	// Episodes are a series' episodes, read once a device opened it.
-	Episodes  []TMDBEpisode
-	CheckedAt time.Time
+	Episodes []TMDBEpisode
+	// AskedSeasons says when TMDB was last asked for a season's episodes,
+	// by the season's number.
+	AskedSeasons map[int]time.Time
+	CheckedAt    time.Time
 }
 
 type tmdbStored struct {
-	Details  TitleDetails  `json:"details"`
-	Episodes []TMDBEpisode `json:"episodes,omitempty"`
+	Details  TitleDetails      `json:"details"`
+	Episodes []TMDBEpisode     `json:"episodes,omitempty"`
+	Asked    map[int]time.Time `json:"asked_seasons,omitempty"`
 }
 
 // TMDBTitles returns what TMDB says of a source's films or series, by their
@@ -181,7 +185,7 @@ func scanTMDB(row rowScanner, key *string) (TMDBTitle, error) {
 	}
 	var stored tmdbStored
 	if err := json.Unmarshal([]byte(details), &stored); err == nil {
-		t.Details, t.Episodes = stored.Details, stored.Episodes
+		t.Details, t.Episodes, t.AskedSeasons = stored.Details, stored.Episodes, stored.Asked
 	}
 	t.CheckedAt = time.Unix(checked, 0)
 	return t, nil
@@ -189,7 +193,7 @@ func scanTMDB(row rowScanner, key *string) (TMDBTitle, error) {
 
 // SetTMDBTitle keeps what TMDB says of a source's film or series.
 func (s *Store) SetTMDBTitle(ctx context.Context, sourceID int64, kind, key string, t TMDBTitle) error {
-	data, err := json.Marshal(tmdbStored{Details: t.Details, Episodes: t.Episodes})
+	data, err := json.Marshal(tmdbStored{Details: t.Details, Episodes: t.Episodes, Asked: t.AskedSeasons})
 	if err != nil {
 		return err
 	}

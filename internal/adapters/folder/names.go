@@ -62,8 +62,10 @@ func skipFolder(name string) bool {
 	return skippedFolders[strings.ToLower(name)]
 }
 
-// extraSuffixes end the names of a title's extras that sit beside it.
-var extraSuffixes = []string{"-trailer", "-sample", "-scene", "-clip", "-interview", "-behindthescenes",
+// extraSuffixes end the names of a title's extras that sit beside it. Most
+// need the hyphen: after a dot or an underscore, which stand for a space, the
+// word belongs to a title, as in The.Interview.
+var extraSuffixes = []string{"-trailer", ".trailer", "_trailer", "-sample", ".sample", "_sample", "-scene", "-clip", "-interview", "-behindthescenes",
 	"-deleted", "-deletedscene", "-featurette", "-short", "-other", "-extra"}
 
 // isExtra reports whether a video, by its name without the extension, is a
@@ -74,8 +76,7 @@ func isExtra(name string) bool {
 		return true
 	}
 	for _, s := range extraSuffixes {
-		if strings.HasSuffix(lower, s) || strings.HasSuffix(lower, strings.Replace(s, "-", ".", 1)) ||
-			strings.HasSuffix(lower, strings.Replace(s, "-", "_", 1)) {
+		if strings.HasSuffix(lower, s) {
 			return true
 		}
 	}

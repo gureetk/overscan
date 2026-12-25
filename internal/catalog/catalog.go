@@ -666,6 +666,13 @@ func (r *Refresher) read(ctx context.Context, src source.Settings, id int64) (re
 	if err != nil {
 		return readResult{}, err
 	}
+	if n := header.TooLong; n > 0 {
+		if len(entries) == 0 {
+			return readResult{}, fmt.Errorf("the playlist's entries have lines longer than %d KiB", m3u.MaxLineLen>>10)
+		}
+		r.log.Warn("entries of a playlist are left out: their lines are too long", "source", src.Name, "entries", n, "longest_kib", m3u.MaxLineLen>>10)
+		skipped += n
+	}
 	fields := make([]keyFields, len(entries))
 	for i, e := range entries {
 		name := e.Title

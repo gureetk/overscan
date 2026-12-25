@@ -93,7 +93,10 @@ func TestSeasonsAndNumbers(t *testing.T) {
 
 func TestExtrasAndFolders(t *testing.T) {
 	for in, want := range map[string]bool{"Film-trailer": true, "Film.trailer": true, "film_sample": true, "sample": true,
-		"Film-behindthescenes": true, "Film": false, "Trailer Park": false, "The Sample Man": false} {
+		"Film-behindthescenes": true, "Film": false, "Trailer Park": false, "The Sample Man": false,
+		"The.Long.Field.2024.1080p.sample": true, "Film-interview": true, "Film-other": true, "Film-short": true,
+		"The.Interview": false, "The_Long_Short": false, "Some.Other": false, "The.Last.Scene": false,
+		"Coastline.S01E02.The.Interview": false, "Coastline_S01E03_The_Other": false} {
 		if got := isExtra(in); got != want {
 			t.Errorf("isExtra(%q) = %v", in, got)
 		}
