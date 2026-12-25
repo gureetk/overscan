@@ -71,7 +71,7 @@ func (a *Admin) pageWithin(limit int64, fn signedInFn) http.Handler {
 					_ = r.MultipartForm.RemoveAll()
 				}
 			}()
-			if limit > maxFormBytes {
+			if limit > maxFormBytes && isMultipart(r) {
 				r.Body = a.unhurried(w, r.Body)
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
