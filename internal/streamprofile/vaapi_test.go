@@ -51,6 +51,10 @@ func TestHardwareArgs(t *testing.T) {
 				"-c:v h264_vaapi -profile:v high -rc_mode VBR -b:v 2250k -maxrate 3000k -bufsize 6000k ",
 				"-c:a aac -b:a 128k -ac 2 "},
 			[]string{"fps=", "libx264", "-level"}},
+		{"not interlaced", steady, Hardware{Device: dev, ICQ: true, Filters: true, Decode: true, Rate: true, Progressive: true},
+			[]string{"-vf deinterlace_vaapi=rate=frame:auto=1,scale_vaapi=format=nv12 "}, []string{"fps="}},
+		{"not interlaced, filters in software", steady, Hardware{Device: dev, ICQ: true, Progressive: true},
+			[]string{"-vf bwdif=mode=send_frame:deint=interlaced,format=nv12,hwupload "}, []string{"fps="}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

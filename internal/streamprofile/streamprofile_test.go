@@ -51,7 +51,7 @@ func TestArgsWithFFmpeg(t *testing.T) {
 		if !p.Transcodes() {
 			continue
 		}
-		cmd := exec.CommandContext(ctx, ffmpeg, p.Args()...)
+		cmd := exec.CommandContext(ctx, ffmpeg, p.Args(false)...)
 		cmd.Stdin = bytes.NewReader(source)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -134,7 +134,7 @@ func TestCheck(t *testing.T) {
 // The fixed profiles' arguments are what they have been since D110.
 func TestFixedArgs(t *testing.T) {
 	p, _ := Find("h264-720p")
-	got := strings.Join(p.Args(), " ")
+	got := strings.Join(p.Args(false), " ")
 	want := "-hide_banner -nostdin -nostats -loglevel warning -protocol_whitelist pipe -fflags +genpts " +
 		"-analyzeduration 2000000 -probesize 4000000 -f mpegts -i pipe:0 -map 0:v:0? -map 0:a:0? " +
 		"-vf bwdif=deint=interlaced,scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p " +
@@ -142,6 +142,11 @@ func TestFixedArgs(t *testing.T) {
 		"-force_key_frames expr:gte(t,n_forced*2) -c:a aac -b:a 128k -ac 2 -max_interleave_delta 2000000 -f mpegts pipe:1"
 	if got != want {
 		t.Errorf("h264-720p's arguments changed:\n got %s\nwant %s", got, want)
+	}
+	// A picture that is known not to be interlaced keeps its rate.
+	got, want = strings.Join(p.Args(true), " "), strings.Replace(want, "bwdif=deint", "bwdif=mode=send_frame:deint", 1)
+	if got != want {
+		t.Errorf("h264-720p's arguments for a picture that is not interlaced:\n got %s\nwant %s", got, want)
 	}
 }
 
@@ -165,11 +170,14 @@ func TestMadeArgs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := strings.Join(p.Args(), " ")
+		got := strings.Join(p.Args(false), " ")
 		for _, w := range c.want {
 			if !strings.Contains(got, w) {
 				t.Errorf("%s: %q not in %s", p.Name, w, got)
 			}
+		}
+		if got := strings.Join(p.Args(true), " "); strings.Contains(got, "send_field") || strings.Contains(got, "send_frame") != p.Deinterlace {
+			t.Errorf("%s: of a picture that is not interlaced: %s", p.Name, got)
 		}
 		if !strings.HasPrefix(got, "-hide_banner -nostdin -nostats -loglevel warning -protocol_whitelist pipe ") ||
 			!strings.Contains(got, " -force_key_frames expr:gte(t,n_forced*2) ") ||
@@ -227,7 +235,7 @@ func TestMadeArgsWithFFmpeg(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(ctx, ffmpeg, p.Args()...)
+		cmd := exec.CommandContext(ctx, ffmpeg, p.Args(false)...)
 		cmd.Stdin = bytes.NewReader(source)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -272,5 +280,47 @@ func TestMadeArgsWithFFmpeg(t *testing.T) {
 		if !slices.Equal(sound, c.sound) || !slices.Equal(channels, c.channels) {
 			t.Errorf("%s: sound %v %v, want %v %v", p.Name, sound, channels, c.sound, c.channels)
 		}
+	}
+}
+
+// A transcode of a picture that is known not to be interlaced states the
+// level that its rate needs, and not that of twice the rate, which the filter
+// that deinterlaces states.
+func TestProgressiveKeepsItsLevelWithFFmpeg(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg")
+	}
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("no ffprobe")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	source, err := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error",
+		"-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=25", "-t", "2", "-c:v", "libx264", "-preset", "ultrafast",
+		"-pix_fmt", "yuv420p", "-f", "mpegts", "pipe:1").Output()
+	if err != nil {
+		t.Fatalf("making the source: %v", err)
+	}
+	made, err := Check(Profile{Name: "made", MaxLines: 1080, Deinterlace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, ffmpeg, made.Args(true)...)
+	cmd.Stdin = bytes.NewReader(source)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := exec.CommandContext(ctx, ffprobe, "-v", "error", "-select_streams", "v", "-show_entries", "stream=level", "-of", "csv=p=0", "pipe:0")
+	probe.Stdin = bytes.NewReader(out)
+	data, err := probe.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1080 lines at 25 pictures a second are level 4.0, and at 50 level 4.2.
+	if level := strings.Fields(string(data)); len(level) == 0 || level[0] != "40" {
+		t.Errorf("level %q, want 40", level)
 	}
 }

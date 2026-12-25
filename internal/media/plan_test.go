@@ -306,7 +306,7 @@ func TestEncodeArgs(t *testing.T) {
 	want := "-hide_banner -loglevel warning -protocol_whitelist http,tcp -format_whitelist " + formatWhitelist +
 		" -nostdin -nostats -fflags +genpts -ss 61.500 -i http://127.0.0.1:9/in/abc" +
 		" -map 0:0 -c:v libx264 -preset veryfast -crf 21 -maxrate 8M -bufsize 16M -profile:v high -level:v 4.1" +
-		" -vf scale=1920:1080,format=yuv420p" +
+		" -vf bwdif=mode=send_frame:deint=interlaced,scale=1920:1080,format=yuv420p" +
 		" -map 0:1 -c:a:0 ac3 -ac:a:0 6 -b:a:0 448k -max_muxing_queue_size 4096 -f mpegts pipe:1"
 	if got != want {
 		t.Errorf("Args =\n%s\nwant\n%s", got, want)
@@ -314,13 +314,13 @@ func TestEncodeArgs(t *testing.T) {
 	plan.ToneMap, plan.FrameRate = true, 59.94
 	got = strings.Join(plan.Args("in", 0), " ")
 	if strings.Contains(got, "-ss") || !strings.Contains(got, "-level:v 4.2") ||
-		!strings.Contains(got, " -vf zscale=w=1920:h=1080:f=bilinear,zscale=t=linear:npl=100:p=bt709,format=gbrpf32le,"+
+		!strings.Contains(got, " -vf bwdif=mode=send_frame:deint=interlaced,zscale=w=1920:h=1080:f=bilinear,zscale=t=linear:npl=100:p=bt709,format=gbrpf32le,"+
 			"tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p ") ||
 		!strings.Contains(got, "-color_primaries bt709 -color_trc bt709 -colorspace bt709") {
 		t.Errorf("HDR at 60 pictures a second: %s", got)
 	}
 	plan.ToneMap, plan.Width, plan.Height = false, 0, 0
-	if got := strings.Join(plan.Args("in", 0), " "); !strings.Contains(got, " -vf format=yuv420p ") {
+	if got := strings.Join(plan.Args("in", 0), " "); !strings.Contains(got, " -vf bwdif=mode=send_frame:deint=interlaced,format=yuv420p ") {
 		t.Errorf("without a size: %s", got)
 	}
 }
@@ -364,5 +364,43 @@ func TestHardwareArgs(t *testing.T) {
 	}
 	if strings.Contains(got, "-hwaccel") || strings.Contains(got, "-ss") {
 		t.Errorf("args %s", got)
+	}
+}
+
+// A transcode makes a picture of each field only of an interlaced video, and
+// fits the picture of one that was filmed upright as it is shown.
+func TestScanAndTurn(t *testing.T) {
+	made, err := streamprofile.Check(streamprofile.Profile{Name: "made", MaxLines: 720, Deinterlace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steady := made
+	steady.FrameRate = streamprofile.RateAtMost
+	plain := video("hevc", 1920, 1080, 8)
+	fields, upright := plain, plain
+	fields.Interlaced, upright.Turned = true, true
+	for _, c := range []struct {
+		name   string
+		video  Stream
+		prof   streamprofile.Profile
+		filter string
+	}{
+		{"needed", plain, streamprofile.Profile{}, "bwdif=mode=send_frame:deint=interlaced,scale=1920:1080,format=yuv420p"},
+		{"needed, interlaced", fields, streamprofile.Profile{}, "bwdif=mode=send_frame:deint=interlaced,scale=1920:1080,format=yuv420p"},
+		{"needed, upright", upright, streamprofile.Profile{}, "bwdif=mode=send_frame:deint=interlaced,scale=608:1080,format=yuv420p"},
+		{"always", plain, made, "bwdif=mode=send_frame:deint=interlaced,scale=1280:720,format=yuv420p"},
+		{"always, interlaced", fields, made, "bwdif=mode=send_field:deint=interlaced,scale=1280:720,format=yuv420p"},
+		{"always, interlaced, at most 30", fields, steady,
+			"bwdif=mode=send_frame:deint=interlaced," + streamprofile.HalfFast + ",scale=1280:720,format=yuv420p"},
+		{"always, upright", upright, made, "bwdif=mode=send_frame:deint=interlaced,scale=406:720,format=yuv420p"},
+	} {
+		info := file("matroska,webm", c.video, sound("ac3", 6, "eng"))
+		plan := EncodePlan(info, MAG322, false)
+		if c.prof.Made {
+			plan = ProfilePlan(info, MAG322, c.prof, false)
+		}
+		if got := strings.Join(plan.Args("in", 0), " "); !strings.Contains(got, " -vf "+c.filter+" ") {
+			t.Errorf("%s: want %s in\n%s", c.name, c.filter, got)
+		}
 	}
 }

@@ -16,7 +16,7 @@ const probed = `{
     "streams": [
         {"index": 0, "codec_name": "h264", "profile": "High 10", "codec_type": "video", "width": 1920, "height": 1080,
          "pix_fmt": "yuv420p10le", "r_frame_rate": "24000/1001", "avg_frame_rate": "24000/1001",
-         "disposition": {"default": 1, "attached_pic": 0}, "tags": {"DURATION": "00:00:12.000000000"}},
+         "field_order": "progressive", "disposition": {"default": 1, "attached_pic": 0}, "tags": {"DURATION": "00:00:12.000000000"}},
         {"index": 1, "codec_name": "dts", "profile": "DTS-HD MA", "codec_type": "audio", "sample_rate": "48000", "channels": 6,
          "channel_layout": "5.1(side)", "disposition": {"default": 1, "forced": 0}, "tags": {"language": "eng", "title": "Surround"}},
         {"index": 2, "codec_name": "aac", "profile": "LC", "codec_type": "audio", "channels": 2,
@@ -198,5 +198,33 @@ func TestCleanTakesDirectionMarksOut(t *testing.T) {
 	const marked = "Eve\u202ening \u2066News\u2069\u200f"
 	if got := clean(marked, 100); got != "Evening News" {
 		t.Errorf("got %+q", got)
+	}
+}
+
+// What ffprobe says of how a video was filmed: in fields or not, and
+// upright or not.
+func TestParseProbeScanAndTurn(t *testing.T) {
+	for _, c := range []struct {
+		codec, more        string
+		interlaced, turned bool
+	}{
+		{"h264", `"field_order": "progressive"`, false, false},
+		{"h264", `"field_order": "tt"`, true, false},
+		{"mpeg2video", `"field_order": "bt"`, true, false},
+		// ffprobe does not say it of every codec.
+		{"mpeg4", `"level": 1`, false, false},
+		{"h264", `"field_order": "progressive", "side_data_list": [{"side_data_type": "Display Matrix", "rotation": -90}]`, false, true},
+		{"h264", `"field_order": "progressive", "side_data_list": [{"side_data_type": "Display Matrix", "rotation": 270}]`, false, true},
+		{"h264", `"field_order": "progressive", "side_data_list": [{"side_data_type": "Display Matrix", "rotation": 180}]`, false, false},
+		{"h264", `"field_order": "progressive", "side_data_list": [{"rotation": "x"}, {"side_data_type": "CPB properties"}]`, false, false},
+	} {
+		info, err := ParseProbe([]byte(`{"streams": [{"index": 0, "codec_name": "` + c.codec + `", "codec_type": "video",
+			"width": 1920, "height": 1080, ` + c.more + `}], "format": {"format_name": "avi"}}`))
+		if err != nil {
+			t.Fatalf("%s: %v", c.more, err)
+		}
+		if v := info.First(Video); v.Interlaced != c.interlaced || v.Turned != c.turned {
+			t.Errorf("%s, %s: interlaced %v, turned %v", c.codec, c.more, v.Interlaced, v.Turned)
+		}
 	}
 }

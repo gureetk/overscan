@@ -409,16 +409,17 @@ func (a *Admin) schedule(ctx context.Context, entryID int64, start time.Time) (s
 	if err != nil {
 		return store.Recording{}, err
 	}
-	if !p.Stop.After(a.now()) {
+	now := a.now()
+	if !p.Stop.After(now) {
 		return store.Recording{}, badEdit(http.StatusConflict, "programme_ended", "The programme has ended.")
 	}
-	rec, err := a.store.ScheduleRecording(ctx, store.Recording{AccountID: householdAccount, EntryID: entryID,
-		Channel: entry.Name, Title: p.Title, Start: p.Start, Stop: p.Stop, CreatedAt: a.now()})
+	rec, err := a.store.ScheduleProgramme(ctx, store.Recording{AccountID: householdAccount, EntryID: entryID,
+		Channel: entry.Name, Title: p.Title, Start: p.Start, Stop: p.Stop, CreatedAt: now}, now)
+	if errors.Is(err, store.ErrRecorded) {
+		return rec, badEdit(http.StatusConflict, "recorded", "The programme has been recorded already.")
+	}
 	if err != nil {
 		return rec, err
-	}
-	if rec.State == store.RecordingDone {
-		return rec, badEdit(http.StatusConflict, "recorded", "The programme has been recorded already.")
 	}
 	a.log.Info("a recording scheduled in the admin", "title", rec.Title, "channel", rec.Channel,
 		"start", rec.Start.UTC().Format(time.DateTime))

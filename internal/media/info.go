@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,9 +36,10 @@ const (
 )
 
 // ProbeVersion is the version of what ParseProbe reads of a file. A file
-// read by an older version is read again: version 2 added a video's
-// dynamic range and frame rate, which a transcode needs (D73).
-const ProbeVersion = 2
+// read by an older version is read again before it is transcoded: version 2
+// added a video's dynamic range and frame rate (D73), and version 3 whether
+// it is interlaced or turned.
+const ProbeVersion = 3
 
 // Info is what a file holds, as ffprobe reads it.
 type Info struct {
@@ -83,6 +85,22 @@ type Stream struct {
 	HDR string `json:"hdr,omitempty"`
 	// FrameRate is a video's pictures a second, 0 if not known.
 	FrameRate float64 `json:"fps,omitempty"`
+	// Interlaced says that a video's pictures are of two fields each, as
+	// ffprobe says of its first ones. It does not say it of every codec,
+	// and later pictures may be otherwise.
+	Interlaced bool `json:"interlaced,omitempty"`
+	// Turned says that a player turns the picture a quarter, as of a video
+	// that a phone filmed upright. ffmpeg turns it too where it decodes in
+	// software, so that its height is Width, and its width Height.
+	Turned bool `json:"turned,omitempty"`
+}
+
+// shown returns the size of a video's picture as it is shown.
+func (s Stream) shown() (width, height int) {
+	if s.Turned {
+		return s.Height, s.Width
+	}
+	return s.Width, s.Height
 }
 
 // High dynamic ranges, by their transfer function.
@@ -95,17 +113,21 @@ const (
 // that Info takes. Numbers that ffprobe writes as strings are strings here.
 type probeOutput struct {
 	Streams []struct {
-		Index       int               `json:"index"`
-		CodecName   string            `json:"codec_name"`
-		CodecType   string            `json:"codec_type"`
-		Profile     string            `json:"profile"`
-		Width       int               `json:"width"`
-		Height      int               `json:"height"`
-		PixFmt      string            `json:"pix_fmt"`
-		Transfer    string            `json:"color_transfer"`
-		AvgRate     string            `json:"avg_frame_rate"`
-		RawRate     string            `json:"r_frame_rate"`
-		RawBits     string            `json:"bits_per_raw_sample"`
+		Index      int    `json:"index"`
+		CodecName  string `json:"codec_name"`
+		CodecType  string `json:"codec_type"`
+		Profile    string `json:"profile"`
+		Width      int    `json:"width"`
+		Height     int    `json:"height"`
+		PixFmt     string `json:"pix_fmt"`
+		Transfer   string `json:"color_transfer"`
+		AvgRate    string `json:"avg_frame_rate"`
+		RawRate    string `json:"r_frame_rate"`
+		RawBits    string `json:"bits_per_raw_sample"`
+		FieldOrder string `json:"field_order"`
+		SideData   []struct {
+			Rotation any `json:"rotation"`
+		} `json:"side_data_list"`
 		Channels    int               `json:"channels"`
 		Disposition map[string]int    `json:"disposition"`
 		Tags        map[string]string `json:"tags"`
@@ -178,6 +200,12 @@ func ParseProbe(data []byte) (Info, error) {
 			}
 			if st.FrameRate = frameRate(s.AvgRate); st.FrameRate == 0 {
 				st.FrameRate = frameRate(s.RawRate)
+			}
+			st.Interlaced = slices.Contains([]string{"tt", "bb", "tb", "bt"}, s.FieldOrder)
+			for _, d := range s.SideData {
+				if turn, ok := d.Rotation.(float64); ok && math.Mod(math.Abs(math.Round(turn)), 180) == 90 {
+					st.Turned = true
+				}
 			}
 		case Audio:
 			if s.Channels > 0 && s.Channels <= 64 {

@@ -356,3 +356,46 @@ func TestGraphicsMakeWhatSoftwareCannot(t *testing.T) {
 		t.Errorf("logs:\n%s", logs)
 	}
 }
+
+// A channel that was last seen not to be interlaced keeps its rate, on the
+// graphics and in software. Of one that is interlaced, or not yet seen, a
+// transcode makes a picture of each field.
+func TestDeinterlacesWhatIsInterlaced(t *testing.T) {
+	g := newGPUHarness(t, "", intel)
+	ctx := context.Background()
+	made, err := streamprofile.Check(streamprofile.Profile{Name: "made", Deinterlace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &session{channel: "program", channelID: g.entries["program"].ChannelID, profile: made}
+	for _, c := range []struct {
+		name string
+		seen *streaminfo.Details
+		want bool
+	}{
+		{"not seen", nil, true},
+		{"seen without a picture", &streaminfo.Details{Video: "H.264"}, true},
+		{"interlaced", &streaminfo.Details{Video: "H.264", Width: 1920, Height: 1080, Interlaced: true}, true},
+		{"not interlaced", &streaminfo.Details{Video: "H.264", Width: 1920, Height: 1080}, false},
+	} {
+		if c.seen != nil {
+			if err := g.hub.store.NoteStreamDetails(ctx, s.channelID, *c.seen, g.hub.now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		hw, ok := g.hub.hardware(ctx, s)
+		if !ok {
+			t.Fatal("no graphics")
+		}
+		if args := strings.Join(made.HardwareArgs(hw), " "); strings.Contains(args, "rate=field") != c.want || !strings.Contains(args, "auto=1") {
+			t.Errorf("%s: on the graphics: %s", c.name, args)
+		}
+		job, why, _ := g.hub.softwareJob(ctx, s, make([]any, 8))
+		if why != "" {
+			t.Fatal(why)
+		}
+		if args := strings.Join(job.args, " "); strings.Contains(args, "send_field") != c.want || !strings.Contains(args, "deint=interlaced") {
+			t.Errorf("%s: in software: %s", c.name, args)
+		}
+	}
+}
