@@ -184,6 +184,8 @@ func TestTitlePictures(t *testing.T) {
 		{TitlePath(PosterKind, id, p.URL+"/logo.png"), "image/jpeg", 240, 96}, // 1000×400, fitted to 240 wide
 		{TitlePath(PosterKind, id, p.URL+"/logo.webp"), "image/webp", 0, 0},   // the details' poster, as it came
 		{TitlePath(ThumbKind, id, p.URL+"/logo.png"), "image/jpeg", 96, 38},   // a poster, small
+		{TitlePath(LargePosterKind, id, p.URL+"/logo.png"), "image/jpeg", 500, 200},
+		{TitlePath(LargeBackdropKind, id, p.URL+"/logo.jpg"), "image/jpeg", 64, 64},
 		{TitlePath(BackdropKind, id, p.URL+"/logo.jpg"), "image/jpeg", 64, 64},
 		{TitlePath(StillKind, eps[0].ID, p.URL+"/logo.jpg"), "image/jpeg", 64, 64},
 	} {
@@ -226,7 +228,8 @@ func TestTitlePictures(t *testing.T) {
 		t.Error("a path for no picture")
 	}
 	// Each kind keeps its own file: the same address as a backdrop and as a
-	// still is fetched once each.
+	// still is fetched once each, and the smaller backdrop is made of the
+	// larger.
 	if n := p.count("/logo.jpg"); n != 2 {
 		t.Errorf("fetched %d times", n)
 	}

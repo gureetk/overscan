@@ -102,7 +102,7 @@ func TestPick(t *testing.T) {
 }
 
 func TestImageAndLanguage(t *testing.T) {
-	if got := Image("/a1B2c3.jpg", PosterSize); got != "https://image.tmdb.org/t/p/w342/a1B2c3.jpg" {
+	if got := Image("/a1B2c3.jpg", PosterSize); got != "https://image.tmdb.org/t/p/w500/a1B2c3.jpg" {
 		t.Errorf("image %q", got)
 	}
 	for _, bad := range []string{"", "a.jpg", "/../x.jpg", "/x.jpg?y", "//host/x.jpg", "/x.gif"} {

@@ -34,7 +34,7 @@ const Notice = "This product uses the TMDB API but is not endorsed or certified 
 
 // Picture sizes that Overscan asks for.
 const (
-	PosterSize   = "w342"
+	PosterSize   = "w500"
 	BackdropSize = "w1280"
 	StillSize    = "w300"
 )

@@ -152,12 +152,12 @@ func TestPlexFilms(t *testing.T) {
 	}
 	recent, err := st.RecentTitles(ctx, store.KindMovie, 1, store.EverySource)
 	if err != nil || len(recent) != 1 || recent[0].Name != "Another Field" ||
-		recent[0].Poster != "plex:480x720/library/metadata/101/thumb/1" {
+		recent[0].Poster != "plex:500x750/library/metadata/101/thumb/1" {
 		t.Fatalf("recent %+v, %v", recent, err)
 	}
 	title, err := st.Title(ctx, recent[0].ID)
 	if err != nil || title.Container != "mkv" || title.Summary.Genre != "Drama, Mystery" || title.Summary.Runtime != 90 ||
-		title.Summary.Backdrop != "plex:1280x720/library/metadata/101/art/1" {
+		title.Summary.Backdrop != "plex:1920x1080/library/metadata/101/art/1" {
 		t.Errorf("title %+v, %v", title, err)
 	}
 

@@ -572,6 +572,29 @@ func TestMemoryLimit(t *testing.T) {
 	}
 }
 
+func TestPicturesLimit(t *testing.T) {
+	absent := filepath.Join(t.TempDir(), "absent.yaml")
+	if cfg, _, err := Load(absent, false, env(nil)); err != nil || cfg.PicturesLimitBytes() != 2<<30 {
+		t.Errorf("not set: %d, %v", cfg.PicturesLimitBytes(), err)
+	}
+	for value, want := range map[string]int64{"off": 0, "64MiB": 64 << 20, "10GiB": 10 << 30} {
+		cfg, _, err := Load(writeFile(t, "pictures_limit: "+value+"\n"), true, env(nil))
+		if err != nil || cfg.PicturesLimitBytes() != want {
+			t.Errorf("%q: %d, %v; want %d", value, cfg.PicturesLimitBytes(), err, want)
+		}
+		cfg, _, err = Load(writeFile(t, "pictures_limit: 1GiB\n"), true, env(map[string]string{"OVERSCAN_PICTURES_LIMIT": value}))
+		if err != nil || cfg.PicturesLimitBytes() != want {
+			t.Errorf("%q in the environment: %d, %v; want %d", value, cfg.PicturesLimitBytes(), err, want)
+		}
+	}
+	for _, value := range []string{"2GB", "all", "63MiB"} {
+		_, _, err := Load(absent, false, env(map[string]string{"OVERSCAN_PICTURES_LIMIT": value}))
+		if err == nil || !strings.Contains(err.Error(), "pictures_limit") {
+			t.Errorf("%q: %v", value, err)
+		}
+	}
+}
+
 // A relative data_dir is made absolute where the configuration is loaded, so
 // that what is built on it, such as the address of an uploaded file, is an
 // absolute path.

@@ -78,8 +78,8 @@ func TestTMDBPictures(t *testing.T) {
 	}
 	l.FillPictures(ctx)
 	waitFor(t, func() bool {
-		return rowNamed(t, st, store.KindMovie, "EN - Calm Water (2021)").Poster == "https://image.tmdb.org/t/p/w342/calmposter.jpg" &&
-			rowNamed(t, st, store.KindMovie, "Odd Name").Poster == "https://image.tmdb.org/t/p/w342/calmposter.jpg"
+		return rowNamed(t, st, store.KindMovie, "EN - Calm Water (2021)").Poster == "https://image.tmdb.org/t/p/w500/calmposter.jpg" &&
+			rowNamed(t, st, store.KindMovie, "Odd Name").Poster == "https://image.tmdb.org/t/p/w500/calmposter.jpg"
 	})
 	if f.count("/3/search/movie") != 1 || f.count("/3/movie/11") != 2 {
 		t.Errorf("asked %v", f.asked)
@@ -184,10 +184,10 @@ func TestPicturesDoneWhen(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.FillPictures(ctx)
-	want := map[string]string{"Film 13 (2020)": "http://img.example/thirteen.jpg", "Show 1 (2019)": "https://image.tmdb.org/t/p/w342/s1.jpg",
+	want := map[string]string{"Film 13 (2020)": "http://img.example/thirteen.jpg", "Show 1 (2019)": "https://image.tmdb.org/t/p/w500/s1.jpg",
 		"Show 2 (2019)": "http://img.example/show2.jpg"}
 	for n := 1; n <= 12; n++ {
-		want[fmt.Sprintf("Film %d (2020)", n)] = fmt.Sprintf("https://image.tmdb.org/t/p/w342/f%d.jpg", n)
+		want[fmt.Sprintf("Film %d (2020)", n)] = fmt.Sprintf("https://image.tmdb.org/t/p/w500/f%d.jpg", n)
 	}
 	posters := func() map[string]string {
 		out := map[string]string{}

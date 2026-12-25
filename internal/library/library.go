@@ -57,11 +57,11 @@ const (
 	OwnTTL = 15 * time.Minute
 )
 
-// The widths of the pictures asked of a Jellyfin server: a little more than
-// the artwork cache keeps, which scales them down.
+// The widths of the pictures asked of a Jellyfin server: at least the most
+// that the artwork cache keeps, which scales them down.
 const (
-	posterWidth   = 480
-	backdropWidth = 1280
+	posterWidth   = 500
+	backdropWidth = 1920
 	stillWidth    = 640
 )
 
@@ -629,8 +629,8 @@ func (l *Library) readJellyfinList(ctx context.Context, settings source.Settings
 // The sizes at which a Plex server's pictures are fetched: the widths that
 // Jellyfin's are, and the heights that the screens show them at.
 const (
-	posterHeight   = 720
-	backdropHeight = 720
+	posterHeight   = 750
+	backdropHeight = 1080
 	stillHeight    = 360
 )
 

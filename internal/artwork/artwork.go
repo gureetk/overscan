@@ -54,7 +54,7 @@ const (
 	fetchTimeout  = 20 * time.Second
 	retryAfter    = time.Hour       // after an address gives no picture
 	retrySoon     = 2 * time.Minute // after a server was busy or could not be reached
-	maxFetches    = 4               // at once
+	maxFetches    = 8               // at once
 )
 
 // Kind is a kind of picture: the most it may measure, and whether it is kept
@@ -71,17 +71,36 @@ type Kind struct {
 
 // The kinds of picture. A logo is about twice the size that the box's
 // screens draw, so it stays sharp on a 1080p picture; the others are drawn
-// at about their size on a 1280×720 page, which the box scales up.
+// at about their size on a 1280×720 page, which the box scales up. Players
+// of the Xtream output draw on the screen's own pixels, and get larger
+// posters and wide pictures (D182).
 var (
 	LogoKind     = Kind{Name: "logo", Width: LogoWidth, Height: LogoHeight}
 	PosterKind   = Kind{Name: "poster", Width: 240, Height: 360, JPEG: true}
 	ThumbKind    = Kind{Name: "thumb", Width: 96, Height: 144, JPEG: true} // a poster, small, for a list's rows
 	BackdropKind = Kind{Name: "backdrop", Width: 960, Height: 540, JPEG: true}
 	StillKind    = Kind{Name: "still", Width: 416, Height: 234, JPEG: true}
+
+	LargePosterKind   = Kind{Name: "poster-large", Width: 500, Height: 750, JPEG: true}
+	LargeBackdropKind = Kind{Name: "backdrop-large", Width: 1920, Height: 1080, JPEG: true}
+
 	// CardKind is a channel's logo as the card of a channel of the
 	// household's own shows it, in the middle of its picture (D158).
 	CardKind = Kind{Name: "card", Width: 960, Height: 540, Drawn: true}
 )
+
+// larger returns the kinds that hold the same picture as a kind, larger.
+func (k Kind) larger() []Kind {
+	switch k {
+	case ThumbKind:
+		return []Kind{PosterKind, LargePosterKind}
+	case PosterKind:
+		return []Kind{LargePosterKind}
+	case BackdropKind:
+		return []Kind{LargeBackdropKind}
+	}
+	return nil
+}
 
 // jpegQuality is the quality that photographs are kept at.
 const jpegQuality = 82
@@ -105,9 +124,15 @@ type Cache struct {
 	// work is the memory that the pictures worked on at once share.
 	work *budget
 
+	limit int64 // the most bytes that the cache holds, 0 for no limit
+
 	mu       sync.Mutex
 	inflight map[string]*fetch
 	failed   map[string]failure
+	// held is what the cache held when it was last measured, and added
+	// what was kept since.
+	held, added        int64
+	measured, trimming bool
 }
 
 // failure is a fetch that failed: when, and why.
@@ -263,6 +288,7 @@ func (c *Cache) Get(ctx context.Context, kind Kind, address, userAgent string) (
 func (c *Cache) GetWith(ctx context.Context, kind Kind, address string, read func() ([]byte, error)) (string, string, error) {
 	key := Key(address)
 	if file, contentType, ok := c.kept(kind, key); ok {
+		c.used(file)
 		return file, contentType, nil
 	}
 	id := kind.Name + "/" + key
@@ -312,7 +338,7 @@ func (c *Cache) kept(kind Kind, key string) (string, string, bool) {
 // that gives up does not leave the next one without it.
 func (c *Cache) run(f *fetch, kind Kind, key string, read func() ([]byte, error)) {
 	c.slots <- struct{}{}
-	err := c.store(kind, key, read)
+	kept, err := c.store(kind, key, read)
 	<-c.slots
 	id := kind.Name + "/" + key
 	c.mu.Lock()
@@ -329,24 +355,31 @@ func (c *Cache) run(f *fetch, kind Kind, key string, read func() ([]byte, error)
 	}
 	f.err = err
 	close(f.done)
+	if err == nil {
+		c.grew(kept)
+	}
 }
 
-// store reads an image, scales it to its kind and keeps it.
-func (c *Cache) store(kind Kind, key string, read func() ([]byte, error)) error {
-	data, err := read()
-	if err != nil {
-		return err
+// store reads an image, from the cache if it holds it larger, scales it to
+// its kind and keeps it. It returns how many bytes it kept.
+func (c *Cache) store(kind Kind, key string, read func() ([]byte, error)) (int64, error) {
+	data := c.keptLarger(kind, key)
+	if data == nil {
+		var err error
+		if data, err = read(); err != nil {
+			return 0, err
+		}
 	}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
-		return err
+		return 0, err
 	}
 	if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 		if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
-			return ErrUnusable
+			return 0, ErrUnusable
 		}
 		cost := workCost(data, format, cfg, kind.Width, kind.Height)
 		if cost > c.work.size {
-			return fmt.Errorf("%w: it would take more than %d MiB to decode", ErrUnusable, c.work.size>>20)
+			return 0, fmt.Errorf("%w: it would take more than %d MiB to decode", ErrUnusable, c.work.size>>20)
 		}
 		c.work.take(cost)
 		defer c.work.give(cost)
@@ -359,19 +392,32 @@ func (c *Cache) store(kind Kind, key string, read func() ([]byte, error)) error 
 			debug.FreeOSMemory()
 		}
 		if err != nil {
-			return err
+			return 0, err
 		}
-		return c.write(kind.files(key)[0].name, out)
+		return int64(len(out)), c.write(kind.files(key)[0].name, out)
 	}
 	if isWebP(data) {
 		if kind.Drawn {
-			return fmt.Errorf("%w: it is a WebP picture, which Overscan cannot draw", ErrUnusable)
+			return 0, fmt.Errorf("%w: it is a WebP picture, which Overscan cannot draw", ErrUnusable)
 		}
 		if len(data) <= maxPassBytes {
-			return c.write(kind.files(key)[1].name, data)
+			return int64(len(data)), c.write(kind.files(key)[1].name, data)
 		}
 	}
-	return ErrUnusable
+	return 0, ErrUnusable
+}
+
+// keptLarger returns a picture as the cache holds it at a larger size, nil
+// if it does not: boxes and players then share one fetch.
+func (c *Cache) keptLarger(kind Kind, key string) []byte {
+	for _, k := range kind.larger() {
+		if file, _, ok := c.kept(k, key); ok {
+			if data, err := os.ReadFile(file); err == nil {
+				return data
+			}
+		}
+	}
+	return nil
 }
 
 // scale decodes an image and scales it to its kind, as PNG or JPEG.

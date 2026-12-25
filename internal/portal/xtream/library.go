@@ -261,7 +261,7 @@ type series struct {
 func filmOf(base string, t store.TitleListing, categoryID string) film {
 	d := detailsOf(t.TitleRow, t.Summary, t.Details)
 	f := film{Name: t.Name, Title: t.Name, Year: year(d.year), StreamType: "movie", StreamID: t.ID,
-		StreamIcon: picture(base, artwork.PosterKind, t.ID, d.poster), Rating: rating10(d.rating),
+		StreamIcon: picture(base, artwork.LargePosterKind, t.ID, d.poster), Rating: rating10(d.rating),
 		Rating5: rating5(d.rating), Added: unix(t.TitleRow), ContainerExtension: first(t.Container, defaultContainer),
 		Plot: d.plot, Genre: d.genre, Cast: d.cast, Director: d.director, ReleaseDate: d.released}
 	if d.runtime > 0 {
@@ -275,10 +275,10 @@ func filmOf(base string, t store.TitleListing, categoryID string) film {
 func seriesOf(base string, t store.TitleListing, categoryID string) series {
 	d := detailsOf(t.TitleRow, t.Summary, t.Details)
 	s := series{Name: t.Name, Title: t.Name, Year: year(d.year), StreamType: "series", SeriesID: t.ID,
-		Cover: picture(base, artwork.PosterKind, t.ID, d.poster), Plot: d.plot, Cast: d.cast, Director: d.director,
+		Cover: picture(base, artwork.LargePosterKind, t.ID, d.poster), Plot: d.plot, Cast: d.cast, Director: d.director,
 		Genre: d.genre, ReleaseDateCC: d.released, ReleaseDate: d.released, LastModified: unix(t.TitleRow),
 		Rating: rating10(d.rating), Rating5: rating5(d.rating),
-		BackdropPath: pictures(picture(base, artwork.BackdropKind, t.ID, d.backdrop))}
+		BackdropPath: pictures(picture(base, artwork.LargeBackdropKind, t.ID, d.backdrop))}
 	if d.runtime > 0 {
 		s.EpisodeRunTime = strconv.Itoa(d.runtime)
 	}
@@ -444,7 +444,7 @@ func (o *Output) filmInfo(w http.ResponseWriter, r *http.Request, acct store.Acc
 	base := output.Base(r)
 	t := opened.Title
 	d := detailsOf(t.TitleRow, t.Summary, t.Details)
-	poster := picture(base, artwork.PosterKind, t.ID, d.poster)
+	poster := picture(base, artwork.LargePosterKind, t.ID, d.poster)
 	duration := d.duration
 	if duration == 0 && d.runtime > 0 {
 		duration = d.runtime * 60
@@ -465,7 +465,7 @@ func (o *Output) filmInfo(w http.ResponseWriter, r *http.Request, acct store.Acc
 			"age":           d.age,
 			"country":       d.country,
 			"genre":         d.genre,
-			"backdrop_path": pictures(picture(base, artwork.BackdropKind, t.ID, d.backdrop)),
+			"backdrop_path": pictures(picture(base, artwork.LargeBackdropKind, t.ID, d.backdrop)),
 			"duration_secs": duration,
 			"duration":      hhmmss(duration),
 			"rating":        rating10(d.rating),
