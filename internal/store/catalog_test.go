@@ -163,6 +163,30 @@ func TestApplyCatalog(t *testing.T) {
 	}
 }
 
+// Two reads of a source in one second are told apart: what the second no
+// longer lists is missing.
+func TestApplyCatalogTwiceInASecond(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	src := addSources(t, s, testSource("main", 1, NumbersProvider))["main"]
+	at := time.Date(2026, 9, 3, 3, 0, 0, 0, time.UTC)
+	alpha := CatalogChannel{IdentityKey: "a", Name: "Alpha", StreamURL: "http://streams.example/a"}
+	bravo := CatalogChannel{IdentityKey: "b", Name: "Bravo", StreamURL: "http://streams.example/b"}
+	for i, step := range []struct {
+		list []CatalogChannel
+		want CatalogChanges
+	}{
+		{[]CatalogChannel{alpha, bravo}, CatalogChanges{Added: 2}},
+		{[]CatalogChannel{alpha}, CatalogChanges{Updated: 1, Missing: 1}},
+		{[]CatalogChannel{alpha}, CatalogChanges{Updated: 1}},
+		{[]CatalogChannel{bravo}, CatalogChanges{Updated: 1, Missing: 1}},
+	} {
+		if ch, err := s.ApplyCatalog(ctx, src, step.list, at); err != nil || ch != step.want {
+			t.Errorf("read %d: %+v, %v; want %+v", i+1, ch, err, step.want)
+		}
+	}
+}
+
 func TestApplyCatalogKeepsSourcesApart(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
