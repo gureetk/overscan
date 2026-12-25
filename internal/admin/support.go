@@ -735,7 +735,7 @@ var (
 	loginPath    = regexp.MustCompile(`/(live|movie|series|timeshift)/[^/\s"']+/[^/\s"']+/`)
 	lookupHost   = regexp.MustCompile(`\blookup [^\s":]+`)
 	certHosts    = regexp.MustCompile(`certificate is valid for [^"]*?, not [^\s"]+`)
-	certWanted   = regexp.MustCompile(`but wanted to match [^\s"]+`)
+	certWanted   = regexp.MustCompile(`(but wanted to match|but none matched) [^\s"]+`)
 	secretParams = regexp.MustCompile(`(?i)\b(\w*(?:password|passwd|username|token|auth|signature|secret)\w*|user|key|mac|sn)=([^&\s"]+)`)
 )
 
@@ -773,7 +773,7 @@ func redact(text string) string {
 	})
 	text = lookupHost.ReplaceAllString(text, "lookup [host]")
 	text = certHosts.ReplaceAllString(text, "certificate is valid for [hosts], not [host]")
-	return certWanted.ReplaceAllString(text, "but wanted to match [host]")
+	return certWanted.ReplaceAllString(text, "$1 [host]")
 }
 
 // addressKind says what kind of address an IP address is, in its place.

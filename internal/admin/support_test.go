@@ -26,6 +26,7 @@ func TestRedact(t *testing.T) {
 		"dial tcp: lookup provider.example on 192.168.1.1:53: no such host":                          "dial tcp: lookup [host] on [local address]:53: no such host",
 		"x509: certificate is valid for a.example, b.example, not provider.example":                  "x509: certificate is valid for [hosts], not [host]",
 		`error="x509: certificate is not valid for any names, but wanted to match provider.example"`: `error="x509: certificate is not valid for any names, but wanted to match [host]"`,
+		"x509: certificate is valid for 120 names, but none matched provider.example":                "x509: certificate is valid for 120 names, but none matched [host]",
 		"see http://provider.example/get.php?username=u&password=p for it":                           "see [address] for it",
 		"type=itv&action=create_link&token=[redacted]&sn=0123456789&auth_key=abc123":                 "type=itv&action=create_link&token=[redacted]&sn=[redacted]&auth_key=[redacted]",
 		"user=someone pass ok":                                                "user=[redacted] pass ok",
