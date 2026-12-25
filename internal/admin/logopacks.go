@@ -77,7 +77,8 @@ func (a *Admin) matchPacks(ctx context.Context) {
 	if a.packs == nil {
 		return
 	}
-	if err := a.packs.Match(ctx); err != nil && ctx.Err() == nil {
+	// The change is saved, so its matches follow even if the browser left.
+	if err := a.packs.Match(context.WithoutCancel(ctx)); err != nil {
 		a.log.Error("cannot match the channels with the logo packs", "error", err)
 	}
 }
