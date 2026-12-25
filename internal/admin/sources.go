@@ -929,9 +929,9 @@ func (f sourceForm) Found() string {
 		}
 	}
 	if n := f.Tested.Skipped; n == 1 {
-		text += " It would leave out 1 other entry: a movie, a series or an unusable address."
+		text += " It would leave out 1 other entry: a movie, a series or an address that is not http or https."
 	} else if n > 1 {
-		text += fmt.Sprintf(" It would leave out %s other entries: movies, series or unusable addresses.", count(n))
+		text += fmt.Sprintf(" It would leave out %s other entries: movies, series or addresses that are not http or https.", count(n))
 	}
 	return text + " Nothing has been saved yet."
 }

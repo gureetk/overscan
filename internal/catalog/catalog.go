@@ -394,7 +394,7 @@ func (r *Refresher) ReadGuideNow(ctx context.Context, id int64) (guide.Result, e
 // Tested is what a test of a source found.
 type Tested struct {
 	Channels int // the channels it lists
-	Skipped  int // entries left out: movies, series and unusable addresses or IDs
+	Skipped  int // entries left out: movies, series and IDs or addresses that cannot play
 	// Account is what an Xtream server or a Stalker portal says about the
 	// account, nil for other sources and when the server did not say.
 	Account *xtream.Account
@@ -420,19 +420,22 @@ type Server struct {
 func (r *Refresher) Test(ctx context.Context, src source.Settings) (Tested, error) {
 	res, err := r.read(ctx, src, 0)
 	if err == nil && len(res.channels) == 0 && src.HasChannels() {
-		err = noChannels(src)
+		err = noChannels(src, res.skipped)
 	}
 	return Tested{Channels: len(res.channels), Skipped: res.skipped, Account: res.account, Server: res.server,
 		Libraries: res.libraries, Folder: res.folder, Films: res.films, Series: res.series}, err
 }
 
 // noChannels is the error for a source that lists no channels.
-func noChannels(src source.Settings) error {
+func noChannels(src source.Settings, skipped int) error {
 	switch src.Type {
 	case source.TypeXtream:
 		return errors.New("the server lists no live channels")
 	case source.TypeStalker:
 		return errors.New("the portal lists no live channels")
+	}
+	if skipped > 0 {
+		return errors.New("the playlist lists no channel that can play: only movies, series or addresses that are not http or https")
 	}
 	return errors.New("the playlist lists no channels")
 }
@@ -466,7 +469,7 @@ func (r *Refresher) Refresh(ctx context.Context, src source.Settings, id int64) 
 		err = r.adoptPlaylistKeys(ctx, src, id, res.channels)
 	}
 	if err == nil && len(res.channels) == 0 && src.HasChannels() {
-		err = noChannels(src)
+		err = noChannels(src, res.skipped)
 	}
 	var changes store.CatalogChanges
 	if err == nil {
@@ -1023,14 +1026,15 @@ func (c *capReader) Close() error { return c.c.Close() }
 
 var errTooLarge = fmt.Errorf("the playlist is larger than %d MiB", maxPlaylistBytes>>20)
 
-// usableStream reports whether s looks like a stream address: a URL with a
-// scheme, not too long.
+// usableStream reports whether s is a stream's address that the server can
+// play: http or https, and not too long. Others, such as udp, rtsp or rtmp,
+// it cannot.
 func usableStream(s string) bool {
 	if len(s) > maxURLLen {
 		return false
 	}
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme != "" && (u.Host != "" || u.Opaque != "")
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // isMovieOrSeries reports whether a stream address is a movie or an episode
