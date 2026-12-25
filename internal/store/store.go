@@ -105,7 +105,7 @@ func open(ctx context.Context, path string, log *slog.Logger, ms []migration) (*
 		return nil, fmt.Errorf("store: %w", err)
 	}
 
-	db, err := sql.Open("sqlite3", dataSourceName(path))
+	db, err := openDB(dataSourceName(path))
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}

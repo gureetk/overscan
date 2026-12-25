@@ -48,8 +48,8 @@ const (
 var bodyTimeout = time.Minute
 
 // shutdownTimeout is how long the server waits for open requests when it stops.
-// Streams can stay open far longer, so after this the remaining connections are
-// closed.
+// The hub ends its streams by itself then. A download, such as a guide's, can
+// stay open far longer, so after this the remaining connections are closed.
 const shutdownTimeout = 10 * time.Second
 
 // Server is Overscan's HTTP server.

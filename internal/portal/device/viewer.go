@@ -168,7 +168,7 @@ type searchResponse struct {
 // search answers GET search?q=: the channels of the box's lineup whose name
 // holds q, or whose number is q, the programmes whose title holds q that are
 // on now or in the next 24 hours, and the films and series whose name holds
-// q. Case is ignored.
+// q. Case and accents are ignored.
 func (a *API) search(w http.ResponseWriter, r *http.Request, d store.Device) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" || utf8.RuneCountInString(q) > maxQueryLen {
@@ -187,12 +187,12 @@ func (a *API) search(w http.ResponseWriter, r *http.Request, d store.Device) {
 		return
 	}
 	resp := searchResponse{Channels: []int64{}, Programmes: []searchProgramme{}}
-	lower := strings.ToLower(q)
+	folded := store.Fold(q)
 	for _, c := range entries {
 		if len(resp.Channels) == maxSearchChannels {
 			break
 		}
-		if strings.Contains(strings.ToLower(c.Name), lower) || strconv.Itoa(c.Number) == q {
+		if strings.Contains(store.Fold(c.Name), folded) || strconv.Itoa(c.Number) == q {
 			resp.Channels = append(resp.Channels, c.EntryID)
 		}
 	}

@@ -213,13 +213,14 @@ func (s *Store) ApplyPortalPage(ctx context.Context, categoryID int64, p int, it
 		return fail(err)
 	}
 	upsert, err := tx.PrepareContext(ctx, `
-		INSERT INTO titles (source_id, kind, source_key, category_id, name, year, rating, poster, container, file,
+		INSERT INTO titles (source_id, kind, source_key, category_id, name, folded, year, rating, poster, container, file,
 			added_at, summary, adult, position, generation, missing_since)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 			COALESCE((SELECT generation FROM library_reads WHERE source_id = ? AND kind = ?), 0), NULL)
 		ON CONFLICT (source_id, kind, source_key) DO UPDATE SET
 			category_id = excluded.category_id,
 			name = excluded.name,
+			folded = excluded.folded,
 			year = excluded.year,
 			rating = excluded.rating,
 			poster = CASE WHEN excluded.poster <> '' THEN excluded.poster ELSE titles.poster END,
@@ -248,7 +249,7 @@ func (s *Store) ApplyPortalPage(ctx context.Context, categoryID int64, p int, it
 		if err != nil {
 			return fail(err)
 		}
-		if _, err := upsert.ExecContext(ctx, sourceID, it.Kind, t.Key, categoryID, t.Name, max(0, t.Year),
+		if _, err := upsert.ExecContext(ctx, sourceID, it.Kind, t.Key, categoryID, t.Name, foldedColumn(t.Name), max(0, t.Year),
 			min(max(0, t.Rating), 100), t.Poster, t.Container, t.File, unixOrZero(t.AddedAt), string(summary), t.Adult,
 			first+i, sourceID, it.Kind); err != nil {
 			return fail(err)

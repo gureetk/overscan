@@ -336,3 +336,34 @@ func TestFolderSettings(t *testing.T) {
 		t.Error("a playlist file's host")
 	}
 }
+
+// A source that keeps its address and login is checked without them, and
+// in all else as before.
+func TestCheckKept(t *testing.T) {
+	for _, typ := range []string{TypeM3U, TypeXtream, TypeJellyfin, TypePlex, TypeFolder} {
+		s := Settings{Name: "main", Type: typ, Refresh: MinRefresh, Numbers: NumbersPlaylist}
+		if err := s.CheckKept(); err != nil {
+			t.Errorf("%s: %v", typ, err)
+		}
+		if err := s.Check(); err == nil {
+			t.Errorf("%s: Check takes a source without an address", typ)
+		}
+		for field, change := range map[string]func(*Settings){
+			"name":            func(s *Settings) { s.Name = "Not a name" },
+			"type":            func(s *Settings) { s.Type = "other" },
+			"mac":             func(s *Settings) { s.Device.MAC = "00:1A:79:00:00:01" },
+			"refresh":         func(s *Settings) { s.Refresh = 0 },
+			"max_connections": func(s *Settings) { s.MaxConnections = -1 },
+			"user_agent":      func(s *Settings) { s.UserAgent = "a\nb" },
+			"numbers":         func(s *Settings) { s.Numbers = "" },
+			"catchup_zone":    func(s *Settings) { s.CatchupZone = "Nowhere/None" },
+		} {
+			broken := s
+			change(&broken)
+			var e *Error
+			if err := broken.CheckKept(); !errors.As(err, &e) || e.Field != field {
+				t.Errorf("%s with a wrong %s: %v", typ, field, err)
+			}
+		}
+	}
+}

@@ -27,9 +27,6 @@ const (
 	// read: the JSON reader holds a value whole while it reads it. The cap
 	// is about 1 MiB, and never more than 2 (valueReader).
 	maxGuideValue = 1 << 20
-	// pageSize is how many items a page of a portal's list holds (section
-	// 1).
-	pageSize = 14
 	// pagePause is the wait between the pages of a list read one after the
 	// other, so that a list of channels read a page at a time does not
 	// look like a crawl (D22).

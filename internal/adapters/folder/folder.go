@@ -194,19 +194,19 @@ func (f *Folder) walk(ctx context.Context, start string) (*found, error) {
 			return nil
 		}
 		ext := extension(d.Name())
-		isVideo := videoExtensions[ext]
-		if !isVideo && ext != "nfo" && !slices.Contains(pictureExtensions, ext) {
+		listed := isVideo(ext)
+		if !listed && ext != "nfo" && !slices.Contains(pictureExtensions, ext) {
 			return nil
 		}
 		info, err := fs.Stat(f.fsys, p) // follows a link that stays inside
 		if err != nil || !info.Mode().IsRegular() {
-			if isVideo {
+			if listed {
 				w.skipped++
 			}
 			return nil
 		}
 		fl := file{path: p, mod: info.ModTime(), size: info.Size()}
-		if !isVideo {
+		if !listed {
 			dir := path.Dir(p)
 			if w.dirs[dir] == nil {
 				w.dirs[dir] = &dirFiles{}
@@ -356,7 +356,7 @@ func (w *found) filmsByDir(f *Folder) map[string]int {
 
 // Film returns the film with the given key, or ErrNoTitle.
 func (f *Folder) Film(ctx context.Context, key string) (Film, error) {
-	if !fs.ValidPath(key) || key == "." || !videoExtensions[extension(key)] {
+	if !fs.ValidPath(key) || key == "." || !isVideo(extension(key)) {
 		return Film{}, ErrNoTitle
 	}
 	dir := path.Dir(key)
@@ -379,7 +379,7 @@ func (f *Folder) Film(ctx context.Context, key string) (Film, error) {
 		fl := file{path: p, mod: info.ModTime(), size: info.Size()}
 		ext := extension(e.Name())
 		switch {
-		case videoExtensions[ext]:
+		case isVideo(ext):
 			v := video{file: fl, name: base(e.Name()), ext: ext}
 			if k, ok := f.classify(v); ok && !k.episode {
 				films++
@@ -631,7 +631,7 @@ func ReadPicture(dir, address string) ([]byte, error) {
 // OpenVideo opens the video at a film's or an episode's key in the folder at
 // dir, for playing.
 func OpenVideo(dir, key string) (*os.File, error) {
-	if !fs.ValidPath(key) || !videoExtensions[extension(key)] {
+	if !fs.ValidPath(key) || !isVideo(extension(key)) {
 		return nil, ErrNoTitle
 	}
 	f, err := Open(dir)

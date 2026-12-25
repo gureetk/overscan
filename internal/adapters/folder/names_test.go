@@ -2,7 +2,10 @@
 
 package folder
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCleanName(t *testing.T) {
 	for in, want := range map[string]struct {
@@ -144,5 +147,24 @@ func TestTMDBIDOf(t *testing.T) {
 	}
 	if got := tmdbIDOf("Plain", "Folder [tmdbid-5]"); got != 5 {
 		t.Errorf("the second name: %d", got)
+	}
+}
+
+func TestVideoType(t *testing.T) {
+	for name, want := range map[string]string{
+		"Calm Water (2021).mkv": "video/x-matroska",
+		"Films/Harbour.TS":      "video/mp2t",
+		"old.divx":              "video/x-msvideo",
+		"notes.txt":             "",
+		"none":                  "",
+	} {
+		if got := VideoType(name); got != want {
+			t.Errorf("VideoType(%q) = %q, want %q", name, got, want)
+		}
+	}
+	for ext, got := range videoTypes {
+		if !strings.HasPrefix(got, "video/") {
+			t.Errorf(".%s has the type %q", ext, got)
+		}
 	}
 }

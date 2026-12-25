@@ -82,16 +82,11 @@ func (g graphicsData) Filters() string {
 	return strings.Join(do[:len(do)-1], ", ") + " and " + do[len(do)-1]
 }
 
-// Rates says which codecs the graphics keep to a bit rate, for people.
+// Rates says which codecs the graphics do not keep to a bit rate, for people.
 func (g graphicsData) Rates() string {
-	var keep, not []string
+	var not []string
 	for _, c := range gpu.Encoded {
-		e := g.Found.Encodes[c]
-		switch {
-		case !e.OK:
-		case e.VBR:
-			keep = append(keep, gpu.Names[c])
-		default:
+		if e := g.Found.Encodes[c]; e.OK && !e.VBR {
 			not = append(not, gpu.Names[c])
 		}
 	}

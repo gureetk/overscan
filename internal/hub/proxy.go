@@ -71,6 +71,7 @@ func (h *Hub) proxy(w http.ResponseWriter, r *http.Request, s *session, res reso
 		return
 	}
 	defer h.finish(s)
+	defer freeAtEnd(s, w)()
 	part := ""
 	if v := r.Header.Get("Range"); res.ranged && onePart.MatchString(v) && h.partsOf(r.Context(), s, res) == partsPass {
 		part = v

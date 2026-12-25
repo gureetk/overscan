@@ -733,6 +733,9 @@ func TestFolderVideoPlays(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "Calm Water (2021)", "Calm Water (2021).mkv"), content, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "Harbour.TS"), content, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	h := &itemHarness{harness: &harness{t: t, logs: &syncBuffer{}}}
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), store.FileName), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
@@ -747,12 +750,13 @@ func TestFolderVideoPlays(t *testing.T) {
 	}
 	if _, err := st.ApplyLibrary(ctx, srcID, store.KindMovie, nil, []store.LibraryTitle{
 		{Key: "Calm Water (2021)/Calm Water (2021).mkv", Name: "Calm Water", Container: "mkv", AddedAt: time.Now()},
+		{Key: "Harbour.TS", Name: "Harbour", Container: "ts", AddedAt: time.Now()},
 		{Key: "../outside.mkv", Name: "Outside", Container: "mkv", AddedAt: time.Now()},
 		{Key: "Gone.mkv", Name: "Gone", Container: "mkv", AddedAt: time.Now()}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	titles, err := st.RecentTitles(ctx, store.KindMovie, 5, store.EverySource)
-	if err != nil || len(titles) != 3 {
+	if err != nil || len(titles) != 4 {
 		t.Fatalf("titles %+v, %v", titles, err)
 	}
 	items := map[string]store.PlayableItem{}
@@ -789,6 +793,14 @@ func TestFolderVideoPlays(t *testing.T) {
 		t.Errorf("HEAD: status %s, header %v", resp.Status, resp.Header)
 	}
 	h.waitIdle()
+	// The type is that of the video, whatever the system calls such files.
+	for name, want := range map[string]string{"Calm Water": "video/x-matroska", "Harbour": "video/mp2t"} {
+		resp := ask(t, http.MethodHead, h.itemLink(7, items[name]), "")
+		if body(t, resp); resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != want {
+			t.Errorf("%s: status %s, type %q, want %q", name, resp.Status, resp.Header.Get("Content-Type"), want)
+		}
+		h.waitIdle()
+	}
 	for name, want := range map[string]int{"Outside": http.StatusNotFound, "Gone": http.StatusNotFound} {
 		resp := ask(t, http.MethodGet, h.itemLink(7, items[name]), "")
 		if body(t, resp); resp.StatusCode != want {

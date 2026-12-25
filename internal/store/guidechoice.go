@@ -298,13 +298,6 @@ func channelGuideFilter(show string) (string, bool) {
 	return "", false
 }
 
-// likeText returns a LIKE pattern that finds text anywhere, with its own
-// wildcards escaped by a backslash.
-func likeText(text string) string {
-	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return "%" + r.Replace(text) + "%"
-}
-
 // ChannelGuides returns where the programmes of the channels of enabled
 // sources that their sources still list come from, those that show says,
 // whose names hold find if it is not "", in their sources' order: at most
@@ -317,7 +310,7 @@ func (s *Store) ChannelGuides(ctx context.Context, show, find string, offset, li
 	where := " WHERE s.enabled = 1 AND c.missing_since IS NULL AND c.moved_to IS NULL AND " + cond
 	args := []any{}
 	if find = strings.TrimSpace(find); find != "" {
-		where += ` AND c.name LIKE ? ESCAPE '\'`
+		where += ` AND fold_name(c.name) LIKE ? ESCAPE '\'`
 		args = append(args, likeText(find))
 	}
 	var total int

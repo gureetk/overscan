@@ -804,15 +804,15 @@ func (w *GuideReader) flush(ctx context.Context) error {
 	}
 	err := w.s.inTx(ctx, func(tx *sql.Tx) error {
 		insert, err := tx.PrepareContext(ctx, `
-			INSERT INTO guide_programmes (guide_id, generation, channel_id, start, stop, title, subtitle, description, category)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			INSERT INTO guide_programmes (guide_id, generation, channel_id, start, stop, title, folded, subtitle, description, category)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer insert.Close()
 		for _, p := range w.batch {
 			if _, err := insert.ExecContext(ctx, w.guideID, w.generation, p.ChannelID, p.Start.Unix(), p.Stop.Unix(),
-				p.Title, p.SubTitle, p.Description, p.Category); err != nil {
+				p.Title, foldedColumn(p.Title), p.SubTitle, p.Description, p.Category); err != nil {
 				return err
 			}
 		}
@@ -904,8 +904,8 @@ func (w *GuideReader) Commit(ctx context.Context, at time.Time, from string, r G
 // programmes the new generation then has.
 func (w *GuideReader) carryPast(ctx context.Context, now time.Time, kept string) (int, int, error) {
 	_, err := w.s.db.ExecContext(ctx, `
-		INSERT INTO guide_programmes (guide_id, generation, channel_id, start, stop, title, subtitle, description, category)
-		SELECT o.guide_id, ?, o.channel_id, o.start, o.stop, o.title, o.subtitle, o.description, o.category
+		INSERT INTO guide_programmes (guide_id, generation, channel_id, start, stop, title, folded, subtitle, description, category)
+		SELECT o.guide_id, ?, o.channel_id, o.start, o.stop, o.title, o.folded, o.subtitle, o.description, o.category
 		FROM guide_programmes o
 		WHERE o.guide_id = ? AND o.generation = ? AND o.stop <= ?
 			AND o.channel_id IN (SELECT value FROM json_each(?))

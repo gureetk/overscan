@@ -87,14 +87,21 @@ type CatalogChanges struct {
 // highest number otherwise (D40), and every lineup's rules run (D107).
 func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []CatalogChannel, at time.Time) (CatalogChanges, error) {
 	var ch CatalogChanges
-	fail := func(err error) (CatalogChanges, error) {
+	err := s.inTx(ctx, func(tx *sql.Tx) (err error) {
+		ch, err = s.applyCatalog(ctx, tx, sourceID, channels, at)
+		return err
+	})
+	if err != nil {
 		return CatalogChanges{}, fmt.Errorf("store: catalog of source %d: %w", sourceID, err)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fail(err)
-	}
-	defer tx.Rollback()
+	return ch, nil
+}
+
+// applyCatalog is ApplyCatalog as part of a transaction, which the caller
+// rolls back on an error.
+func (s *Store) applyCatalog(ctx context.Context, tx *sql.Tx, sourceID int64, channels []CatalogChannel, at time.Time) (CatalogChanges, error) {
+	var ch CatalogChanges
+	fail := func(err error) (CatalogChanges, error) { return CatalogChanges{}, err }
 	when := formatTime(at)
 
 	brings, err := bringCategories(ctx, tx, sourceID, KindLive, liveCategories(channels), at)
@@ -254,9 +261,6 @@ func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []Cat
 		if err := applyRules(ctx, tx, lineupID); err != nil {
 			return fail(err)
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fail(err)
 	}
 	return ch, nil
 }

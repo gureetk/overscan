@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"overscan.gureet.ca/internal/streaminfo"
 )
 
 func TestFind(t *testing.T) {
@@ -51,7 +53,7 @@ func TestArgsWithFFmpeg(t *testing.T) {
 		if !p.Transcodes() {
 			continue
 		}
-		cmd := exec.CommandContext(ctx, ffmpeg, p.Args(false)...)
+		cmd := exec.CommandContext(ctx, ffmpeg, p.Args(streaminfo.Details{})...)
 		cmd.Stdin = bytes.NewReader(source)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -134,7 +136,7 @@ func TestCheck(t *testing.T) {
 // The fixed profiles' arguments are what they have been since D110.
 func TestFixedArgs(t *testing.T) {
 	p, _ := Find("h264-720p")
-	got := strings.Join(p.Args(false), " ")
+	got := strings.Join(p.Args(streaminfo.Details{}), " ")
 	want := "-hide_banner -nostdin -nostats -loglevel warning -protocol_whitelist pipe -fflags +genpts " +
 		"-analyzeduration 2000000 -probesize 4000000 -f mpegts -i pipe:0 -map 0:v:0? -map 0:a:0? " +
 		"-vf bwdif=deint=interlaced,scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p " +
@@ -144,7 +146,7 @@ func TestFixedArgs(t *testing.T) {
 		t.Errorf("h264-720p's arguments changed:\n got %s\nwant %s", got, want)
 	}
 	// A picture that is known not to be interlaced keeps its rate.
-	got, want = strings.Join(p.Args(true), " "), strings.Replace(want, "bwdif=deint", "bwdif=mode=send_frame:deint", 1)
+	got, want = strings.Join(p.Args(streaminfo.Details{Height: 1080, FrameRate: 25}), " "), strings.Replace(want, "bwdif=deint", "bwdif=mode=send_frame:deint", 1)
 	if got != want {
 		t.Errorf("h264-720p's arguments for a picture that is not interlaced:\n got %s\nwant %s", got, want)
 	}
@@ -170,13 +172,13 @@ func TestMadeArgs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := strings.Join(p.Args(false), " ")
+		got := strings.Join(p.Args(streaminfo.Details{}), " ")
 		for _, w := range c.want {
 			if !strings.Contains(got, w) {
 				t.Errorf("%s: %q not in %s", p.Name, w, got)
 			}
 		}
-		if got := strings.Join(p.Args(true), " "); strings.Contains(got, "send_field") || strings.Contains(got, "send_frame") != p.Deinterlace {
+		if got := strings.Join(p.Args(streaminfo.Details{Height: 1080, FrameRate: 25}), " "); strings.Contains(got, "send_field") || strings.Contains(got, "send_frame") != p.Deinterlace {
 			t.Errorf("%s: of a picture that is not interlaced: %s", p.Name, got)
 		}
 		if !strings.HasPrefix(got, "-hide_banner -nostdin -nostats -loglevel warning -protocol_whitelist pipe ") ||
@@ -235,7 +237,7 @@ func TestMadeArgsWithFFmpeg(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(ctx, ffmpeg, p.Args(false)...)
+		cmd := exec.CommandContext(ctx, ffmpeg, p.Args(streaminfo.Details{})...)
 		cmd.Stdin = bytes.NewReader(source)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -307,7 +309,7 @@ func TestProgressiveKeepsItsLevelWithFFmpeg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(ctx, ffmpeg, made.Args(true)...)
+	cmd := exec.CommandContext(ctx, ffmpeg, made.Args(streaminfo.Details{Height: 1080, FrameRate: 25})...)
 	cmd.Stdin = bytes.NewReader(source)
 	out, err := cmd.Output()
 	if err != nil {
@@ -322,5 +324,44 @@ func TestProgressiveKeepsItsLevelWithFFmpeg(t *testing.T) {
 	// 1080 lines at 25 pictures a second are level 4.0, and at 50 level 4.2.
 	if level := strings.Fields(string(data)); len(level) == 0 || level[0] != "40" {
 		t.Errorf("level %q, want 40", level)
+	}
+}
+
+// The 1080p profile marks what comes out at more than 30 pictures a second
+// with the level that allows it, and nothing else (D110).
+func TestLevelOfFast1080p(t *testing.T) {
+	full, _ := Find("h264-1080p")
+	small, _ := Find("h264-720p")
+	made, err := Check(Profile{Name: "made", MaxLines: 1080, Deinterlace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		what    string
+		profile Profile
+		stream  streaminfo.Details
+		want    string // "" for a level that the encoder picks
+	}{
+		{"1080i, a picture of each field", full, streaminfo.Details{Height: 1080, Interlaced: true, FrameRate: 25}, "4.2"},
+		{"1080i of a rate that is not known", full, streaminfo.Details{Height: 1080, Interlaced: true}, "4.2"},
+		{"1080p at 50", full, streaminfo.Details{Height: 1080, FrameRate: 50}, "4.2"},
+		{"2160p at 59.94", full, streaminfo.Details{Height: 2160, FrameRate: 59.94}, "4.2"},
+		{"1080p at 25", full, streaminfo.Details{Height: 1080, FrameRate: 25}, "4.1"},
+		{"1080p at 30", full, streaminfo.Details{Height: 1080, FrameRate: 30}, "4.1"},
+		{"1080p of a rate that is not known", full, streaminfo.Details{Height: 1080}, "4.1"},
+		{"720p at 50", full, streaminfo.Details{Height: 720, FrameRate: 50}, "4.1"},
+		{"576i", full, streaminfo.Details{Height: 576, Interlaced: true, FrameRate: 25}, "4.1"},
+		{"a stream not seen yet", full, streaminfo.Details{}, "4.1"},
+		{"1080i made 720p", small, streaminfo.Details{Height: 1080, Interlaced: true, FrameRate: 25}, "4.0"},
+		{"a profile of the administrator's", made, streaminfo.Details{Height: 1080, FrameRate: 50}, ""},
+	} {
+		args := c.profile.Args(c.stream)
+		got := ""
+		if i := slices.Index(args, "-level:v"); i >= 0 {
+			got = args[i+1]
+		}
+		if got != c.want {
+			t.Errorf("%s: level %q, want %q", c.what, got, c.want)
+		}
 	}
 }

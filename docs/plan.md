@@ -280,7 +280,7 @@ Logos and posters go through Overscan: fetched once, resized to what the screen 
 The contract is [`protocol/stalker-protocol-notes.md`](protocol/stalker-protocol-notes.md). Implementation notes:
 
 - **Endpoints:** `/portal.php`, `/stalker_portal/server/load.php`, `/server/load.php` under any base, and the UI at `/c/`.
-- **Identity:** devices keyed by the `mac` cookie. An unknown MAC returns 401 and appears in the admin's pending devices, where one click approves it; auto-registration stays an admin toggle, off by default. Optional per-device login through `do_auth`, checked against the device's account. Blocked devices get a profile with `blocked=1`.
+- **Identity:** devices keyed by the `mac` cookie. An unknown MAC returns 401 and appears in the admin's pending devices, where one click approves it; auto-registration stays an admin toggle, off by default. `do_auth` is answered `true` for any login, since the approval is what lets a device in. Blocked devices get a profile with `blocked=1`.
 - **Tokens:** a new handshake issues a new token and invalidates the old one. Missing or stale tokens return `Authorization failed.` or 401.
 - **Shapes:** numbers as strings, empty lists as empty arrays, paging of 14 items, `{"js": ...}` wrapper. Unimplemented actions return 404 so clients fall back.
 - **Modules:** `stb`, `itv`, `epg`, `tv_archive`, `vod`, `series`, `account_info`, `watchdog`.

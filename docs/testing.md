@@ -208,7 +208,7 @@ A checklist for the MAG322w1, to go through with each release that changes the p
 - Full screen, the channel keys change channels, digits go to a channel by number, and the banner shows what is on and the picture's resolution. Yellow lists the sound tracks of a channel with several, and choosing one changes the sound.
 - Red adds a channel to the favourites and takes it out, in Live TV, the guide and the banner, and the account's other boxes see the change.
 - The guide shows two hours of programmes, moves earlier and later with Left and Right and a page at a time with the channel keys, and plays what is on with OK.
-- Search finds channels by name and number, and programmes, with the on-screen keyboard.
+- Search finds channels by name and number, and programmes, with the on-screen keyboard. A name with accents is found by the same letters without them.
 - A locked channel asks for the PIN; a wrong PIN says so, and the right one plays it.
 - Changing the appearance changes the page at once, and survives *Restart Portal*.
 - With *Channel Numbers* set to *Each Group from 1*, a group's channels count from 1, and typing a number in the group plays that channel of the group. All Channels keeps the lineup's numbers.
