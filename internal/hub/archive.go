@@ -197,7 +197,7 @@ func (h *Hub) serveArchive(w http.ResponseWriter, r *http.Request, rest string) 
 	}
 	h.log.Debug("a player asked for a past programme from a time", "channel", s.channel, "device", s.deviceID,
 		"from", from.Format(time.RFC3339), "length", length)
-	h.copyIn(ctx, w, s, address, true)
+	h.copyIn(ctx, w, s, address, "", true)
 }
 
 // archiveEntry returns the channel whose archive the link c plays, for a
@@ -251,5 +251,5 @@ func (h *Hub) servePortalArchive(w http.ResponseWriter, r *http.Request, s *sess
 		s.readdress.Store(&res.Address)
 		target = res.Address
 	}
-	h.copyIn(ctx, w, s, target, true)
+	h.copyIn(ctx, w, s, target, "", true)
 }
