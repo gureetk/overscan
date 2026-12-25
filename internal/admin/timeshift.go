@@ -16,12 +16,19 @@ import (
 // Settings page offers to keep (D92); 0 is off.
 var timeshiftChoices = []int{0, 15, 30, 60, 120}
 
+func checkTimeshift(minutes int) error {
+	if minutes < 0 || minutes > store.MaxTimeshift {
+		return badEdit(http.StatusBadRequest, "bad_timeshift", "Timeshift keeps a whole number of minutes, from 0 to %d.", store.MaxTimeshift)
+	}
+	return nil
+}
+
 // setTimeshift sets how many minutes of a box's live channel the server
 // keeps, so that the box can pause live TV and go back in it; 0 turns
 // timeshift off.
 func (a *Admin) setTimeshift(ctx context.Context, minutes int) error {
-	if minutes < 0 || minutes > store.MaxTimeshift {
-		return badEdit(http.StatusBadRequest, "bad_timeshift", "Timeshift keeps a whole number of minutes, from 0 to %d.", store.MaxTimeshift)
+	if err := checkTimeshift(minutes); err != nil {
+		return err
 	}
 	if err := a.store.SetTimeshift(ctx, minutes); err != nil {
 		return err
