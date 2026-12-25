@@ -114,7 +114,7 @@ tags:
     description: >-
       ZIP files of logos that the administrator uploads on the Logos page,
       which Overscan matches with the channels by guide ID, by name and
-      country, and by name alone where the administrator allows it (D178).
+      country, and by name alone where the administrator allows it (D184).
       The setting `logo_source` says whether they come first. Only the page
       takes a new pack or a pack's new file.
   - name: streams
@@ -2804,7 +2804,7 @@ paths:
                   type: string
                   enum: [provider, guide, pack]
                   description: >-
-                    Which of a channel's logos comes first (D178): its
+                    Which of a channel's logos comes first (D184): its
                     provider's, its guide's or a logo pack's.
                 live_transcode:
                   $ref: "#/components/schemas/Transcode"
@@ -5974,7 +5974,7 @@ components:
             the one set by hand, a rule's, and then its source's, its guide's
             and a logo pack's, each only if it loads, in the order that the
             setting `logo_source` says; a guide set to give its logos first
-            comes before its source's (D141, D178).
+            comes before its source's (D141, D184).
         logo_by_hand:
           type: [string, "null"]
           description: >-
@@ -6162,7 +6162,7 @@ components:
       description: "`group`: shown unless its group is hidden; `shown`: shown even in a hidden group; `hidden`: hidden."
     LogoPack:
       type: object
-      description: A logo pack (D178), what its file holds and what it gives the channels.
+      description: A logo pack (D184), what its file holds and what it gives the channels.
       required: [id, name, file, file_gone, bytes, enabled, position, added_at, replaced_at, pictures, left_out, matches, countries]
       properties:
         id:
@@ -7474,7 +7474,7 @@ components:
                 type: string
                 enum: [provider, guide, pack]
                 description: >-
-                  Which of a channel's logos comes first (D178). `provider`:
+                  Which of a channel's logos comes first (D184). `provider`:
                   its source's, then its guide's, then a logo pack's.
                   `guide`: its guide's, its source's, a pack's. `pack`: a
                   pack's, its source's, its guide's. One that is missing or

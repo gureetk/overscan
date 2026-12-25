@@ -303,7 +303,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	art := artwork.New(filepath.Join(cfg.DataDir, "artwork"), log, version)
 	logos := artwork.NewChecker(st, art, log)
 	// The channels are matched with the logo packs again whenever they were
-	// matched with the guides, which follows every read of a source (D178).
+	// matched with the guides, which follows every read of a source (D184).
 	packs := logopack.NewKeeper(st, log, filepath.Join(cfg.DataDir, admin.LogoPacksFolder))
 	art.UsePacks(func(address string) ([]byte, error) { return packs.Picture(bgCtx, address) })
 	packs.OnChange(logos.Poke)

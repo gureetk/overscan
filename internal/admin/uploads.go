@@ -22,7 +22,7 @@ import (
 
 // Files uploaded in the admin: playlist files on the Sources page (D156),
 // guides' files on the Guides page (D159), and logo packs on the Logos page
-// (D178). Each is kept in a folder of its own, which the server names, in a
+// (D184). Each is kept in a folder of its own, which the server names, in a
 // folder of the data directory for its kind. The address of the source or
 // the guide that reads one is the file's path, so that it is read as any
 // file on the server is.

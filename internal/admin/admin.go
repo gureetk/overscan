@@ -50,7 +50,7 @@ type Admin struct {
 	folders  Folders     // reads the folder sources again, and looks pictures up on TMDB; nil for none (D88, D143)
 	lists    Lists       // reads a source's films or series again; nil for none (D135)
 	own      OwnChannels // keeps the household's own channels laid out; nil for none (D158)
-	packs    LogoPacks   // matches channels with the logo packs; nil if this server cannot (D178)
+	packs    LogoPacks   // matches channels with the logo packs; nil if this server cannot (D184)
 	// uploads is the data directory, in whose folders uploaded files are
 	// kept (D156, D159); "" if the forms take none. uploadLimit is the
 	// largest such file, which a test lowers.

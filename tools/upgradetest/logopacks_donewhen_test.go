@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Logo packs (D178), walked end to end with this tool's fictional provider:
+// Logo packs (D184), walked end to end with this tool's fictional provider:
 // a made-up pack, uploaded on the Logos page as a browser uploads it, gives
 // a box, a Stalker client, the playlist and the Xtream login the right
 // logo of each channel that it has one for, and no wrong one of the names

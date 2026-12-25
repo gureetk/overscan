@@ -133,7 +133,7 @@ func TestLogoPacks(t *testing.T) {
 }
 
 // TestLogoOrder checks the order in which a channel's logos are tried for
-// each choice of what comes first (D178), and that every reader of logos
+// each choice of what comes first (D184), and that every reader of logos
 // agrees; what a logo that does not load gives way to; and which logos are
 // checked.
 func TestLogoOrder(t *testing.T) {

@@ -135,7 +135,7 @@ func New(dir string, log *slog.Logger, version string) *Cache {
 	}
 }
 
-// UsePacks makes the cache read the pictures of logo packs (D178), whose
+// UsePacks makes the cache read the pictures of logo packs (D184), whose
 // addresses name them there, with read. Call it before the cache is used.
 func (c *Cache) UsePacks(read func(address string) ([]byte, error)) { c.packs = read }
 

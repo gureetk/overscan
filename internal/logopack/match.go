@@ -10,7 +10,7 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// Matching a pack's pictures with channels (D178). A channel takes the
+// Matching a pack's pictures with channels (D184). A channel takes the
 // picture named after its guide ID; else the one with its name and its
 // country; else, if it shows no country, the one with its name alone, if
 // the picture shows none either, or is of a country that the administrator

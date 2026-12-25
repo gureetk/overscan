@@ -93,7 +93,7 @@ type Services struct {
 	// Artwork keeps the pictures that devices are given; without it, the
 	// server keeps its own in the data directory.
 	Artwork *artwork.Cache
-	// Packs matches channels with the logo packs (D178); without it, packs
+	// Packs matches channels with the logo packs (D184); without it, packs
 	// can be uploaded, but no channel takes a logo from them.
 	Packs admin.LogoPacks
 	// Own keeps the household's own channels laid out (D158); without it,
@@ -187,7 +187,7 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 	}
 	if cfg.DataDir != "" {
 		// Files uploaded on the Sources, Guides and Logos pages (D156, D159,
-		// D178).
+		// D184).
 		a.UseUploads(cfg.DataDir)
 	}
 	if svc.Own != nil {

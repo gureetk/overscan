@@ -10,7 +10,7 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// What pictures' and channels' names say (D178). Both are read as words, in
+// What pictures' and channels' names say (D184). Both are read as words, in
 // lower case and without accents, and compared as those words run together,
 // so that "Granite News HD" and granite-news-uk.png are one name once the
 // quality and the country are taken off. The rules are the packs' own: the

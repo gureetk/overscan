@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- Schema 61: logo packs (D178).
+-- Schema 65: logo packs (D184).
 --
 -- A logo pack is a ZIP file of channels' logos that the administrator
 -- uploads. Its file stays as it came in the data directory's folder of

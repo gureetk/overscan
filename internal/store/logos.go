@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Logos (D141, D178). A lineup entry's logo is, in this order: one set by
+// Logos (D141, D184). A lineup entry's logo is, in this order: one set by
 // hand on it, or none at all set by hand; a rule's (D107); else,
 // automatically, the first that loads of its channel's own from its source,
 // its guide's and a logo pack's. The setting logo_source can put its

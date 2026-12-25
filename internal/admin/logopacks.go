@@ -20,7 +20,7 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// The Logos page (D178): which of a channel's logos comes first, its
+// The Logos page (D184): which of a channel's logos comes first, its
 // source's, its guide's or a logo pack's, and the packs, ZIP files of logos
 // that the administrator uploads.
 

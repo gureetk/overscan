@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package logopack reads logo packs (D178): ZIP files of channels' logos
+// Package logopack reads logo packs (D184): ZIP files of channels' logos
 // that the administrator uploads. It works out which of a pack's pictures is
 // the logo of which channel from their names, and gives the picture cache
 // the pictures that channels use.

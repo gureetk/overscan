@@ -52,7 +52,7 @@ A channel's logo is, in this order: one you set by hand, in its panel on *Live T
 
 ### Logo packs
 
-A logo pack is a ZIP file of logos that you upload on *Logos* → *Add a logo pack* (D178). Overscan finds each channel's logo in it by the picture's name:
+A logo pack is a ZIP file of logos that you upload on *Logos* → *Add a logo pack* (D184). Overscan finds each channel's logo in it by the picture's name:
 
 1. The channel's guide ID: `ExampleOne.uk.png`.
 2. The channel's name and its country: `example-one-uk.png`, `uk-example-one.png`, or `example-one.png` in a folder named `uk` or `united-kingdom`. Capitals, spaces, hyphens and marks of quality such as *HD* make no difference; numbers and *+1* do.

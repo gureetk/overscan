@@ -2,7 +2,7 @@
 
 package guide
 
-// What a channel's name says, for the matching of logo packs (D178), which
+// What a channel's name says, for the matching of logo packs (D184), which
 // keeps rules of its own beside these. Guides are matched with nameParts and
 // NameKey alone.
 
