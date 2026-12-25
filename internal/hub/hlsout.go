@@ -642,6 +642,7 @@ func (h *Hub) serveCut(w http.ResponseWriter, r *http.Request, c claims, token, 
 		return
 	}
 	defer h.finish(s)
+	defer freeAtEnd(s, w)()
 	if resource == "hls.m3u8" {
 		if !h.cutReady(w, r, s, f) {
 			return

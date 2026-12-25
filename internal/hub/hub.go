@@ -568,17 +568,17 @@ func (h *Hub) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			h.closeInputs()
-			// Timeshift buffers' tuners stop, and their buffers go (D92).
-			// A request that comes while the HTTP server still serves its
-			// open requests starts nothing that nothing would then end.
+			// Every stream ends: the HTTP server waits for the requests
+			// that are open, and a stream would stay open for as long as
+			// someone watches. Timeshift buffers' tuners stop, and their
+			// buffers go (D92). A request that comes meanwhile starts
+			// nothing that nothing would then end.
 			h.mu.Lock()
 			h.stopping = true
 			h.tuners.Stop()
 			h.notes.Stop()
 			for _, s := range h.sessions {
-				if s.shift != nil {
-					h.end(s, "the server stopped")
-				}
+				h.end(s, "the server stopped")
 			}
 			h.mu.Unlock()
 			// No test of the graphics starts from here: it needs h.mu, and
@@ -797,6 +797,19 @@ func (t *fileTurn) finish() {
 	t.rc = nil
 	t.mu.Unlock()
 	close(t.done)
+}
+
+// freeAtEnd ends a write to w that waits for a player that has stopped
+// reading once s ends, until the function that it returns is called. It is
+// for a request that takes no turn of s's: a player of HLS makes several at
+// a time.
+func freeAtEnd(s *session, w http.ResponseWriter) (done func()) {
+	t := newTurn(func() {}, w)
+	stop := context.AfterFunc(s.ctx, t.end)
+	return func() {
+		stop()
+		t.finish()
+	}
 }
 
 // buffer returns the buffer that s plays from: its own timeshift buffer

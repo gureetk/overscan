@@ -190,12 +190,18 @@ func (o *Own) Run(ctx context.Context) {
 }
 
 // step matches the channels again if sources or guides changed, then
-// reads each enabled guide that is due.
+// reads each enabled guide that is due. If the database fails it before it
+// knows which are due, the next step starts over, a minute later at most.
 func (o *Own) step(ctx context.Context) {
 	o.mu.Lock()
 	again, changed := o.sources || o.guides, o.guides
 	o.sources, o.guides = false, false
 	o.mu.Unlock()
+	undone := func() {
+		o.mu.Lock()
+		o.sources, o.guides = o.sources || again, o.guides || changed
+		o.mu.Unlock()
+	}
 	matched, read := false, false
 	defer func() {
 		if (matched || read) && o.changed != nil {
@@ -204,6 +210,7 @@ func (o *Own) step(ctx context.Context) {
 	}()
 	guides, err := o.store.Guides(ctx)
 	if err != nil {
+		undone()
 		if ctx.Err() == nil {
 			o.log.Error("cannot read the guides", "error", err)
 		}
@@ -217,6 +224,7 @@ func (o *Own) step(ctx context.Context) {
 	}
 	if again {
 		if err := o.matchAgain(ctx, len(enabled) > 0); err != nil {
+			undone()
 			if ctx.Err() == nil {
 				o.log.Error("cannot match the channels with the guides", "error", err)
 			}
@@ -229,6 +237,7 @@ func (o *Own) step(ctx context.Context) {
 	}
 	waiting, err := o.store.GuidesWaiting(ctx)
 	if err != nil {
+		undone()
 		if ctx.Err() == nil {
 			o.log.Error("cannot read the guides", "error", err)
 		}
@@ -240,6 +249,9 @@ func (o *Own) step(ctx context.Context) {
 		}
 		settings, err := o.store.GuideSettings(ctx, g.ID)
 		if err != nil {
+			if !errors.Is(err, store.ErrUnreadable) {
+				undone()
+			}
 			o.unreadable(ctx, g, err)
 			continue
 		}

@@ -77,6 +77,9 @@ type Refresher struct {
 	// one at a time; reading, the sources whose guides are being read.
 	guides  map[int64]*sync.Mutex
 	reading map[int64]bool
+	// woken holds, by source, what makes its loop work out again when its
+	// guide is due, after a read of it that the loop did not make.
+	woken map[int64]chan struct{}
 	// base is Run's context, under which a guide read that RefreshNow
 	// starts goes on; background counts those reads, which Run waits for.
 	base       context.Context
@@ -105,6 +108,7 @@ func NewRefresher(st *store.Store, log *slog.Logger, version string) *Refresher 
 		locks:      map[int64]*sync.Mutex{},
 		guides:     map[int64]*sync.Mutex{},
 		reading:    map[int64]bool{},
+		woken:      map[int64]chan struct{}{},
 		maxBytes:   maxPlaylistBytes,
 		firstRetry: time.Minute,
 	}
@@ -143,8 +147,8 @@ func (r *Refresher) Reload() {
 // Run refreshes each enabled source now and then every src.Refresh, until
 // ctx is done. After a failed refresh it tries again sooner: after a minute,
 // then twice as long each time, up to the source's interval. When a source's
-// settings change, it starts over with the new ones. After a refresh that
-// worked, it reads the source's guide if that is due.
+// settings change, it starts over with the new ones. It reads the source's
+// guide after its channels, and between two refreshes, whenever that is due.
 func (r *Refresher) Run(ctx context.Context) {
 	r.mu.Lock()
 	r.base = ctx
@@ -242,29 +246,82 @@ func (r *Refresher) unreadable(ctx context.Context, src store.Source, err error)
 func (r *Refresher) loop(ctx context.Context, src source.Settings, id int64) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
+	woken := r.wokenBy(id)
+	refresh := time.Now()      // when the channels are due
+	var failingSince time.Time // zero while their refreshes work
 	retry := r.firstRetry
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+		case <-woken:
 		}
-		if _, err := r.Refresh(ctx, src, id); err != nil {
-			if ctx.Err() != nil {
+		worked := false
+		if !time.Now().Before(refresh) {
+			_, err := r.Refresh(ctx, src, id)
+			switch {
+			case ctx.Err() != nil:
 				return
+			case err != nil:
+				if failingSince.IsZero() {
+					failingSince = time.Now()
+				}
+				refresh = time.Now().Add(retry)
+				retry = min(2*retry, src.Refresh)
+			default:
+				worked, failingSince, retry = true, time.Time{}, r.firstRetry
+				refresh = time.Now().Add(src.Refresh)
 			}
-			timer.Reset(retry)
-			retry = min(2*retry, src.Refresh)
-			continue
 		}
-		retry = r.firstRetry
-		r.readGuide(ctx, src, id)
+		wait := time.Until(refresh)
+		// A source that cannot be reached for a moment, as when the server
+		// starts before its network, has its guide read after its channels
+		// as usual. One that fails for longer gets its guide all the same,
+		// which may come from elsewhere.
+		if failingSince.IsZero() || time.Since(failingSince) >= r.guide.Retry {
+			until, ok, err := r.guide.Wait(ctx, src, id)
+			if err != nil || ok && until == 0 {
+				worked = r.readGuide(ctx, src, id) || worked
+				until, ok, err = r.guide.Wait(ctx, src, id)
+			}
+			switch {
+			case err != nil: // the database cannot say when the guide is due
+				wait = min(wait, r.guide.Retry)
+			case ok:
+				if until == 0 { // the read failed, and could not be recorded
+					until = r.guide.Retry
+				}
+				wait = min(wait, until)
+			}
+		}
 		// A refresh and a guide read build large lists that are garbage
 		// once stored. Give that memory back to the system now, rather than
 		// over the next minutes, so that the server stays small while it
 		// idles (the plan's section 15).
-		debug.FreeOSMemory()
-		timer.Reset(src.Refresh)
+		if worked {
+			debug.FreeOSMemory()
+		}
+		timer.Reset(wait)
+	}
+}
+
+// wokenBy returns the channel on which a source's loop hears of a read of
+// its guide that it did not make.
+func (r *Refresher) wokenBy(id int64) chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.woken[id] == nil {
+		r.woken[id] = make(chan struct{}, 1)
+	}
+	return r.woken[id]
+}
+
+// wake makes a source's loop work out again when its guide is due.
+func (r *Refresher) wake(id int64) {
+	select {
+	case r.wokenBy(id) <- struct{}{}:
+	default:
 	}
 }
 
@@ -293,23 +350,23 @@ func (r *Refresher) RefreshNow(ctx context.Context, id int64) (store.CatalogChan
 		go func() {
 			defer r.background.Done()
 			r.readGuide(base, settings, id)
+			r.wake(id)
 		}()
 	}
 	return ch, nil
 }
 
 // readGuide reads a source's guide if it is due, one read of a source's
-// guide at a time. Its failures are logged and recorded; the next is tried
-// after guide.RetryAfter, at a later refresh.
-func (r *Refresher) readGuide(ctx context.Context, src source.Settings, id int64) {
-	if r.guide == nil {
-		return
-	}
+// guide at a time, and reports whether it did. Its failures are logged and
+// recorded; the next is tried after guide.RetryAfter.
+func (r *Refresher) readGuide(ctx context.Context, src source.Settings, id int64) bool {
 	unlock := r.lockGuide(id)
 	defer unlock()
-	if read, _, err := r.guide.ReadIfDue(ctx, src, id); read && err == nil {
+	read, _, err := r.guide.ReadIfDue(ctx, src, id)
+	if read && err == nil {
 		r.sourcesChanged()
 	}
+	return read
 }
 
 // lockGuide takes the lock of a source's guide, and marks the guide as
@@ -376,6 +433,7 @@ func (r *Refresher) ReadGuideNow(ctx context.Context, id int64) (guide.Result, e
 			defer unlock()
 			o.res, o.err = r.guide.Read(base, settings, id)
 		}()
+		r.wake(id)
 		// The guide is no longer marked as being read by the time the
 		// caller hears how the read went.
 		if o.err == nil {
@@ -394,7 +452,7 @@ func (r *Refresher) ReadGuideNow(ctx context.Context, id int64) (guide.Result, e
 // Tested is what a test of a source found.
 type Tested struct {
 	Channels int // the channels it lists
-	Skipped  int // entries left out: movies, series and unusable addresses or IDs
+	Skipped  int // entries left out: movies, series and IDs or addresses that cannot play
 	// Account is what an Xtream server or a Stalker portal says about the
 	// account, nil for other sources and when the server did not say.
 	Account *xtream.Account
@@ -420,19 +478,22 @@ type Server struct {
 func (r *Refresher) Test(ctx context.Context, src source.Settings) (Tested, error) {
 	res, err := r.read(ctx, src, 0)
 	if err == nil && len(res.channels) == 0 && src.HasChannels() {
-		err = noChannels(src)
+		err = noChannels(src, res.skipped)
 	}
 	return Tested{Channels: len(res.channels), Skipped: res.skipped, Account: res.account, Server: res.server,
 		Libraries: res.libraries, Folder: res.folder, Films: res.films, Series: res.series}, err
 }
 
 // noChannels is the error for a source that lists no channels.
-func noChannels(src source.Settings) error {
+func noChannels(src source.Settings, skipped int) error {
 	switch src.Type {
 	case source.TypeXtream:
 		return errors.New("the server lists no live channels")
 	case source.TypeStalker:
 		return errors.New("the portal lists no live channels")
+	}
+	if skipped > 0 {
+		return errors.New("the playlist lists no channel that can play, only entries such as movies, series and addresses that are not http or https")
 	}
 	return errors.New("the playlist lists no channels")
 }
@@ -466,7 +527,7 @@ func (r *Refresher) Refresh(ctx context.Context, src source.Settings, id int64) 
 		err = r.adoptPlaylistKeys(ctx, src, id, res.channels)
 	}
 	if err == nil && len(res.channels) == 0 && src.HasChannels() {
-		err = noChannels(src)
+		err = noChannels(src, res.skipped)
 	}
 	var changes store.CatalogChanges
 	if err == nil {
@@ -1030,14 +1091,15 @@ func (c *capReader) Close() error { return c.c.Close() }
 
 var errTooLarge = fmt.Errorf("the playlist is larger than %d MiB", maxPlaylistBytes>>20)
 
-// usableStream reports whether s looks like a stream address: a URL with a
-// scheme, not too long.
+// usableStream reports whether s is a stream's address that the server can
+// play: http or https, and not too long. Others, such as udp, rtsp or rtmp,
+// it cannot.
 func usableStream(s string) bool {
 	if len(s) > maxURLLen {
 		return false
 	}
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme != "" && (u.Host != "" || u.Opaque != "")
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // isMovieOrSeries reports whether a stream address is a movie or an episode

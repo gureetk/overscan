@@ -47,6 +47,7 @@ const secret = "s3cret-password"
 type harness struct {
 	t        *testing.T
 	store    *store.Store
+	path     string // of the database
 	r        *Refresher
 	logs     *syncBuffer
 	srcID    int64
@@ -78,7 +79,8 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, logs: &syncBuffer{}}
 	log := slog.New(slog.NewTextHandler(h.logs, nil))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), store.FileName),
+	h.path = filepath.Join(t.TempDir(), store.FileName)
+	st, err := store.Open(context.Background(), h.path,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +157,28 @@ func (h *harness) channelNames() []string {
 		names = append(names, c.Name)
 	}
 	return names
+}
+
+// Channels at addresses that the server cannot play are left out, and
+// counted; a playlist of nothing else says so.
+func TestAddressesThatCannotPlay(t *testing.T) {
+	h := newHarness(t)
+	const others = "#EXTINF:-1,Multicast\nudp://@239.0.0.1:1234\n#EXTINF:-1,Multicast RTP\nrtp://239.0.0.2:1234\n" +
+		"#EXTINF:-1,Camera\nrtsp://192.0.2.1/stream\n#EXTINF:-1,RTMP\nrtmp://streams.example/app/1\n#EXTINF:-1,File\nfile:///etc/hosts\n"
+	h.body.Store("#EXTM3U\n#EXTINF:-1,Alpha\nhttp://streams.example/a.ts\n" + others + "#EXTINF:-1,Bravo\nHTTPS://streams.example/b.ts\n")
+	if _, err := h.r.Refresh(context.Background(), h.source(), h.srcID); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := h.channelNames(), []string{"Alpha", "Bravo"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("channels %v, want %v", got, want)
+	}
+	if !strings.Contains(h.logs.String(), "skipped=5") {
+		t.Errorf("the log does not count what was left out: %s", h.logs)
+	}
+	h.body.Store("#EXTM3U\n" + others)
+	if _, err := h.r.Test(context.Background(), h.source()); err == nil || !strings.Contains(err.Error(), "not http or https") {
+		t.Errorf("a playlist of nothing that plays: %v", err)
+	}
 }
 
 func TestRefresh(t *testing.T) {

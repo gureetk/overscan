@@ -87,14 +87,21 @@ type CatalogChanges struct {
 // highest number otherwise (D40), and every lineup's rules run (D107).
 func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []CatalogChannel, at time.Time) (CatalogChanges, error) {
 	var ch CatalogChanges
-	fail := func(err error) (CatalogChanges, error) {
+	err := s.inTx(ctx, func(tx *sql.Tx) (err error) {
+		ch, err = s.applyCatalog(ctx, tx, sourceID, channels, at)
+		return err
+	})
+	if err != nil {
 		return CatalogChanges{}, fmt.Errorf("store: catalog of source %d: %w", sourceID, err)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fail(err)
-	}
-	defer tx.Rollback()
+	return ch, nil
+}
+
+// applyCatalog is ApplyCatalog as part of a transaction, which the caller
+// rolls back on an error.
+func (s *Store) applyCatalog(ctx context.Context, tx *sql.Tx, sourceID int64, channels []CatalogChannel, at time.Time) (CatalogChanges, error) {
+	var ch CatalogChanges
+	fail := func(err error) (CatalogChanges, error) { return CatalogChanges{}, err }
 	when := formatTime(at)
 
 	brings, err := bringCategories(ctx, tx, sourceID, KindLive, liveCategories(channels), at)
@@ -205,19 +212,25 @@ func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []Cat
 			ch.Added++
 			known[c.IdentityKey] = &storedChannel{}
 		}
+		known[c.IdentityKey].listed = true
 	}
 
-	res, err := tx.ExecContext(ctx, `
-		UPDATE channels SET missing_since = ?
-		WHERE source_id = ? AND listed_at <> ? AND missing_since IS NULL`,
-		when, sourceID, when)
+	// Not by listed_at, which two reads in one second have the same.
+	missing, err := tx.PrepareContext(ctx, "UPDATE channels SET missing_since = ? WHERE id = ?")
 	if err != nil {
 		return fail(err)
 	}
-	if ch.Missing, err = rowsAffected(res); err != nil {
-		return fail(err)
+	defer missing.Close()
+	for _, c := range known {
+		if c.listed || c.missing {
+			continue
+		}
+		if _, err := missing.ExecContext(ctx, when, c.id); err != nil {
+			return fail(err)
+		}
+		ch.Missing++
 	}
-	res, err = tx.ExecContext(ctx, `
+	res, err := tx.ExecContext(ctx, `
 		DELETE FROM channels
 		WHERE source_id = ? AND missing_since IS NOT NULL AND missing_since < ?`,
 		sourceID, formatTime(at.Add(-MissingGrace)))
@@ -249,9 +262,6 @@ func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []Cat
 			return fail(err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return fail(err)
-	}
 	return ch, nil
 }
 
@@ -261,6 +271,7 @@ type storedChannel struct {
 	name, category string // as the source gave them
 	guideID        string // the same
 	missing        bool   // the source did not list it
+	listed         bool   // this refresh lists it
 }
 
 // channelsByKey are a source's stored channels, by their identity keys.

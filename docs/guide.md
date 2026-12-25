@@ -2,7 +2,7 @@
 
 What a household does with Overscan, task by task: where in the admin each is done, and which page says more. [trying-it.md](trying-it.md) walks through all of it in order, and [troubleshooting.md](troubleshooting.md) starts from what goes wrong.
 
-The admin is at `http://<server>:8080/admin/`. Its pages are *Overview*, *Sources*, *Live TV*, *Movies*, *Series*, *Devices*, *Accounts*, *Capture log* and *Settings*. Commands run as the user that runs the server: on a service install, `sudo runuser -u overscan -- overscan …`, which reads `/etc/overscan/overscan.yaml`; with Docker, `docker compose exec overscan overscan …`. `overscan help` lists the commands.
+The admin is at `http://<server>:8080/admin/`. Its pages are *Overview*, *Sources*, *Guides*, *Live TV*, *Movies*, *Series*, *Own channels*, *Devices*, *Accounts*, *Capture log* and *Settings*. Commands run as the user that runs the server: on a service install, `sudo runuser -u overscan -- overscan …`, which reads `/etc/overscan/overscan.yaml`; with Docker, `docker compose exec overscan overscan …`. `overscan help` lists the commands.
 
 ## Install it
 
@@ -15,7 +15,7 @@ The admin is at `http://<server>:8080/admin/`. Its pages are *Overview*, *Source
 
 *Sources* → *Add a source*. *Test* reads it without saving anything; once saved, Overscan reads it at once and then on its schedule, and the card says when, with how many channels and the guide's programmes.
 
-- **A playlist:** its address, a playlist file to upload, or the path of one on the server ([trying-it.md](trying-it.md), section 2).
+- **A playlist:** its address, a playlist file to upload, or the path of one on the server ([trying-it.md](trying-it.md), section 2). Overscan plays channels at `http` and `https` addresses, and leaves out others, such as `udp`, `rtsp` or `rtmp`.
 - **An Xtream server:** its address, the username and the password.
 - **A provider's Stalker portal:** the portal's address and the MAC address of the box that the provider registered, with its other details if the provider checks them.
 - **Jellyfin or Plex:** the server's address with an API key or a token; their films and series appear on the boxes.

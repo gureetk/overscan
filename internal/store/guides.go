@@ -744,9 +744,7 @@ func (w *GuideReader) ListChannels(ctx context.Context, listed []GuideListing, a
 			return fail(err)
 		}
 	}
-	if _, err := w.s.db.ExecContext(ctx, `
-		UPDATE guide_channels SET missing_since = ? WHERE guide_id = ? AND listed_at <> ? AND missing_since IS NULL`,
-		stamp, w.guideID, stamp); err != nil {
+	if err := w.markMissing(ctx, ids, stamp); err != nil {
 		return fail(err)
 	}
 	if _, err := w.s.db.ExecContext(ctx, `
@@ -755,6 +753,39 @@ func (w *GuideReader) ListChannels(ctx context.Context, listed []GuideListing, a
 		return fail(err)
 	}
 	return ids, nil
+}
+
+// markMissing marks the guide's channels missing that the read does not
+// list. It does not go by listed_at, which two reads in one second have the
+// same.
+func (w *GuideReader) markMissing(ctx context.Context, listed map[string]int64, stamp string) error {
+	return w.s.inTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT id, xmltv_id FROM guide_channels WHERE guide_id = ? AND missing_since IS NULL", w.guideID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var gone []int64
+		for rows.Next() {
+			var id int64
+			var name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return err
+			}
+			if _, ok := listed[name]; !ok {
+				gone = append(gone, id)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, id := range gone {
+			if _, err := tx.ExecContext(ctx, "UPDATE guide_channels SET missing_since = ? WHERE id = ?", stamp, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Add adds a programme of one of the guide's channels, by the ID that
@@ -773,15 +804,15 @@ func (w *GuideReader) flush(ctx context.Context) error {
 	}
 	err := w.s.inTx(ctx, func(tx *sql.Tx) error {
 		insert, err := tx.PrepareContext(ctx, `
-			INSERT INTO guide_programmes (guide_id, generation, channel_id, start, stop, title, subtitle, description, category)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			INSERT INTO guide_programmes (guide_id, generation, channel_id, start, stop, title, folded, subtitle, description, category)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer insert.Close()
 		for _, p := range w.batch {
 			if _, err := insert.ExecContext(ctx, w.guideID, w.generation, p.ChannelID, p.Start.Unix(), p.Stop.Unix(),
-				p.Title, p.SubTitle, p.Description, p.Category); err != nil {
+				p.Title, foldedColumn(p.Title), p.SubTitle, p.Description, p.Category); err != nil {
 				return err
 			}
 		}
@@ -873,8 +904,8 @@ func (w *GuideReader) Commit(ctx context.Context, at time.Time, from string, r G
 // programmes the new generation then has.
 func (w *GuideReader) carryPast(ctx context.Context, now time.Time, kept string) (int, int, error) {
 	_, err := w.s.db.ExecContext(ctx, `
-		INSERT INTO guide_programmes (guide_id, generation, channel_id, start, stop, title, subtitle, description, category)
-		SELECT o.guide_id, ?, o.channel_id, o.start, o.stop, o.title, o.subtitle, o.description, o.category
+		INSERT INTO guide_programmes (guide_id, generation, channel_id, start, stop, title, folded, subtitle, description, category)
+		SELECT o.guide_id, ?, o.channel_id, o.start, o.stop, o.title, o.folded, o.subtitle, o.description, o.category
 		FROM guide_programmes o
 		WHERE o.guide_id = ? AND o.generation = ? AND o.stop <= ?
 			AND o.channel_id IN (SELECT value FROM json_each(?))

@@ -387,7 +387,7 @@ type categoriesData struct {
 	Kind       categoryKind   // the kind shown
 	Choice     store.CategoryChoice
 	Categories []categoryRow
-	Total      int // the categories listed
+	Total      int // the categories that its reads listed, on the page or not
 	Ticked     int // of those, the ticked ones
 	Kept       int // the channels or titles of the ticked categories at the last read
 	All        int // the channels or titles of every category at the last read
@@ -480,13 +480,15 @@ func (a *Admin) categoriesData(ctx context.Context, src store.Source, k category
 			data.LastRead = c.ListedAt
 		}
 	}
-	data.Known = true
+	for _, b := range data.Kinds {
+		if b.Kind.Kind == k.Kind {
+			data.Ticked = b.Ticked
+		}
+	}
+	data.Known = !data.More // the sums below are of those on the page
 	for _, c := range cats {
 		row := categoryRow{SourceCategory: c, Kind: k, Stale: c.ListedAt.Before(data.LastRead)}
 		data.Categories = append(data.Categories, row)
-		if c.Ticked {
-			data.Ticked++
-		}
 		if row.Stale {
 			continue
 		}

@@ -74,6 +74,8 @@ type Reader struct {
 	// Interval is how often a source's guide is read; a Stalker portal's
 	// is read at least every StalkerInterval.
 	Interval time.Duration
+	// Retry is RetryAfter, unless a test shortens it.
+	Retry time.Duration
 	// stalker holds the sessions of Stalker portals (D76).
 	stalker *stalker.Pool
 
@@ -91,6 +93,7 @@ func New(st *store.Store, log *slog.Logger, version string) *Reader {
 		userAgent: "Overscan/" + version,
 		now:       time.Now,
 		Interval:  DefaultInterval,
+		Retry:     RetryAfter,
 		stalker:   stalker.NewPool(nil),
 		maxBytes:  maxGuideBytes,
 	}
@@ -148,13 +151,39 @@ func ListedGuide(header map[string]string) string {
 // or read from another address, or read more than Interval ago, or a failed
 // read more than RetryAfter ago. It reports whether it read.
 func (g *Reader) ReadIfDue(ctx context.Context, src source.Settings, id int64) (bool, Result, error) {
+	address, due, err := g.due(ctx, src, id)
+	if err != nil || address == "" || g.now().Before(due) {
+		return false, Result{}, err
+	}
+	res, err := g.read(ctx, src, id, address)
+	return true, res, err
+}
+
+// Wait returns how long it is until a source's guide is due, 0 if it is due
+// now. It returns false for a source without a guide to read.
+func (g *Reader) Wait(ctx context.Context, src source.Settings, id int64) (time.Duration, bool, error) {
+	address, due, err := g.due(ctx, src, id)
+	if err != nil || address == "" {
+		return 0, false, err
+	}
+	return max(due.Sub(g.now()), 0), true, nil
+}
+
+// due returns the address of a source's guide and when it is due, which may
+// be in the past. The address is "" if there is no guide to read.
+func (g *Reader) due(ctx context.Context, src source.Settings, id int64) (string, time.Time, error) {
 	address, err := g.address(ctx, src, id)
 	if err != nil || address == "" {
-		return false, Result{}, err
+		return "", time.Time{}, err
+	}
+	// A source that brings no channel has no programmes to keep, so its
+	// guide is not fetched until it does.
+	if listed, err := g.store.Source(ctx, id); err != nil || listed.Channels == 0 {
+		return "", time.Time{}, err
 	}
 	state, err := g.store.SourceGuide(ctx, id)
 	if err != nil {
-		return false, Result{}, err
+		return "", time.Time{}, err
 	}
 	interval := g.Interval
 	if src.Type == source.TypeStalker {
@@ -164,21 +193,15 @@ func (g *Reader) ReadIfDue(ctx context.Context, src source.Settings, id int64) (
 	// guide due, for the channels that it brings now.
 	choice, err := g.store.CategoryChoice(ctx, id, store.KindLive)
 	if err != nil {
-		return false, Result{}, err
+		return "", time.Time{}, err
 	}
-	age := g.now().Sub(state.ReadAt)
-	due := state.ReadAt.IsZero() || state.ReadFrom != readFrom(address) || age >= interval ||
-		state.Error != "" && age >= RetryAfter || choice.ChangedAt.After(state.ReadAt)
-	if !due {
-		return false, Result{}, nil
+	if state.ReadAt.IsZero() || state.ReadFrom != readFrom(address) || choice.ChangedAt.After(state.ReadAt) {
+		return address, state.ReadAt, nil
 	}
-	// A source that brings no channel has no programmes to keep, so its
-	// guide is not fetched until it does.
-	if listed, err := g.store.Source(ctx, id); err != nil || listed.Channels == 0 {
-		return false, Result{}, err
+	if state.Error != "" {
+		interval = min(interval, g.Retry)
 	}
-	res, err := g.read(ctx, src, id, address)
-	return true, res, err
+	return address, state.ReadAt.Add(interval), nil
 }
 
 // Read reads a source's guide now. It returns an error for a source that

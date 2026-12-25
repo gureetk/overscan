@@ -45,11 +45,13 @@ func TestMigration0056OwnChannels(t *testing.T) {
 	}, at); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.ApplyLibrary(ctx, den, KindMovie, []LibraryCategory{{Key: "lib1", Name: "Films"}}, []LibraryTitle{
-		{Key: "f1", Category: "lib1", Name: "Quiet Harbour", Container: "mkv"},
-	}, at); err != nil {
-		t.Fatal(err)
-	}
+	withFoldedNames(t, old, func() {
+		if _, err := old.ApplyLibrary(ctx, den, KindMovie, []LibraryCategory{{Key: "lib1", Name: "Films"}}, []LibraryTitle{
+			{Key: "f1", Category: "lib1", Name: "Quiet Harbour", Container: "mkv"},
+		}, at); err != nil {
+			t.Fatal(err)
+		}
+	})
 	for _, q := range []string{`
 		UPDATE sources SET enabled = 0, max_connections = 3, user_agent = 'TestPlayer/1.0', refresh_seconds = 3600,
 			numbers = 'provider', new_categories_hidden = 1, refreshed_at = '2026-12-04T10:00:00Z', refresh_error = 'slow',
