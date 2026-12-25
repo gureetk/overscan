@@ -17,8 +17,11 @@ import (
 // a stream its source's connection and its account's place.
 const Wait = time.Minute
 
-// pieceBytes is how much a Writer writes under one deadline: few enough that
-// a player on the slowest line takes them in time.
+// pieceBytes is how much a Writer writes under one deadline, so that the
+// deadline moves during a long write. A write that waits goes on only once
+// the player has taken a good part of what the system holds for its
+// connection, up to a megabyte or so, and not after each piece. A player
+// that takes less than about 20 kB a second can so lose its request too.
 const pieceBytes = 64 << 10
 
 // Writer gives each write to a player a deadline of the time that a player
