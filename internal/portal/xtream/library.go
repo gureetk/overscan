@@ -93,10 +93,11 @@ func (o *Output) libraryFailed(w http.ResponseWriter, r *http.Request, what stri
 	o.failed(w, what, err)
 }
 
-// details returns what a title's details say, before what its list says.
+// details is what a title's details say, before what its list says, and the
+// poster that the title is shown with everywhere (D179).
 type details struct {
 	plot, genre, cast, director, released, country, age string
-	poster, backdrop                                    string // the source's addresses
+	poster, backdrop                                    string // their own addresses, not Overscan's
 	year, rating, runtime, duration                     int    // rating out of 100, runtime in minutes, duration in seconds
 }
 
@@ -106,7 +107,7 @@ func detailsOf(t store.TitleRow, summary store.TitleSummary, d *store.TitleDetai
 	}
 	out := details{plot: first(d.Plot, summary.Plot), genre: first(d.Genre, summary.Genre),
 		cast: first(d.Cast, summary.Cast), director: first(d.Director, summary.Director), released: d.Released,
-		country: d.Country, age: d.AgeRating, poster: first(d.Poster, t.Poster),
+		country: d.Country, age: d.AgeRating, poster: t.Poster,
 		backdrop: first(d.Backdrop, summary.Backdrop), year: t.Year, rating: t.Rating, duration: d.Duration}
 	if d.Year > 0 {
 		out.year = d.Year

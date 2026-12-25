@@ -104,7 +104,8 @@ The films and series of Xtream servers, Stalker portals, Jellyfin, Plex and fold
 - **What is transcoded:** *Settings* → *Transcoding* → *Films and series* says whether films and series are transcoded for the boxes as needed, always with a profile, or never, and *always* for players and Stalker clients too, which can seek in such a transcode; a shelf's *Transcoding…* button, and *Transcoding* in the bar of ticked titles, say the same for them. The narrowest wins, and a series' episodes follow it. On the server's graphics where they make the profile's codec ([transcoding.md](transcoding.md), D150).
 - **The playback check,** in the box's own *Settings* → *Playback Check*, measures what that box plays.
 - **Details from TMDB** for a folder's titles, with a key of your own: *Settings*.
-- **Pictures from TMDB** for the films and series of Xtream servers and Stalker portals, once that key is saved: *Settings* → *Pictures for providers' films and series*, off at first. A title whose poster is missing, does not load on a box, or is one that many of its source's titles share takes TMDB's, looked up in the background; its own comes back once it loads (D143).
+- **One poster for each film and series**, the same on every box and in every player: its source's, from its list or, where that one is missing, does not load or is a placeholder that many titles share, from its details once a box or a player has opened it. A title with only a placeholder has none, and shows its name (D179).
+- **Pictures from TMDB** for the films and series of Xtream servers and Stalker portals, once that key is saved: *Settings* → *Pictures for providers' films and series*, off at first. A title whose source gives it no poster that can be shown takes TMDB's, looked up in the background; its own comes back once it loads (D143).
 
 ## Channels of your own
 

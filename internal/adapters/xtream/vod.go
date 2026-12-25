@@ -75,37 +75,41 @@ type Show struct {
 
 // MovieInfo is what the server says about one film.
 type MovieInfo struct {
-	Name      string
-	Poster    string
-	Backdrop  string
-	Plot      string
-	Genre     string
-	Cast      string
-	Director  string
-	Country   string
-	Released  string // as the server writes it, such as 2026-03-01
-	AgeRating string
-	Year      int
-	Rating    int           // out of 100
-	Duration  time.Duration // 0 if not known
-	Container string        // the file's extension, "" if not known
-	TMDBID    int64         // the film's ID on TMDB, 0 if the server gives none
+	Name   string
+	Poster string // cover_big, or else movie_image
+	// OtherPoster is movie_image where it is not the same as Poster.
+	OtherPoster string
+	Backdrop    string
+	Plot        string
+	Genre       string
+	Cast        string
+	Director    string
+	Country     string
+	Released    string // as the server writes it, such as 2026-03-01
+	AgeRating   string
+	Year        int
+	Rating      int           // out of 100
+	Duration    time.Duration // 0 if not known
+	Container   string        // the file's extension, "" if not known
+	TMDBID      int64         // the film's ID on TMDB, 0 if the server gives none
 }
 
 // ShowInfo is what the server says about one series, with its episodes.
 type ShowInfo struct {
-	Name     string
-	Poster   string
-	Backdrop string
-	Plot     string
-	Genre    string
-	Cast     string
-	Director string
-	Released string
-	Year     int
-	Rating   int
-	Seasons  []Season  // the seasons that the server describes, by number
-	Episodes []Episode // by season, then number
+	Name   string
+	Poster string // cover_big, or else cover
+	// OtherPoster is cover where it is not the same as Poster.
+	OtherPoster string
+	Backdrop    string
+	Plot        string
+	Genre       string
+	Cast        string
+	Director    string
+	Released    string
+	Year        int
+	Rating      int
+	Seasons     []Season  // the seasons that the server describes, by number
+	Episodes    []Episode // by season, then number
 }
 
 // Season is a season of a series, as the server describes it.
@@ -235,6 +239,7 @@ type showEntry struct {
 	Title       text     `json:"title"`
 	Category    text     `json:"category_id"`
 	Cover       text     `json:"cover"`
+	CoverBig    text     `json:"cover_big"` // in get_series_info, of some servers
 	Backdrops   textList `json:"backdrop_path"`
 	Rating      decimal  `json:"rating"`
 	Rating5     decimal  `json:"rating_5based"`
@@ -356,7 +361,6 @@ func (c *Client) MovieInfo(ctx context.Context, id int64) (MovieInfo, error) {
 	}
 	m := MovieInfo{
 		Name:      clean(string(data.Name), maxNameLen),
-		Poster:    address(string(in.CoverBig)),
 		Backdrop:  firstAddress(in.Backdrops),
 		Plot:      clean(string(in.Plot), maxPlotLen),
 		Genre:     clean(string(in.Genre), maxShortLen),
@@ -374,9 +378,7 @@ func (c *Client) MovieInfo(ctx context.Context, id int64) (MovieInfo, error) {
 	if m.Name == "" {
 		m.Name = clean(string(in.Name), maxNameLen)
 	}
-	if m.Poster == "" {
-		m.Poster = address(string(in.MovieImage))
-	}
+	m.Poster, m.OtherPoster = posters(string(in.CoverBig), string(in.MovieImage))
 	if m.Plot == "" {
 		m.Plot = clean(string(in.Description), maxPlotLen)
 	}
@@ -445,7 +447,6 @@ func (answer seriesAnswer) show() (ShowInfo, error) {
 	in := answer.Info.v
 	s := ShowInfo{
 		Name:     clean(string(in.Name), maxNameLen),
-		Poster:   address(string(in.Cover)),
 		Backdrop: firstAddress(in.Backdrops),
 		Plot:     clean(string(in.Plot), maxPlotLen),
 		Genre:    clean(string(in.Genre), maxShortLen),
@@ -454,6 +455,7 @@ func (answer seriesAnswer) show() (ShowInfo, error) {
 		Released: in.released(),
 		Rating:   rating(in.Rating, in.Rating5),
 	}
+	s.Poster, s.OtherPoster = posters(string(in.CoverBig), string(in.Cover))
 	s.Year = year(string(in.Year), s.Released)
 	if s.Name == "" {
 		s.Name = clean(string(in.Title), maxNameLen)
@@ -472,10 +474,7 @@ func (answer seriesAnswer) show() (ShowInfo, error) {
 			continue
 		}
 		described[n] = true
-		poster := address(string(e.CoverBig))
-		if poster == "" {
-			poster = address(string(e.Cover))
-		}
+		poster, _ := posters(string(e.CoverBig), string(e.Cover))
 		s.Seasons = append(s.Seasons, Season{Number: n, Name: clean(string(e.Name), maxNameLen),
 			Poster: poster, Plot: clean(string(e.Overview), maxPlotLen)})
 	}
@@ -781,6 +780,19 @@ func firstAddress(l textList) string {
 		}
 	}
 	return ""
+}
+
+// posters returns the posters that details give in two fields: the first
+// usable address, and the other where it is usable too and not the same.
+func posters(big, small string) (poster, other string) {
+	poster, other = address(big), address(small)
+	switch {
+	case poster == "":
+		return other, ""
+	case other == poster:
+		return poster, ""
+	}
+	return poster, other
 }
 
 // rating returns a rating out of 100 from one out of 10, or else one out

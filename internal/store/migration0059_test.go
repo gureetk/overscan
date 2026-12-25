@@ -8,17 +8,22 @@ import (
 	"time"
 )
 
-// withFoldedNames runs fill on a database of a schema before 59 with the
-// column that this build's writers of titles fill, and takes the column away
+// withLaterColumns runs fill on a database of a schema before 59 with the
+// columns that this build's writers of titles fill, and takes them away
 // again.
-func withFoldedNames(t *testing.T, s *Store, fill func()) {
+func withLaterColumns(t *testing.T, s *Store, fill func()) {
 	t.Helper()
-	if _, err := s.db.Exec("ALTER TABLE titles ADD COLUMN folded TEXT NOT NULL DEFAULT ''"); err != nil {
-		t.Fatal(err)
+	columns := []string{"folded", "poster_found", "poster_shown"}
+	for _, c := range columns {
+		if _, err := s.db.Exec("ALTER TABLE titles ADD COLUMN " + c + " TEXT NOT NULL DEFAULT ''"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	fill()
-	if _, err := s.db.Exec("ALTER TABLE titles DROP COLUMN folded"); err != nil {
-		t.Fatal(err)
+	for _, c := range columns {
+		if _, err := s.db.Exec("ALTER TABLE titles DROP COLUMN " + c); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

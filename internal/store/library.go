@@ -74,14 +74,17 @@ type TitleSummary struct {
 // TitleDetails is what a source says about a title when a device opens it.
 type TitleDetails struct {
 	TitleSummary
-	Poster    string          `json:"poster,omitempty"`
-	Country   string          `json:"country,omitempty"`
-	Released  string          `json:"released,omitempty"`
-	AgeRating string          `json:"age_rating,omitempty"`
-	Year      int             `json:"year,omitempty"`
-	Rating    int             `json:"rating,omitempty"`   // out of 100
-	Duration  int             `json:"duration,omitempty"` // a film's seconds
-	Seasons   []SeasonDetails `json:"seasons,omitempty"`  // a series' seasons, as its source describes them
+	Poster string `json:"poster,omitempty"`
+	// OtherPoster is a second poster that some sources give, for when the
+	// first cannot be shown.
+	OtherPoster string          `json:"other_poster,omitempty"`
+	Country     string          `json:"country,omitempty"`
+	Released    string          `json:"released,omitempty"`
+	AgeRating   string          `json:"age_rating,omitempty"`
+	Year        int             `json:"year,omitempty"`
+	Rating      int             `json:"rating,omitempty"`   // out of 100
+	Duration    int             `json:"duration,omitempty"` // a film's seconds
+	Seasons     []SeasonDetails `json:"seasons,omitempty"`  // a series' seasons, as its source describes them
 	// TMDBID is the film's ID on TMDB that its source gives, 0 if none
 	// (D143).
 	TMDBID int64 `json:"tmdb_id,omitempty"`
@@ -228,9 +231,9 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 	}
 
 	upsert, err := tx.PrepareContext(ctx, `
-		INSERT INTO titles (id, source_id, kind, source_key, category_id, name, folded, year, rating, poster, container, file,
-			added_at, summary, adult, position, generation, missing_since)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+		INSERT INTO titles (id, source_id, kind, source_key, category_id, name, folded, year, rating, poster, poster_shown, container,
+			file, added_at, summary, adult, position, generation, missing_since)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?10, ?10, ?, ?, ?, ?, ?, ?, ?, NULL)
 		ON CONFLICT (id) DO UPDATE SET
 			category_id = excluded.category_id,
 			name = excluded.name,
@@ -307,6 +310,9 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		DELETE FROM library_categories WHERE source_id = ? AND kind = ? AND generation <> ?
 			AND NOT EXISTS (SELECT 1 FROM titles WHERE category_id = library_categories.id)`,
 		sourceID, kind, gen); err != nil {
+		return fail(err)
+	}
+	if err := settlePosters(ctx, tx, settleKindSQL, sourceID, kind); err != nil {
 		return fail(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -562,9 +568,9 @@ type TitleRow struct {
 	Name   string
 	Year   int // 0 if not known
 	Rating int // out of 100, 0 if not known
-	// Poster is the address of its picture, "" if none: TMDB's where it
-	// replaces the source's (D143), else the source's. Devices get one on
-	// Overscan.
+	// Poster is the address of the poster that every device and player is
+	// given, "" if none: its source's, from its list or its details, or
+	// TMDB's (D179). Devices get one on Overscan.
 	Poster  string
 	AddedAt time.Time
 	// Locked is set when devices need the parental PIN to play it, once
@@ -572,7 +578,7 @@ type TitleRow struct {
 	Locked bool
 }
 
-const titleRowColumns = `t.id, t.kind, t.name, t.year, t.rating, ` + titlePosterSQL + `, t.added_at, ` + titleLocked
+const titleRowColumns = `t.id, t.kind, t.name, t.year, t.rating, t.poster_shown, t.added_at, ` + titleLocked
 
 func scanTitleRow(row rowScanner, extra ...any) (TitleRow, error) {
 	var r TitleRow
@@ -743,7 +749,7 @@ func (q titleQuery) byID(n int) string {
 
 // listingColumns are what listings reads, of titlesOf's tables.
 const listingColumns = titleRowColumns + `, COALESCE(c.name, ''), COALESCE(t.category_id, 0),
-		t.summary, t.details, t.container, t.poster_fill, t.backdrop_fill`
+		t.summary, t.details, t.container, t.backdrop_fill`
 
 // TitlePage returns a page of the titles that titlesOf describes, from
 // offset, at most limit of them; and how many there are in all.
@@ -830,16 +836,16 @@ type Title struct {
 // ErrNotFound if they do not.
 func (s *Store) Title(ctx context.Context, id int64) (Title, error) {
 	var t Title
-	var summary, posterFill, backdropFill string
+	var summary, backdropFill string
 	var details, detailsAt sql.NullString
 	r, err := scanTitleRow(s.db.QueryRowContext(ctx, `
 		SELECT `+titleRowColumns+`, t.source_id, s.type, t.source_key, t.container, t.file, COALESCE(c.name, ''),
-			COALESCE(t.category_id, 0), t.summary, t.details, t.details_at, t.poster_fill, t.backdrop_fill
+			COALESCE(t.category_id, 0), t.summary, t.details, t.details_at, t.backdrop_fill
 		FROM titles t JOIN sources s ON s.id = t.source_id
 			LEFT JOIN library_categories c ON c.id = t.category_id
 		WHERE t.id = ? AND `+libraryShown, id),
 		&t.SourceID, &t.SourceType, &t.Key, &t.Container, &t.File, &t.Shelf, &t.CategoryID, &summary, &details,
-		&detailsAt, &posterFill, &backdropFill)
+		&detailsAt, &backdropFill)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Title{}, ErrNotFound
 	}
@@ -862,7 +868,7 @@ func (s *Store) Title(ctx context.Context, id int64) (Title, error) {
 			}
 		}
 	}
-	withFills(t.Details, &t.Summary, posterFill, backdropFill)
+	withBackdropFill(t.Details, &t.Summary, backdropFill)
 	return t, nil
 }
 
@@ -873,10 +879,19 @@ func (s *Store) SetMovieDetails(ctx context.Context, id int64, d TitleDetails, c
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `
-		UPDATE titles SET details = ?, details_at = ?, container = CASE WHEN ? <> '' THEN ? ELSE container END
-		WHERE id = ? AND kind = ?`,
-		string(data), formatTime(at), container, container, id, KindMovie)
+	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			UPDATE titles SET details = ?, details_at = ?, container = CASE WHEN ? <> '' THEN ? ELSE container END
+			WHERE id = ? AND kind = ?`,
+			string(data), formatTime(at), container, container, id, KindMovie)
+		if err != nil {
+			return err
+		}
+		if n, err := rowsAffected(res); err != nil || n == 0 {
+			return err // a film that has gone since takes no details
+		}
+		return settleFound(ctx, tx, id, d)
+	})
 	if err != nil {
 		return fmt.Errorf("store: details of film %d: %w", id, err)
 	}
@@ -905,6 +920,9 @@ func (s *Store) SetSeriesDetails(ctx context.Context, id int64, d TitleDetails, 
 			if err == nil {
 				err = ErrNotFound
 			}
+			return fail(err)
+		}
+		if err := settleFound(ctx, tx, id, d); err != nil {
 			return fail(err)
 		}
 		// Every episode is missing until the upsert finds it listed.
@@ -1313,17 +1331,18 @@ type ArtSource struct {
 }
 
 // TitleArt returns the addresses of a title's pictures that devices may ask
-// for, if devices see it: its posters, TMDB's where it replaces the
-// source's (D143), from its source's list and from its details, and its
-// wide pictures likewise, with its source.
+// for, if devices see it: its posters, from its source's list, from its
+// details and from TMDB (D143), whichever of them is shown now, since a
+// player keeps what it was given, and its wide pictures likewise, with its
+// source.
 func (s *Store) TitleArt(ctx context.Context, id int64) (posters, backdrops []string, src ArtSource, err error) {
-	var poster, summary, posterFill, backdropFill string
+	var poster, posterFound, posterFill, summary, backdropFill string
 	var details sql.NullString
 	err = s.db.QueryRowContext(ctx, `
-		SELECT t.poster, t.summary, t.details, t.poster_fill, t.backdrop_fill, s.id, s.type, s.user_agent, s.public_only
+		SELECT t.poster, t.poster_found, t.poster_fill, t.summary, t.details, t.backdrop_fill, s.id, s.type, s.user_agent, s.public_only
 		FROM titles t JOIN sources s ON s.id = t.source_id
-		WHERE t.id = ? AND `+libraryShown, id).Scan(&poster, &summary, &details, &posterFill, &backdropFill, &src.ID, &src.Type,
-		&src.UserAgent, &src.PublicOnly)
+		WHERE t.id = ? AND `+libraryShown, id).Scan(&poster, &posterFound, &posterFill, &summary, &details, &backdropFill, &src.ID,
+		&src.Type, &src.UserAgent, &src.PublicOnly)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ArtSource{}, ErrNotFound
 	}
@@ -1336,7 +1355,7 @@ func (s *Store) TitleArt(ctx context.Context, id int64) (posters, backdrops []st
 	if details.Valid {
 		_ = json.Unmarshal([]byte(details.String), &d)
 	}
-	for _, p := range []string{posterFill, poster, d.Poster} {
+	for _, p := range []string{poster, posterFound, posterFill} {
 		if p != "" {
 			posters = append(posters, p)
 		}
