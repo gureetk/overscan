@@ -190,7 +190,7 @@
       <input id="source-server" name="server" value="{{if $f.IsXtream}}{{$f.Settings.URL}}{{end}}" maxlength="4096" spellcheck="false" autocapitalize="none" autocomplete="off"
         placeholder="{{if $keep}}Leave empty to keep the saved address{{else}}http://provider.example:8080{{end}}">
       <p class="hint">
-        {{- if $keep}}Saved: {{$f.Host}}. Enter only what changes; what you leave empty stays as saved.
+        {{- if $keep}}Saved: {{$f.Host}}. Enter only what changes; what you leave empty stays as saved. An address at another server needs the username and the password again.
         {{- else if and $f.ID (eq $f.SavedType "xtream") $f.AddressLocked}}The saved login was encrypted with another key file, so it cannot be read. Enter all three again.
         {{- else}}Your provider gives all three. The server's address is only its start, such as http://provider.example:8080, without get.php or player_api.php.{{end}}</p>
     </div>
@@ -211,7 +211,7 @@
       <input id="source-portal" name="portal" value="{{if $f.IsStalker}}{{$f.Settings.URL}}{{end}}" maxlength="4096" spellcheck="false" autocapitalize="none" autocomplete="off"
         placeholder="{{if $keepST}}Leave empty to keep the saved address{{else}}http://portal.example/c/{{end}}">
       <p class="hint">
-        {{- if $keepST}}Saved: {{$f.Host}}. Enter only what changes; what you leave empty stays as saved.
+        {{- if $keepST}}Saved: {{$f.Host}}. Enter only what changes; what you leave empty stays as saved. An address at another server needs the MAC address again, and the other details that you entered.
         {{- else if and $f.ID (eq $f.SavedType "stalker") $f.AddressLocked}}The saved portal and box were encrypted with another key file, so they cannot be read. Enter them again.
         {{- else}}The address your provider gave for the box, as it was given, such as http://portal.example/c/. Overscan signs in to it as that box, with your subscription, and reads its channels and guide.{{end}}</p>
     </div>
@@ -262,7 +262,7 @@
       <input id="source-jf-server" name="jf_server" value="{{if $f.IsJellyfin}}{{$f.Settings.URL}}{{end}}" maxlength="4096" spellcheck="false" autocapitalize="none" autocomplete="off"
         placeholder="{{if $keepJF}}Leave empty to keep the saved address{{else}}http://jellyfin.example:8096{{end}}">
       <p class="hint">
-        {{- if $keepJF}}Saved: {{$f.Host}}. Enter a new address or API key only to change them.
+        {{- if $keepJF}}Saved: {{$f.Host}}. Enter a new address or API key only to change them. An address at another server needs the API key again.
         {{- else if and $f.ID (eq $f.SavedType "jellyfin") $f.AddressLocked}}The saved address and API key were encrypted with another key file, so they cannot be read. Enter them again, and the user.
         {{- else}}The address you open Jellyfin at, such as http://192.168.1.20:8096. Only Overscan needs to reach it: films, episodes and pictures come to the boxes through Overscan.{{end}}</p>
     </div>
@@ -283,7 +283,7 @@
       <input id="source-px-server" name="px_server" value="{{if $f.IsPlex}}{{$f.Settings.URL}}{{end}}" maxlength="4096" spellcheck="false" autocapitalize="none" autocomplete="off"
         placeholder="{{if $keepPX}}Leave empty to keep the saved address{{else}}http://plex.example:32400{{end}}">
       <p class="hint">
-        {{- if $keepPX}}Saved: {{$f.Host}}. Enter a new address or token only to change them.
+        {{- if $keepPX}}Saved: {{$f.Host}}. Enter a new address or token only to change them. An address at another server needs the token again.
         {{- else if and $f.ID (eq $f.SavedType "plex") $f.AddressLocked}}The saved address and token were encrypted with another key file, so they cannot be read. Enter them again.
         {{- else}}The server's address on your network, with its port, such as http://192.168.1.20:32400. Only Overscan needs to reach it: films, episodes and pictures come to the boxes through Overscan.{{end}}</p>
     </div>

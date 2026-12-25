@@ -205,19 +205,25 @@ func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []Cat
 			ch.Added++
 			known[c.IdentityKey] = &storedChannel{}
 		}
+		known[c.IdentityKey].listed = true
 	}
 
-	res, err := tx.ExecContext(ctx, `
-		UPDATE channels SET missing_since = ?
-		WHERE source_id = ? AND listed_at <> ? AND missing_since IS NULL`,
-		when, sourceID, when)
+	// Not by listed_at, which two reads in one second have the same.
+	missing, err := tx.PrepareContext(ctx, "UPDATE channels SET missing_since = ? WHERE id = ?")
 	if err != nil {
 		return fail(err)
 	}
-	if ch.Missing, err = rowsAffected(res); err != nil {
-		return fail(err)
+	defer missing.Close()
+	for _, c := range known {
+		if c.listed || c.missing {
+			continue
+		}
+		if _, err := missing.ExecContext(ctx, when, c.id); err != nil {
+			return fail(err)
+		}
+		ch.Missing++
 	}
-	res, err = tx.ExecContext(ctx, `
+	res, err := tx.ExecContext(ctx, `
 		DELETE FROM channels
 		WHERE source_id = ? AND missing_since IS NOT NULL AND missing_since < ?`,
 		sourceID, formatTime(at.Add(-MissingGrace)))
@@ -261,6 +267,7 @@ type storedChannel struct {
 	name, category string // as the source gave them
 	guideID        string // the same
 	missing        bool   // the source did not list it
+	listed         bool   // this refresh lists it
 }
 
 // channelsByKey are a source's stored channels, by their identity keys.

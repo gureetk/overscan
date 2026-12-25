@@ -22,6 +22,10 @@ import (
 // PortalPageSize is how many items a page of a portal's list holds.
 const PortalPageSize = 14
 
+// PortalMore is the total of a portal's category whose portal does not say
+// how many items it has, by a page that is full.
+const PortalMore = -1
+
 // PortalCategory is a category of a Stalker portal's films or series: a
 // shelf of its own (D77).
 type PortalCategory struct {
@@ -162,6 +166,11 @@ type PortalItem struct {
 // lose them, and the category's total becomes what the portal said.
 // Details that devices made Overscan read are kept, and so are a title's
 // container and picture when the page gives none.
+//
+// With PortalMore, the category has one item more than those read so far, so
+// that a device asks for the next page, unless the page holds only items of
+// the pages before it: then the portal gives every page alike, and the
+// category ends before this one.
 func (s *Store) ApplyPortalPage(ctx context.Context, categoryID int64, p int, items []PortalItem, total int,
 	at time.Time) error {
 	fail := func(err error) error {
@@ -185,6 +194,20 @@ func (s *Store) ApplyPortalPage(ctx context.Context, categoryID int64, p int, it
 		return fail(err)
 	}
 	first := (p-1)*PortalPageSize + 1
+	if total == PortalMore {
+		again, err := onEarlierPages(ctx, tx, categoryID, first, items)
+		if err != nil {
+			return fail(err)
+		}
+		if again {
+			items, total = nil, first-1
+		} else {
+			if err := tx.QueryRowContext(ctx, "SELECT COALESCE(total, 0) FROM library_categories WHERE id = ?", categoryID).Scan(&total); err != nil {
+				return fail(err)
+			}
+			total = max(total, first+PortalPageSize)
+		}
+	}
 	if _, err := tx.ExecContext(ctx, "UPDATE titles SET position = 0 WHERE category_id = ? AND position BETWEEN ? AND ?",
 		categoryID, first, first+PortalPageSize-1); err != nil {
 		return fail(err)
@@ -253,6 +276,20 @@ func (s *Store) ApplyPortalPage(ctx context.Context, categoryID int64, p int, it
 		return fail(err)
 	}
 	return nil
+}
+
+// onEarlierPages reports whether every item of a page is one of the
+// category's before the place first.
+func onEarlierPages(ctx context.Context, tx *sql.Tx, categoryID int64, first int, items []PortalItem) (bool, error) {
+	for _, it := range items {
+		var there bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM titles WHERE category_id = ? AND kind = ? AND source_key = ? AND position BETWEEN 1 AND ?)`,
+			categoryID, it.Kind, it.Title.Key, first-1).Scan(&there); err != nil || !there {
+			return false, err
+		}
+	}
+	return len(items) > 0, nil
 }
 
 // PortalTitles returns the titles of a portal's category at positions from

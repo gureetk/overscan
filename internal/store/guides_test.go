@@ -410,6 +410,24 @@ func TestGuidesProgrammes(t *testing.T) {
 	}
 }
 
+// Two reads of a guide in one second are told apart, as a source's are.
+func TestGuideReadTwiceInASecond(t *testing.T) {
+	s := openTest(t, newPath(t))
+	at := time.Date(2026, 9, 3, 3, 0, 0, 0, time.UTC)
+	g, err := s.AddGuide(context.Background(), GuideSettings{Name: "one", Address: "/srv/guides/one.xml"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	none := func(map[string]int64) []GuideMatch { return nil }
+	alpha, bravo := GuideListing{XMLTVID: "alpha.example"}, GuideListing{XMLTVID: "bravo.example"}
+	readGuide(t, s, g, at, 0, []GuideListing{alpha, bravo}, nil, none)
+	readGuide(t, s, g, at, 0, []GuideListing{bravo}, nil, none)
+	var gone string
+	if err := s.db.QueryRow("SELECT group_concat(xmltv_id) FROM guide_channels WHERE missing_since IS NOT NULL").Scan(&gone); err != nil || gone != "alpha.example" {
+		t.Errorf("missing: %q, %v", gone, err)
+	}
+}
+
 // TestGuideReadAbort checks that a failed read keeps the guide as it was.
 func TestGuideReadAbort(t *testing.T) {
 	s, src, _ := lineupSetup(t)

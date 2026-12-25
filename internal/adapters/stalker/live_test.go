@@ -45,6 +45,37 @@ func TestGenresAndChannels(t *testing.T) {
 	}
 }
 
+// Lists that come by the page are read to their end from a portal that
+// leaves their totals out, and once from one that gives every page alike.
+func TestListsWithoutTotals(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		noPages                     bool
+		channels, seasons, episodes int
+		pages                       int // of channels, asked for
+	}{
+		{false, 3, 2, 3, 4},
+		{true, 1, 1, 1, 2},
+	} {
+		p := stalkertest.New(t)
+		p.NoAllChannels, p.Series = true, stalkertest.OnRequest
+		p.PageItems, p.NoTotals, p.NoPages = 1, true, tc.noPages
+		c := newClient(t, p, "/stalker_portal/c/")
+		channels, skipped, err := c.Channels(ctx)
+		if err != nil || len(channels) != tc.channels || skipped != 0 || p.Calls("itv/get_ordered_list") != tc.pages {
+			t.Errorf("no pages %v: %d channels, %d skipped, %d pages, %v", tc.noPages, len(channels), skipped, p.Calls("itv/get_ordered_list"), err)
+		}
+		seasons, err := c.Seasons(ctx, ModuleVOD, "2001")
+		if err != nil || len(seasons) != tc.seasons {
+			t.Fatalf("no pages %v: seasons %+v, %v", tc.noPages, seasons, err)
+		}
+		episodes, err := c.Episodes(ctx, ModuleVOD, "2001", seasons[0].ID)
+		if err != nil || len(episodes) != tc.episodes {
+			t.Errorf("no pages %v: episodes %+v, %v", tc.noPages, episodes, err)
+		}
+	}
+}
+
 func TestChannelLink(t *testing.T) {
 	p := stalkertest.New(t)
 	c := newClient(t, p, "/stalker_portal/c/")
