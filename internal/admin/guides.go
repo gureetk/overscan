@@ -604,14 +604,20 @@ func (r guideRow) DeleteQuestion() string {
 // placeholdersHint says what the length of placeholder programmes can be.
 const placeholdersHint = "guide_placeholders is 0 for none, or 30, 60, 120 or 180 minutes."
 
+func checkPlaceholders(minutes int) error {
+	if minutes != 0 && !slices.Contains(store.PlaceholderBlocks, time.Duration(minutes)*time.Minute) {
+		return badEdit(http.StatusBadRequest, "bad_json", placeholdersHint)
+	}
+	return nil
+}
+
 // setPlaceholders sets the length of placeholder programmes' blocks, in
 // minutes, or 0 for none (D142).
 func (a *Admin) setPlaceholders(ctx context.Context, minutes int) error {
-	block := time.Duration(minutes) * time.Minute
-	if minutes != 0 && !slices.Contains(store.PlaceholderBlocks, block) {
-		return badEdit(http.StatusBadRequest, "bad_json", placeholdersHint)
+	if err := checkPlaceholders(minutes); err != nil {
+		return err
 	}
-	if err := a.store.SetPlaceholders(ctx, block); err != nil {
+	if err := a.store.SetPlaceholders(ctx, time.Duration(minutes)*time.Minute); err != nil {
 		return err
 	}
 	a.log.Info("placeholder programmes set in the admin", "minutes", minutes)

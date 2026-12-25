@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,201 +121,128 @@ func (a *Admin) apiChangeSettings(w http.ResponseWriter, r *http.Request, _ stor
 	if !readJSON(w, r, &body) {
 		return
 	}
-	for k, v := range body {
-		switch k {
-		case "live_transcode":
-			t, err := readTranscode(v)
-			if a.editAnswer(w, err) {
-				return
+	// Every value is checked before the first is saved, so that a change
+	// with one that is refused changes nothing. Room for recordings is saved
+	// first, because that alone may still fail: it makes a folder.
+	names := slices.SortedFunc(maps.Keys(body), func(x, y string) int {
+		if (x == recordingsCap) != (y == recordingsCap) {
+			if x == recordingsCap {
+				return -1
 			}
-			if a.editAnswer(w, a.setLiveTranscode(r.Context(), t)) {
-				return
-			}
-		case "vod_transcode":
-			t, err := readTranscode(v)
-			if a.editAnswer(w, err) {
-				return
-			}
-			if a.editAnswer(w, a.setVODTranscode(r.Context(), t)) {
-				return
-			}
-		case "gpu_transcodes":
-			var n int
-			if json.Unmarshal(v, &n) != nil || n < 0 || n > store.MaxGPUTranscodes {
-				apiError(w, http.StatusBadRequest, "bad_json", fmt.Sprintf("gpu_transcodes is a whole number from 0 to %d.", store.MaxGPUTranscodes))
-				return
-			}
-			if a.editAnswer(w, a.setGPUTranscodes(r.Context(), n)) {
-				return
-			}
-		case "repair_default":
-			var on bool
-			if json.Unmarshal(v, &on) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "repair_default is true or false.")
-				return
-			}
-			if a.editAnswer(w, a.setRepairDefault(r.Context(), on)) {
-				return
-			}
-		case "repair_hls":
-			var on bool
-			if json.Unmarshal(v, &on) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "repair_hls is true or false.")
-				return
-			}
-			if a.editAnswer(w, a.setRepairHLS(r.Context(), on)) {
-				return
-			}
-		case "transcode_video":
-			var n int
-			if json.Unmarshal(v, &n) != nil || n < 0 || n > store.MaxTranscodes {
-				apiError(w, http.StatusBadRequest, "bad_json", fmt.Sprintf("transcode_video is a whole number from 0 to %d.", store.MaxTranscodes))
-				return
-			}
-			if a.editAnswer(w, a.setTranscodes(r.Context(), n)) {
-				return
-			}
-		case "convert_sound":
-			var on bool
-			if json.Unmarshal(v, &on) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "convert_sound is true or false.")
-				return
-			}
-			if a.editAnswer(w, a.setConvertSound(r.Context(), on)) {
-				return
-			}
-		case "server_transcodes":
-			var on bool
-			if json.Unmarshal(v, &on) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "server_transcodes is true or false.")
-				return
-			}
-			if a.editAnswer(w, a.setServerTranscodes(r.Context(), on)) {
-				return
-			}
-		case "adult_marks":
-			var marks string
-			if json.Unmarshal(v, &marks) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "adult_marks is nothing, lock or hide.")
-				return
-			}
-			if a.editAnswer(w, a.setAdultMarks(r.Context(), marks)) {
-				return
-			}
-		case "radio_apart":
-			var on bool
-			if json.Unmarshal(v, &on) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "radio_apart is true or false.")
-				return
-			}
-			if a.editAnswer(w, a.setRadioApart(r.Context(), on)) {
-				return
-			}
-		case "tmdb_language":
-			var language string
-			if json.Unmarshal(v, &language) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "tmdb_language is a language such as en-GB, or \"\".")
-				return
-			}
-			if a.editAnswer(w, a.setTMDBLanguage(r.Context(), language)) {
-				return
-			}
-		case "tmdb_key":
-			var key string
-			if json.Unmarshal(v, &key) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "tmdb_key is TMDB's API key or read access token, or \"\" to remove it.")
-				return
-			}
-			if _, err := a.setTMDBKey(r.Context(), key); a.editAnswer(w, err) {
-				return
-			}
-		case "recordings_cap":
-			var gb int
-			if json.Unmarshal(v, &gb) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", fmt.Sprintf("recordings_cap is a whole number of gigabytes from 0 to %d.", store.MaxRecordingsCap))
-				return
-			}
-			if a.editAnswer(w, a.setRecordingsCap(r.Context(), gb)) {
-				return
-			}
-		case "recordings_until":
-			var until string
-			if json.Unmarshal(v, &until) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", `recordings_until is "programme" or "stopped".`)
-				return
-			}
-			if a.editAnswer(w, a.setRecordUntil(r.Context(), until)) {
-				return
-			}
-		case "recordings_max_hours":
-			var hours int
-			if json.Unmarshal(v, &hours) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", fmt.Sprintf("recordings_max_hours is a whole number of hours from 1 to %d.", store.MaxRecordingHours))
-				return
-			}
-			if a.editAnswer(w, a.setRecordingHours(r.Context(), hours)) {
-				return
-			}
-		case "timeshift_minutes":
-			var minutes int
-			if json.Unmarshal(v, &minutes) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", fmt.Sprintf("timeshift_minutes is a whole number of minutes from 0 to %d.", store.MaxTimeshift))
-				return
-			}
-			if a.editAnswer(w, a.setTimeshift(r.Context(), minutes)) {
-				return
-			}
-		case "shared_tuner":
-			var on bool
-			if json.Unmarshal(v, &on) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "shared_tuner is true or false.")
-				return
-			}
-			if a.editAnswer(w, a.setSharedTuner(r.Context(), on)) {
-				return
-			}
-		case "outputs":
-			var on bool
-			if json.Unmarshal(v, &on) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "outputs is true or false.")
-				return
-			}
-			if a.editAnswer(w, a.setOutputsOn(r.Context(), on)) {
-				return
-			}
-		case "outputs_anywhere":
-			var on bool
-			if json.Unmarshal(v, &on) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "outputs_anywhere is true or false.")
-				return
-			}
-			if a.editAnswer(w, a.setOutputsAnywhere(r.Context(), on)) {
-				return
-			}
-		case "tmdb_pictures":
-			var on bool
-			if json.Unmarshal(v, &on) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", "tmdb_pictures is true or false.")
-				return
-			}
-			if a.editAnswer(w, a.setTMDBPictures(r.Context(), on)) {
-				return
-			}
-		case "guide_placeholders":
-			var minutes int
-			if json.Unmarshal(v, &minutes) != nil {
-				apiError(w, http.StatusBadRequest, "bad_json", placeholdersHint)
-				return
-			}
-			if a.editAnswer(w, a.setPlaceholders(r.Context(), minutes)) {
-				return
-			}
-		default:
-			apiError(w, http.StatusBadRequest, "bad_json", "There is no setting named "+k+".")
+			return 1
+		}
+		return strings.Compare(x, y)
+	})
+	saves := make([]func(context.Context) error, 0, len(names))
+	for _, name := range names {
+		save, err := a.settingChange(r.Context(), name, body[name])
+		if a.editAnswer(w, err) {
+			return
+		}
+		saves = append(saves, save)
+	}
+	for _, save := range saves {
+		if a.editAnswer(w, save(r.Context())) {
 			return
 		}
 	}
 	a.apiSettings(w, r, store.AdminSession{})
+}
+
+// recordingsCap is the API's name for the room that recordings may take.
+const recordingsCap = "recordings_cap"
+
+// settingChange reads and checks the value that the API gives for the
+// setting with this name, and returns what saves it. It changes nothing.
+func (a *Admin) settingChange(ctx context.Context, name string, v json.RawMessage) (save func(context.Context) error, err error) {
+	switch name {
+	case "live_transcode":
+		return a.transcodeChange(ctx, v, a.setLiveTranscode)
+	case "vod_transcode":
+		return a.transcodeChange(ctx, v, a.setVODTranscode)
+	case "gpu_transcodes":
+		return readNumber(v, "gpu_transcodes", store.MaxGPUTranscodes, a.setGPUTranscodes)
+	case "repair_default":
+		return readSetting(v, "repair_default is true or false.", nil, a.setRepairDefault)
+	case "repair_hls":
+		return readSetting(v, "repair_hls is true or false.", nil, a.setRepairHLS)
+	case "transcode_video":
+		return readNumber(v, "transcode_video", store.MaxTranscodes, a.setTranscodes)
+	case "convert_sound":
+		return readSetting(v, "convert_sound is true or false.", nil, a.setConvertSound)
+	case "server_transcodes":
+		return readSetting(v, "server_transcodes is true or false.", nil, a.setServerTranscodes)
+	case "adult_marks":
+		return readSetting(v, "adult_marks is nothing, lock or hide.", checkAdultMarks, a.setAdultMarks)
+	case "radio_apart":
+		return readSetting(v, "radio_apart is true or false.", nil, a.setRadioApart)
+	case "tmdb_language":
+		return readSetting(v, `tmdb_language is a language such as en-GB, or "".`, checkTMDBLanguage, a.setTMDBLanguage)
+	case "tmdb_key":
+		return readSetting(v, `tmdb_key is TMDB's API key or read access token, or "" to remove it.`,
+			func(key string) error {
+				_, err := a.checkTMDBKey(ctx, key)
+				return err
+			}, a.saveTMDBKey)
+	case recordingsCap:
+		return readSetting(v, fmt.Sprintf("recordings_cap is a whole number of gigabytes from 0 to %d.", store.MaxRecordingsCap), a.checkRecordingsCap, a.setRecordingsCap)
+	case "recordings_until":
+		return readSetting(v, `recordings_until is "programme" or "stopped".`, checkRecordUntil, a.setRecordUntil)
+	case "recordings_max_hours":
+		return readSetting(v, fmt.Sprintf("recordings_max_hours is a whole number of hours from 1 to %d.", store.MaxRecordingHours), checkRecordingHours, a.setRecordingHours)
+	case "timeshift_minutes":
+		return readSetting(v, fmt.Sprintf("timeshift_minutes is a whole number of minutes from 0 to %d.", store.MaxTimeshift), checkTimeshift, a.setTimeshift)
+	case "shared_tuner":
+		return readSetting(v, "shared_tuner is true or false.", nil, a.setSharedTuner)
+	case "outputs":
+		return readSetting(v, "outputs is true or false.", nil, a.setOutputsOn)
+	case "outputs_anywhere":
+		return readSetting(v, "outputs_anywhere is true or false.", nil, a.setOutputsAnywhere)
+	case "tmdb_pictures":
+		return readSetting(v, "tmdb_pictures is true or false.", nil, a.setTMDBPictures)
+	case "guide_placeholders":
+		return readSetting(v, placeholdersHint, checkPlaceholders, a.setPlaceholders)
+	}
+	return nil, badEdit(http.StatusBadRequest, "bad_json", "There is no setting named %s.", name)
+}
+
+// readSetting reads a setting's value from JSON, with hint as the answer to
+// one of another kind, and checks it with check, unless that is nil. It
+// returns what saves it with set.
+func readSetting[T any](v json.RawMessage, hint string, check func(T) error, set func(context.Context, T) error) (func(context.Context) error, error) {
+	var value T
+	if json.Unmarshal(v, &value) != nil {
+		return nil, badEdit(http.StatusBadRequest, "bad_json", "%s", hint)
+	}
+	if check != nil {
+		if err := check(value); err != nil {
+			return nil, err
+		}
+	}
+	return func(ctx context.Context) error { return set(ctx, value) }, nil
+}
+
+// readNumber is readSetting for a whole number from 0 to most.
+func readNumber(v json.RawMessage, name string, most int, set func(context.Context, int) error) (func(context.Context) error, error) {
+	hint := fmt.Sprintf("%s is a whole number from 0 to %d.", name, most)
+	return readSetting(v, hint, func(n int) error {
+		if n < 0 || n > most {
+			return badEdit(http.StatusBadRequest, "bad_json", "%s", hint)
+		}
+		return nil
+	}, set)
+}
+
+// transcodeChange is settingChange for what is transcoded always.
+func (a *Admin) transcodeChange(ctx context.Context, v json.RawMessage, set func(context.Context, store.Transcode) error) (func(context.Context) error, error) {
+	t, err := readTranscode(v)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.store.CheckTranscode(ctx, t); err != nil {
+		return nil, transcodeError(err, t.Profile)
+	}
+	return func(ctx context.Context) error { return set(ctx, t) }, nil
 }
 
 // setRepairDefault sets whether channels are repaired unless they say
@@ -424,11 +353,18 @@ func (a *Admin) serverTranscodeForm(w http.ResponseWriter, r *http.Request, s st
 	a.settingsDone(w, r, s, a.setServerTranscodes(r.Context(), on), done)
 }
 
+func checkAdultMarks(marks string) error {
+	if marks != store.AdultNothing && marks != store.AdultLock && marks != store.AdultHide {
+		return badEdit(http.StatusBadRequest, "bad_adult_marks", "Marks for adults do nothing, lock or hide.")
+	}
+	return nil
+}
+
 // setAdultMarks sets what the marks that sources put on channels and titles
 // for adults do: nothing, lock or hide (D86).
 func (a *Admin) setAdultMarks(ctx context.Context, marks string) error {
-	if marks != store.AdultNothing && marks != store.AdultLock && marks != store.AdultHide {
-		return badEdit(http.StatusBadRequest, "bad_adult_marks", "Marks for adults do nothing, lock or hide.")
+	if err := checkAdultMarks(marks); err != nil {
+		return err
 	}
 	if err := a.store.SetAdultMarks(ctx, marks); err != nil {
 		return err
@@ -476,13 +412,17 @@ const tmdbCheckTimeout = 10 * time.Second
 // it is "" (D88). A key that TMDB cannot be asked about now is kept, and
 // the warning says so.
 func (a *Admin) setTMDBKey(ctx context.Context, key string) (warning string, err error) {
+	if warning, err = a.checkTMDBKey(ctx, key); err != nil {
+		return "", err
+	}
+	return warning, a.saveTMDBKey(ctx, key)
+}
+
+// checkTMDBKey asks TMDB whether it takes the key. "", which removes the
+// key, needs no asking.
+func (a *Admin) checkTMDBKey(ctx context.Context, key string) (warning string, err error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
-		if err := a.store.SetTMDBKey(ctx, ""); err != nil {
-			return "", err
-		}
-		a.log.Info("TMDB's key removed in the admin; folders' titles show what their folders have")
-		a.readFolders(ctx)
 		return "", nil
 	}
 	if len(key) > 1024 || strings.ContainsAny(key, " \t\r\n") {
@@ -498,16 +438,26 @@ func (a *Admin) setTMDBKey(ctx context.Context, key string) (warning string, err
 	case errors.Is(err, tmdb.ErrKey):
 		return "", badEdit(http.StatusBadRequest, "bad_tmdb_key", "TMDB refused the key.")
 	case err != nil:
-		warning = "TMDB could not be asked whether it takes the key: " + err.Error() + "."
-		a.log.Warn("TMDB's key saved in the admin, though TMDB could not be asked whether it takes it", "error", err)
-	default:
+		a.log.Warn("TMDB could not be asked whether it takes the key given in the admin", "error", err)
+		return "TMDB could not be asked whether it takes the key: " + err.Error() + ".", nil
+	}
+	return "", nil
+}
+
+// saveTMDBKey keeps a key that checkTMDBKey has checked, or removes it when
+// it is "".
+func (a *Admin) saveTMDBKey(ctx context.Context, key string) error {
+	key = strings.TrimSpace(key)
+	if err := a.store.SetTMDBKey(ctx, key); err != nil {
+		return err
+	}
+	if key == "" {
+		a.log.Info("TMDB's key removed in the admin; folders' titles show what their folders have")
+	} else {
 		a.log.Info("TMDB's key saved in the admin; folders' titles get what their folders lack from TMDB")
 	}
-	if err := a.store.SetTMDBKey(ctx, key); err != nil {
-		return "", err
-	}
 	a.readFolders(ctx)
-	return warning, nil
+	return nil
 }
 
 // Folders reads the folder sources again, and looks providers' titles'
@@ -555,13 +505,20 @@ func (a *Admin) tmdbPicturesForm(w http.ResponseWriter, r *http.Request, s store
 	a.settingsDone(w, r, s, a.setTMDBPictures(r.Context(), on), done)
 }
 
+func checkTMDBLanguage(language string) error {
+	if language = strings.TrimSpace(language); language != "" && !tmdb.ValidLanguage(language) {
+		return badEdit(http.StatusBadRequest, "bad_tmdb_language", "A language for TMDB is two small letters, and a region if you like: en or en-GB.")
+	}
+	return nil
+}
+
 // setTMDBLanguage sets the language that TMDB is asked in: such as en-GB,
 // or "" for TMDB's own.
 func (a *Admin) setTMDBLanguage(ctx context.Context, language string) error {
-	language = strings.TrimSpace(language)
-	if language != "" && !tmdb.ValidLanguage(language) {
-		return badEdit(http.StatusBadRequest, "bad_tmdb_language", "A language for TMDB is two small letters, and a region if you like: en or en-GB.")
+	if err := checkTMDBLanguage(language); err != nil {
+		return err
 	}
+	language = strings.TrimSpace(language)
 	old, err := a.store.TMDBLanguage(ctx)
 	if err != nil {
 		return err
