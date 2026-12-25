@@ -320,11 +320,13 @@ func (r entryRow) LogoText() string {
 		return "From the guide " + l.Guide + fails + "."
 	case store.LogoFromSourceGuide:
 		return "From its source's guide" + fails + "."
+	case store.LogoFromPack:
+		return "From the logo pack " + l.Pack + "."
 	}
 	if l.OwnFails {
-		return "None: its source's does not load, and no guide has one. Devices show its name."
+		return "None: its source's does not load, and no guide or logo pack has one. Devices show its name."
 	}
-	return "None: its source gives none, and no guide has one. Devices show its name."
+	return "None: its source gives none, and no guide or logo pack has one. Devices show its name."
 }
 
 // GuideText says where the entry's programmes come from, with what rules

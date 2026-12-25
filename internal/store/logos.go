@@ -10,13 +10,16 @@ import (
 	"time"
 )
 
-// Logos (D141). A lineup entry's logo is, in this order: one set by hand
-// on it, or none at all set by hand; a rule's (D107); else, automatically,
-// its channel's own from its source, if it loads, and else its guide's, if
-// it loads; a guide set to give its logos first comes before the
-// channel's own. Its guide's is the icon of the channel of a guide of the
-// household's own that fills it (D139, D140), else that of the channel of
-// its source's guide that matched it. Whether a logo loads is what the
+// Logos (D141, D178). A lineup entry's logo is, in this order: one set by
+// hand on it, or none at all set by hand; a rule's (D107); else,
+// automatically, the first that loads of its channel's own from its source,
+// its guide's and a logo pack's. The setting logo_source can put its
+// guide's first, or a pack's; and while it does not put its guide's first, a
+// guide set to give its logos first still comes before the channel's own.
+// Its guide's is the icon of the channel of a guide of the household's own
+// that fills it (D139, D140), else that of the channel of its source's
+// guide that matched it. A pack's is the picture that the logopack package
+// matched with it (logopacks.go). Whether a logo loads is what the
 // background check last found (logo_checks); one never checked counts as
 // loading, as before.
 
@@ -60,8 +63,20 @@ const (
 		THEN c.logo END)`
 	guideIconSQL  = `COALESCE(` + addedIconSQL + `, ` + sourceIconSQL + `)`
 	guideFirstSQL = `(` + addedFirstSQL + ` OR s.guide_logos = 'first' AND c.guide_icon <> '')`
-	autoLogoSQL   = `(CASE WHEN ` + guideFirstSQL + ` THEN COALESCE(` + guideIconSQL + `, ` + ownLogoSQL + `)
+	// packLogoSQL is the picture that a pack that is on has for c, if it
+	// loads.
+	packLogoSQL = `(SELECT pm.address FROM channel_logo_matches pm JOIN logo_packs lp ON lp.id = pm.pack_id
+		WHERE pm.channel_id = c.id AND lp.enabled = 1
+			AND NOT EXISTS (SELECT 1 FROM logo_checks lc WHERE lc.address = pm.address AND lc.loads = 0))`
+	// logoSourceSQL is which logos come first, a LogosFrom.
+	logoSourceSQL = `COALESCE((SELECT value FROM settings WHERE key = '` + settingLogoSource + `'), '` + LogosFromSource + `')`
+	// givenLogoSQL is c's own logo or its guide's.
+	givenLogoSQL = `(CASE WHEN ` + guideFirstSQL + ` THEN COALESCE(` + guideIconSQL + `, ` + ownLogoSQL + `)
 		ELSE COALESCE(` + ownLogoSQL + `, ` + guideIconSQL + `) END)`
+	autoLogoSQL = `(CASE ` + logoSourceSQL + `
+		WHEN '` + LogosFromPack + `' THEN COALESCE(` + packLogoSQL + `, ` + givenLogoSQL + `)
+		WHEN '` + LogosFromGuide + `' THEN COALESCE(` + guideIconSQL + `, ` + ownLogoSQL + `, ` + packLogoSQL + `)
+		ELSE COALESCE(` + givenLogoSQL + `, ` + packLogoSQL + `) END)`
 )
 
 // Where an entry's logo comes from.
@@ -72,6 +87,7 @@ const (
 	LogoFromSource      = "source"       // its channel's own, from its source
 	LogoFromGuide       = "guide"        // a guide's of the household's own
 	LogoFromSourceGuide = "source_guide" // its source's guide's
+	LogoFromPack        = "pack"         // a logo pack's
 	LogoFromNothing     = ""             // nothing gives it one
 )
 
@@ -82,25 +98,27 @@ type EntryLogoInfo struct {
 	ByHand  *string
 	// Own is its channel's own logo, and OwnFails whether it does not
 	// load; Guide names the guide of the household's own whose icon it
-	// would take, if any.
+	// would take, if any, and Pack the logo pack that has a logo for it.
 	Own      string
 	OwnFails bool
 	Guide    string
+	Pack     string
 }
 
 // EntryLogoInfo returns what logo a lineup entry shows, and why.
 func (s *Store) EntryLogoInfo(ctx context.Context, lineupID, entryID int64) (EntryLogoInfo, error) {
 	var info EntryLogoInfo
 	var byHand, rule sql.NullString
-	var added, addedGuide, sourceIcon sql.NullString
+	var added, addedGuide, sourceIcon, packed, pack sql.NullString
 	err := s.db.QueryRowContext(ctx, `
 		SELECT `+entryLogo+`, e.logo, e.rule_logo, c.logo, `+logoFails("c.logo")+`,
 			`+addedIconSQL+`, (SELECT lg.name FROM channel_guide_matches lm JOIN guide_channels gc ON gc.id = lm.guide_channel_id
 				JOIN guides lg ON lg.id = gc.guide_id WHERE lm.channel_id = c.id AND lg.enabled = 1),
-			`+sourceIconSQL+`
+			`+sourceIconSQL+`, `+packLogoSQL+`,
+			(SELECT lp.name FROM channel_logo_matches pm JOIN logo_packs lp ON lp.id = pm.pack_id WHERE pm.channel_id = c.id)
 		FROM lineup_entries e JOIN channels c ON c.id = e.channel_id JOIN sources s ON s.id = c.source_id
 		WHERE e.id = ? AND e.lineup_id = ?`, entryID, lineupID).Scan(&info.Address, &byHand, &rule, &info.Own, &info.OwnFails,
-		&added, &addedGuide, &sourceIcon)
+		&added, &addedGuide, &sourceIcon, &packed, &pack)
 	if errors.Is(err, sql.ErrNoRows) {
 		return info, ErrNotFound
 	}
@@ -110,7 +128,7 @@ func (s *Store) EntryLogoInfo(ctx context.Context, lineupID, entryID int64) (Ent
 	if byHand.Valid {
 		info.ByHand = &byHand.String
 	}
-	info.Guide = addedGuide.String
+	info.Guide, info.Pack = addedGuide.String, pack.String
 	switch {
 	case byHand.Valid && byHand.String == "":
 		info.From = LogoFromNone
@@ -120,6 +138,8 @@ func (s *Store) EntryLogoInfo(ctx context.Context, lineupID, entryID int64) (Ent
 		info.From = LogoFromRule
 	case info.Address == "":
 		info.From = LogoFromNothing
+	case packed.Valid && info.Address == packed.String:
+		info.From = LogoFromPack
 	case added.Valid && info.Address == added.String:
 		info.From = LogoFromGuide
 	case info.Address == info.Own:
@@ -140,10 +160,12 @@ type LogoFetch struct {
 }
 
 // LogosToCheck returns logos to check whether they load: those that
-// entries' logos are chosen between, their channels' own and their guides',
-// for the channels that have a guide's logo to fall back on or to take
-// first; that were never checked, or that did not load more than recheck
-// ago, or that loaded more than reload ago. At most limit of them.
+// entries' logos are chosen between, their channels' own, their guides' and
+// their logo packs', for the channels that have a guide's or a pack's logo
+// to fall back on or to take first; that were never checked, or that did not
+// load more than recheck ago, or that loaded more than reload ago. At most
+// limit of them. Where packs' logos come first, a channel's own needs no check
+// on account of its pack's.
 func (s *Store) LogosToCheck(ctx context.Context, now time.Time, recheck, reload time.Duration, limit int) ([]LogoFetch, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		WITH guided AS (
@@ -156,10 +178,19 @@ func (s *Store) LogosToCheck(ctx context.Context, now time.Time, recheck, reload
 			SELECT c.id, c.logo, s.user_agent, s.public_only, c.guide_icon, s.user_agent, s.public_only
 			FROM channels c JOIN sources s ON s.id = c.source_id
 			WHERE s.guide_logos <> 'none' AND c.guide_icon <> '' AND s.enabled = 1 AND c.missing_since IS NULL
+		), packed AS (
+			SELECT c.id AS channel_id, c.logo AS own, s.user_agent AS own_agent, s.public_only AS own_public, pm.address AS picture
+			FROM channel_logo_matches pm JOIN logo_packs lp ON lp.id = pm.pack_id JOIN channels c ON c.id = pm.channel_id
+				JOIN sources s ON s.id = c.source_id
+			WHERE lp.enabled = 1 AND s.enabled = 1 AND c.missing_since IS NULL
 		), wanted AS (
 			SELECT icon AS address, agent, public FROM guided
 			UNION
 			SELECT own, own_agent, own_public FROM guided WHERE own <> ''
+			UNION
+			SELECT picture, '', 0 FROM packed
+			UNION
+			SELECT own, own_agent, own_public FROM packed WHERE own <> '' AND `+logoSourceSQL+` <> '`+LogosFromPack+`'
 		)
 		SELECT w.address, max(w.agent), max(w.public) FROM wanted w
 		LEFT JOIN logo_checks lc ON lc.address = w.address

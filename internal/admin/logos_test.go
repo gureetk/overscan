@@ -33,7 +33,7 @@ func TestLogoByHand(t *testing.T) {
 
 	body := ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", alpha), nil, c).Body.String()
 	mustContain(t, "the panel", body, "<legend>Logo</legend>", `name="logo_choice" value="auto" checked`,
-		"None: its source gives none, and no guide has one. Devices show its name.")
+		"None: its source gives none, and no guide or logo pack has one. Devices show its name.")
 
 	logo := "https://logos.example/alpha.png"
 	panel := fmt.Sprintf("/admin/lineup?edit=%d", alpha)
@@ -185,8 +185,8 @@ func TestLogoText(t *testing.T) {
 		{store.EntryLogoInfo{From: store.LogoFromGuide, Guide: "extra", OwnFails: true}, "From the guide extra, since its source's does not load."},
 		{store.EntryLogoInfo{From: store.LogoFromGuide, Guide: "extra"}, "From the guide extra."},
 		{store.EntryLogoInfo{From: store.LogoFromSourceGuide}, "From its source's guide."},
-		{store.EntryLogoInfo{OwnFails: true}, "None: its source's does not load, and no guide has one. Devices show its name."},
-		{store.EntryLogoInfo{}, "None: its source gives none, and no guide has one. Devices show its name."},
+		{store.EntryLogoInfo{OwnFails: true}, "None: its source's does not load, and no guide or logo pack has one. Devices show its name."},
+		{store.EntryLogoInfo{}, "None: its source gives none, and no guide or logo pack has one. Devices show its name."},
 	} {
 		info := c.info
 		if got := (entryRow{Logo: &info}).LogoText(); got != c.want {

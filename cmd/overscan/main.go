@@ -32,6 +32,7 @@ import (
 	"overscan.gureet.ca/internal/hub"
 	"overscan.gureet.ca/internal/library"
 	"overscan.gureet.ca/internal/logging"
+	"overscan.gureet.ca/internal/logopack"
 	"overscan.gureet.ca/internal/playcheck"
 	"overscan.gureet.ca/internal/playout"
 	"overscan.gureet.ca/internal/recorder"
@@ -301,9 +302,18 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	// them, and again as soon as the guides were read or matched (D141).
 	art := artwork.New(filepath.Join(cfg.DataDir, "artwork"), log, version)
 	logos := artwork.NewChecker(st, art, log)
-	ownGuides.OnChange(logos.Poke)
+	// The channels are matched with the logo packs again whenever they were
+	// matched with the guides, which follows every read of a source (D178).
+	packs := logopack.NewKeeper(st, log, filepath.Join(cfg.DataDir, admin.LogoPacksFolder))
+	art.UsePacks(func(address string) ([]byte, error) { return packs.Picture(bgCtx, address) })
+	packs.OnChange(logos.Poke)
+	ownGuides.OnChange(func() {
+		packs.Changed()
+		logos.Poke()
+	})
 	background.Go(func() { refresher.Run(bgCtx) })
 	background.Go(func() { ownGuides.Run(bgCtx) })
+	background.Go(func() { packs.Run(bgCtx) })
 	background.Go(func() { logos.Run(bgCtx) })
 	background.Go(func() { streams.Run(bgCtx) })
 	background.Go(func() { lib.Run(bgCtx) })
@@ -337,7 +347,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	code := 0
 	support := admin.Support{Log: recent.Lines, Facts: serverFacts(cfg, ffmpegPath, ffmpegVersion, ffprobePath, ffprobeVersion), Listen: cfg.Listen}
 	svc := server.Services{Store: st, Hub: streams, Sources: refresher, Guides: ownGuides,
-		Support: support, Library: lib, Checks: checks, Recorder: rec, Artwork: art, Own: own}
+		Support: support, Library: lib, Checks: checks, Recorder: rec, Artwork: art, Packs: packs, Own: own}
 	if err := server.New(cfg, log, version, svc).Run(ctx); err != nil {
 		log.Error("server failed", "error", err)
 		code = 1

@@ -263,8 +263,8 @@ func (s *Store) PictureCounts(ctx context.Context) (filled, failing int, err err
 // pictureAddressesSQL gives the address of every picture that something
 // kept names, once for each that names it: channels' logos and their
 // guides' icons, logos given by hand or by a rule, the icons of guides'
-// channels, the logos of channels of the household's own, and the
-// pictures of titles, from their sources, their details and TMDB, and of
+// channels, the logo packs' pictures that channels use, the logos of
+// channels of the household's own, and the pictures of titles, from their sources, their details and TMDB, and of
 // episodes. Channels and titles that their sources no longer list count,
 // since they may come back.
 const pictureAddressesSQL = `
@@ -274,6 +274,7 @@ const pictureAddressesSQL = `
 		UNION ALL SELECT logo FROM lineup_entries
 		UNION ALL SELECT rule_logo FROM lineup_entries
 		UNION ALL SELECT icon FROM guide_channels
+		UNION ALL SELECT address FROM channel_logo_matches
 		UNION ALL SELECT logo FROM own_channels
 		UNION ALL SELECT poster FROM titles
 		UNION ALL SELECT poster_fill FROM titles
