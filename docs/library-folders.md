@@ -21,7 +21,7 @@ Films and episodes play from the files as they are, through Overscan, which answ
 - Videos with one of these extensions, in any case: `mkv`, `mp4`, `m4v`, `avi`, `mov`, `wmv`, `mpg`, `mpeg`, `ts`, `m2ts`, `mts`, `webm`, `flv`, `ogv`, `3gp`, `divx`.
 - It leaves out:
   - folders whose names start with `.`, `@`, `#` or `$` (hidden folders, and those that file servers keep, such as `@eaDir`);
-  - a title's extras: the folders `Extras`, `Featurettes`, `Behind The Scenes`, `Deleted Scenes`, `Interviews`, `Scenes`, `Samples`, `Shorts`, `Clips`, `Trailers`, `Other` and `Backdrops`, and videos whose names end in `-trailer`, `-sample`, `-featurette`, `-behindthescenes`, `-deleted`, `-interview`, `-scene`, `-clip`, `-short`, `-other` or `-extra`;
+  - a title's extras: the folders `Extras`, `Featurettes`, `Behind The Scenes`, `Deleted Scenes`, `Interviews`, `Scenes`, `Samples`, `Shorts`, `Clips`, `Trailers`, `Other` and `Backdrops`, and videos whose names end in `-trailer`, `-sample`, `-featurette`, `-behindthescenes`, `-deleted`, `-deletedscene`, `-interview`, `-scene`, `-clip`, `-short`, `-other` or `-extra`, or in `trailer` or `sample` after a dot or an underscore;
   - discs' folders (`VIDEO_TS`, `BDMV`);
   - what lies more than 12 folders deep.
 - A link (symbolic link) is followed only while it stays inside the folder. One that leads outside is left out, and so is anything a link to a folder leads to.
