@@ -935,10 +935,16 @@ func (f sourceForm) Found() string {
 				fmt.Sprintf(" It lists %s live %s.", count(f.Tested.Channels), plural(f.Tested.Channels, "channel"))
 		}
 	}
-	if n := f.Tested.Skipped; n == 1 {
-		text += " It would leave out 1 other entry: a movie, a series or an unusable address."
-	} else if n > 1 {
-		text += fmt.Sprintf(" It would leave out %s other entries: movies, series or unusable addresses.", count(n))
+	server := f.IsXtream() || f.IsStalker()
+	switch n := f.Tested.Skipped; {
+	case n == 1 && server:
+		text += " It would leave out 1 other entry, which repeats one or cannot be read."
+	case n > 1 && server:
+		text += fmt.Sprintf(" It would leave out %s other entries, which repeat one or cannot be read.", count(n))
+	case n == 1:
+		text += " It would leave out 1 other entry: a movie, a series or one that cannot play, such as an address that is not http or https."
+	case n > 1:
+		text += fmt.Sprintf(" It would leave out %s other entries: movies, series or ones that cannot play, such as an address that is not http or https.", count(n))
 	}
 	return text + " Nothing has been saved yet."
 }

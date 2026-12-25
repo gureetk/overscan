@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -38,6 +37,12 @@ const (
 	// as a read of a playlist takes, and a guide gzipped well within its
 	// read's.
 	maxUpload = 256 << 20
+	// uploadStall is how long a form that sends a file may send nothing,
+	// and what it has to begin with, as every request's body has.
+	uploadStall = time.Minute
+	// uploadRate is how many bytes a second such a form sends on average,
+	// at least, once that time is up.
+	uploadRate = 32 << 10
 	// uploadsKept is how long an uploaded file that nothing reads is kept,
 	// for a form that was tested or refused and is sent again.
 	uploadsKept = 24 * time.Hour
@@ -166,10 +171,46 @@ func (a *Admin) tooLarge(k uploadKind) error {
 	return badEdit(http.StatusRequestEntityTooLarge, "file_too_large", "The %s is larger than %s.", k.noun, sizeText(a.uploadLimit))
 }
 
+// unhurriedBody moves the deadline of a request's body forward while the
+// body arrives, so that a large file has the time that it takes on a slow
+// line. A sender that stops is still cut, and so is one that only trickles.
+type unhurriedBody struct {
+	io.ReadCloser
+	rc       *http.ResponseController
+	stall    time.Duration
+	started  time.Time
+	moved    time.Time // when the deadline was last moved
+	received int64
+}
+
+// unhurried returns the body of a signed-in request that may send a file, w
+// being its answer. Until the sign-in is checked, the server's own deadline
+// holds, so that no one else can hold a connection for longer.
+func (a *Admin) unhurried(w http.ResponseWriter, body io.ReadCloser) io.ReadCloser {
+	now := time.Now()
+	return &unhurriedBody{ReadCloser: body, rc: http.NewResponseController(w), stall: a.uploadStall, started: now, moved: now}
+}
+
+func (b *unhurriedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.received += int64(n)
+	now := time.Now()
+	if err != nil || now.Sub(b.moved) < b.stall/10 {
+		return n, err
+	}
+	b.moved = now
+	until := now.Add(b.stall)
+	if earned := b.started.Add(b.stall + time.Duration(b.received)*time.Second/uploadRate); earned.Before(until) {
+		until = earned
+	}
+	_ = b.rc.SetReadDeadline(until) // a writer without deadlines, as in tests, has none to move
+	return n, nil
+}
+
 // parseUploadForm reads a form that may send a file, keeping what the file
 // sends beyond a little on disk rather than in memory.
 func (a *Admin) parseUploadForm(r *http.Request, k uploadKind) error {
-	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "multipart/form-data" || r.MultipartForm != nil {
+	if !isMultipart(r) || r.MultipartForm != nil {
 		return nil
 	}
 	err := r.ParseMultipartForm(maxFormBytes)
