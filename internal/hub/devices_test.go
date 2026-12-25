@@ -95,8 +95,8 @@ func TestStopDeviceEndsOneBoxsStreams(t *testing.T) {
 	if streams := h.hub.Streams(); len(streams) != 1 || streams[0].DeviceID != devs[1] {
 		t.Errorf("streams after: %+v, want the other box's alone", streams)
 	}
-	if n := h.hub.StopDevice(0, "x") + h.hub.StopDevice(PlayerBase, "x"); n != 0 {
-		t.Errorf("StopDevice ended %d streams of the debug playlist and a player, want none", n)
+	if n := h.hub.StopDevice(CheckDevice, "x") + h.hub.StopDevice(PlayerBase, "x"); n != 0 {
+		t.Errorf("StopDevice ended %d streams of a check and a player, want none", n)
 	}
 }
 

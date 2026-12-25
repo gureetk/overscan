@@ -78,7 +78,7 @@ What to check when something goes wrong, by what you see. [guide.md](guide.md) s
 
 **A profile's highest bit rate does not hold on the graphics.** Some graphics keep to a bit rate only with their firmware loaded, as Intel's do in low-power mode; the card then says that they keep none, and they keep a constant quality instead. [transcoding.md](transcoding.md) names the firmware.
 
-**A channel is not transcoded, though its profile says so.** The log says why when the stream starts: transcoding is off on *Settings*, the number at a time is reached, the server's ffmpeg lacks the encoder that the profile needs (`needs=libx265` for HEVC), or the channel, its group or live TV says never (`it is never transcoded`, with `set_by`). A recording, and a stream through the debug playlist, are never transcoded.
+**A channel is not transcoded, though its profile says so.** The log says why when the stream starts: transcoding is off on *Settings*, the number at a time is reached, the server's ffmpeg lacks the encoder that the profile needs (`needs=libx265` for HEVC), or the channel, its group or live TV says never (`it is never transcoded`, with `set_by`). A recording, and a check with `overscan debug channel`, are never transcoded.
 
 **A film does not play, or plays without sound or picture.** The box's *Settings* → *Playback Check* learns what the box plays, and the admin's *Settings* → *Converting and transcoding* says what may go through ffmpeg. The log says whether ffmpeg and ffprobe were found as the server started. *The server is transcoding as many films as it may at once.* means that the number set there is reached.
 

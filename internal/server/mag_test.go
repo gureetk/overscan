@@ -23,7 +23,7 @@ func magServer(t *testing.T) (*Server, *bytes.Buffer) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	st := testStore(t)
-	return New(config.Default(), log, "test", Services{Store: st, Hub: hub.New(st, log, "test", nil), AdminToken: testAdminToken}), &logs
+	return New(config.Default(), log, "test", Services{Store: st, Hub: hub.New(st, log, "test", nil)}), &logs
 }
 
 func serve(s *Server, path, remote string) *httptest.ResponseRecorder {

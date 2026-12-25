@@ -46,8 +46,6 @@ const (
 	// a player with an account's token or login, on the server's own
 	// networks, while the outputs are on.
 	output
-	// whoever has the admin token in the data directory.
-	debug
 	// anyone, as plain images: the path names a picture by a key that only
 	// the lists that show it give.
 	picture
@@ -55,7 +53,7 @@ const (
 
 var accessNames = map[access]string{open: "open", adminPage: "admin page", adminAPI: "admin API", deviceAPI: "device API",
 	deviceOpen: "device API without a session", stalkerAPI: "Stalker API", link: "signed link", output: "output",
-	debug: "debug", picture: "picture"}
+	picture: "picture"}
 
 // routeAccess says who may call each route that the server has. A new
 // route must be added here, which makes its author say who may call it.
@@ -99,9 +97,6 @@ var routeAccess = map[string]access{
 	"GET /series/{user}/{pass}/{file}":                      output,
 	"GET /timeshift/{user}/{pass}/{file}":                   output,
 	"GET /timeshift/{user}/{pass}/{minutes}/{start}/{file}": output,
-
-	"GET /debug/lineup.m3u":   debug,
-	"GET /debug/play/{entry}": debug,
 
 	"POST /api/admin/v1/session":  open,
 	"GET /admin/static/{name...}": open,
@@ -264,7 +259,7 @@ func TestEveryRouteIsGuarded(t *testing.T) {
 			return rec.Code == http.StatusUnauthorized && strings.Contains(rec.Body.String(), `"unauthenticated"`)
 		case deviceAPI, stalkerAPI:
 			return rec.Code == http.StatusUnauthorized
-		case deviceOpen, link, output, debug, picture:
+		case deviceOpen, link, output, picture:
 			return rec.Code == http.StatusUnauthorized || rec.Code == http.StatusForbidden || rec.Code == http.StatusNotFound ||
 				rec.Code == http.StatusBadRequest || rec.Code == http.StatusUnsupportedMediaType
 		}

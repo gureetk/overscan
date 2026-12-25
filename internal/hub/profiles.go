@@ -27,7 +27,7 @@ const setByDevice = "device or account"
 
 // outputProfile returns the output profile through which a device or a
 // player plays live channels: a player's account's, or a device's own, or
-// else its account's. Recordings and the debug playlist get their sources'
+// else its account's. Recordings and checks of a channel get their sources'
 // streams.
 func (h *Hub) outputProfile(ctx context.Context, deviceID int64) streamprofile.Profile {
 	var p streamprofile.Profile
@@ -54,7 +54,7 @@ func (h *Hub) outputProfile(ctx context.Context, deviceID int64) streamprofile.P
 // streamProfile returns the profile through which a device or a player
 // plays a lineup entry's stream, and who set it: its device or account,
 // or, when the entry's channel, group or live TV says always or never, that
-// one (D147). Recordings and the debug playlist get their sources' streams,
+// one (D147). Recordings and checks of a channel get their sources' streams,
 // whatever is set.
 func (h *Hub) streamProfile(ctx context.Context, deviceID int64, entry store.PlayableEntry) (streamprofile.Profile, string) {
 	// A channel of the household's own is made once, in its own form, for

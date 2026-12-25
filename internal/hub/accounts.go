@@ -19,7 +19,13 @@ import (
 // counts as a stream of its own, though it takes no connection of its own
 // (D93): the limit is on what the account's people watch, not on what the
 // source sends. Recordings show their box's account but count against no
-// account's limit, and the debug playlist plays as no account.
+// account's limit, and a check of a channel (CheckDevice)
+// plays as no account.
+
+// CheckDevice is the device ID that a check of a channel plays as
+// ("overscan debug channel"), in a hub of the command's own. No device of
+// the store has it, and the server itself gives no links for it.
+const CheckDevice int64 = 0
 
 // errNoViewer is why a link of a player plays nothing once the hub has
 // forgotten the player that it was given to: the hub can no longer tell
@@ -52,8 +58,8 @@ func (h *Hub) viewer(ctx context.Context, deviceID int64) (account int64, limit 
 // error besides: what it returns with one is not what the store holds.
 func (h *Hub) lookUpViewer(ctx context.Context, deviceID int64) (account int64, limit int, ok bool, err error) {
 	switch {
-	case deviceID == 0:
-		return 0, 0, true, nil // the debug playlist
+	case deviceID == CheckDevice:
+		return 0, 0, true, nil
 	case IsPlayer(deviceID):
 		p, ok := h.PlayerOf(deviceID)
 		if !ok {
@@ -71,14 +77,14 @@ func (h *Hub) lookUpViewer(ctx context.Context, deviceID int64) (account int64, 
 		return 0, 0, true, err
 	}
 	// A box that is not approved has no account: it was blocked or removed,
-	// and is no one's to stream for. The debug playlist, which plays as no
-	// account, is device 0.
+	// and is no one's to stream for. A check of a channel, which plays as
+	// no account, is CheckDevice.
 	return account, limit, account != 0, nil
 }
 
 // sourcesOf returns the sources that the account of a device's streams
-// uses (D114), and every source for a device of no account, such as the
-// debug playlist. For a player that the hub has forgotten, it fails with
+// uses (D114), and every source for a device of no account, such as a
+// check of a channel. For a player that the hub has forgotten, it fails with
 // errNoViewer.
 func (h *Hub) sourcesOf(ctx context.Context, deviceID int64) (store.Sources, error) {
 	account, _, ok := h.viewer(ctx, deviceID)
@@ -169,7 +175,7 @@ func (h *Hub) StopSources(accountID int64, u store.Sources, reason string) int {
 	defer h.mu.Unlock()
 	var stop []*session
 	for _, s := range h.sessions {
-		if s.shared || s.deviceID == 0 || s.account != accountID {
+		if s.shared || s.deviceID == CheckDevice || s.account != accountID {
 			continue
 		}
 		if id, ok := store.OwnChannelID(s.streamURL); !u.Uses(s.sourceID) || ok && own[id] {

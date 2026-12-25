@@ -23,7 +23,7 @@ Live TV as a whole (*Settings* → *Transcoding*), a group (its *Transcoding…*
 - *always*, with a profile: devices and players that would get the channel as its source sends it get it transcoded; a device or account whose own profile transcodes keeps its own, since it says what the device can take;
 - *never*: every device gets it as its source sends it, whatever its profile.
 
-The narrowest setting wins: a channel's over its group's, and a group's over live TV's. A channel's setting belongs to the channel at its source, so it holds in every lineup. Recordings and the debug playlist always get the source's stream.
+The narrowest setting wins: a channel's over its group's, and a group's over live TV's. A channel's setting belongs to the channel at its source, so it holds in every lineup. Recordings, and `overscan debug channel`, always get the source's stream.
 
 Every transcode takes one of a number at a time, and a stream that finds none free plays as its source sends it; the log says so. A device that changes channel starts the next transcode before it ends the one that it leaves, so the server may run its number and one for a moment (D169). In software, that number is *Settings* → *Transcode video on this server*, which films and series share. On graphics, it is the *Graphics* card's.
 

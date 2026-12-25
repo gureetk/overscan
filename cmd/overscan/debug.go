@@ -10,17 +10,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"overscan.gureet.ca/internal/adapters/stalker"
-	"overscan.gureet.ca/internal/admin"
 	"overscan.gureet.ca/internal/config"
 	"overscan.gureet.ca/internal/diagnose"
 	"overscan.gureet.ca/internal/hub"
@@ -31,12 +26,7 @@ import (
 )
 
 const debugUsage = `Usage:
-  overscan debug playlist
   overscan debug channel [-for DURATION] [-repair on|off] NUMBER
-
-playlist prints the address of the debug playlist: the household lineup as
-an M3U playlist, for testing playback in a player such as VLC. The address
-holds the admin token, so keep it to yourself.
 
 channel checks the channel with that number in the household lineup: what
 its source answers, and what a player gets through the stream hub, which
@@ -49,7 +39,7 @@ until the server signs in again. The stream goes through ffmpeg
 if the channel is set to be repaired; -repair on or off decides that for
 the check alone, to compare the two.
 
-Run these as the user the server runs as, after the server has started once.
+Run it as the user the server runs as, after the server has started once.
 `
 
 // maxCheck caps how long debug channel plays a channel.
@@ -61,48 +51,11 @@ func debugCommand(ctx context.Context, cfg config.Config, args []string, stdout,
 	case len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help"):
 		fmt.Fprint(stdout, debugUsage)
 		return 0
-	case len(args) == 1 && args[0] == "playlist":
-		return debugPlaylist(cfg, stdout, stderr)
 	case len(args) > 0 && args[0] == "channel":
 		return debugChannel(ctx, cfg, args[1:], stdout, stderr)
 	}
 	fmt.Fprint(stderr, debugUsage)
 	return 2
-}
-
-// debugPlaylist prints the address of the debug playlist.
-func debugPlaylist(cfg config.Config, stdout, stderr io.Writer) int {
-	path := filepath.Join(cfg.DataDir, admin.TokenFile)
-	fi, err := os.Stat(path)
-	if err != nil {
-		fmt.Fprintf(stderr, "overscan: no admin token at %s; start the server once to create it, or check data_dir in the configuration\n", path)
-		return 1
-	}
-	if err := checkOwner(path, fi, os.Geteuid()); err != nil {
-		fmt.Fprintf(stderr, "overscan: %v\n", err)
-		return 1
-	}
-	token, err := admin.ReadToken(cfg.DataDir)
-	if err != nil {
-		fmt.Fprintf(stderr, "overscan: %v\n", err)
-		return 1
-	}
-
-	host, port, err := net.SplitHostPort(cfg.Listen)
-	if err != nil {
-		fmt.Fprintf(stderr, "overscan: listen %q: %v\n", cfg.Listen, err)
-		return 1
-	}
-	known := host != "" && !net.ParseIP(host).IsUnspecified()
-	if !known {
-		host = "SERVER"
-	}
-	u := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: "/debug/lineup.m3u", RawQuery: url.Values{"token": {token}}.Encode()}
-	fmt.Fprintln(stdout, u.String())
-	if !known {
-		fmt.Fprintln(stderr, "Put the server's address in place of SERVER, then open the address in a player such as VLC.")
-	}
-	return 0
 }
 
 // debugChannel checks a channel and prints the report.

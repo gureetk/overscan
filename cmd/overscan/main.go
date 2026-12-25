@@ -49,8 +49,7 @@ const usage = `Usage:
   overscan [-config FILE]                  run the server
   overscan [-config FILE] devices COMMAND  manage devices; "overscan devices -h" lists the commands
   overscan [-config FILE] admin password   set the administrator's password for the admin at /admin/
-  overscan [-config FILE] debug COMMAND    check a channel, or print the debug playlist's address;
-                                           "overscan debug -h" says how
+  overscan [-config FILE] debug COMMAND    check a channel; "overscan debug -h" says how
   overscan [-config FILE] backup [FILE]    copy the database to FILE, or into the data directory's backups
   overscan [-config FILE] gpu              test what the server's graphics can do for ffmpeg
   overscan -version                        print the version
@@ -293,11 +292,6 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 			return slices.ContainsFunc(sources, func(s store.Source) bool { return s.ID == id && s.Type == source.TypeStalker })
 		})
 	})
-	adminToken, err := admin.Token(cfg.DataDir)
-	if err != nil {
-		log.Error("cannot set up the admin token", "error", err)
-		return 1
-	}
 
 	// Background work stops with the server, and the database closes only
 	// after it has.
@@ -342,7 +336,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 
 	code := 0
 	support := admin.Support{Log: recent.Lines, Facts: serverFacts(cfg, ffmpegPath, ffmpegVersion, ffprobePath, ffprobeVersion), Listen: cfg.Listen}
-	svc := server.Services{Store: st, Hub: streams, AdminToken: adminToken, Sources: refresher, Guides: ownGuides,
+	svc := server.Services{Store: st, Hub: streams, Sources: refresher, Guides: ownGuides,
 		Support: support, Library: lib, Checks: checks, Recorder: rec, Artwork: art, Own: own}
 	if err := server.New(cfg, log, version, svc).Run(ctx); err != nil {
 		log.Error("server failed", "error", err)

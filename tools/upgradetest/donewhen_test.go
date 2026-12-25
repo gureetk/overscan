@@ -38,7 +38,7 @@ import (
 // (household.setUpPlaylists).
 func TestPlaylistsDoneWhen(t *testing.T) {
 	w := startWalk(t)
-	p, base, data, a, srv := w.p, w.base, w.data, w.a, w.srv
+	p, base, a, srv := w.p, w.base, w.a, w.srv
 	call := func(method, path string, body, out any) {
 		t.Helper()
 		w.call(t, method, path, body, out)
@@ -225,14 +225,17 @@ func TestPlaylistsDoneWhen(t *testing.T) {
 	}
 
 	// Or the best copy seen: the 720p and the 1080i copies play once in
-	// the household's lineup, through the debug playlist, and the merge
-	// then prefers the best picture.
-	adminToken, err := os.ReadFile(filepath.Join(data, "admin-token"))
-	if err != nil {
-		t.Fatal(err)
+	// the household's lineup, through its playlist, and the merge then
+	// prefers the best picture.
+	var householdToken struct {
+		Token string `json:"token"`
 	}
-	for _, name := range []string{"Harbour News", "Harbour News HD"} {
-		readStream(t, fmt.Sprintf("%s/debug/play/%d?token=%s", base, household[name].ID, strings.TrimSpace(string(adminToken))))
+	call("PATCH", "accounts/1", map[string]any{"outputs": map[string]bool{"m3u": true}}, nil)
+	call("POST", "accounts/1/token", nil, &householdToken)
+	for name, want := range map[string]string{"Harbour News": "hn", "Harbour News HD": "hnhd"} {
+		if key := play(t, p, base, householdToken.Token, household[name].ID); key != want {
+			t.Errorf("%s of the household's lineup played %q, want %q", name, key, want)
+		}
 	}
 	deadline = time.Now().Add(30 * time.Second)
 	for entriesOf(t, a, "")["Harbour News HD"].Health.Stream == nil {
