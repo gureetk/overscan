@@ -23,6 +23,10 @@ import (
 
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/korean"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
 )
 
 const (
@@ -127,7 +131,7 @@ func decode(data []byte, language string) string {
 	case utf8.Valid(data):
 		return string(data)
 	}
-	out, err := codePage(language).NewDecoder().Bytes(data)
+	out, err := codePage(language, data).NewDecoder().Bytes(data)
 	if err != nil {
 		return strings.ToValidUTF8(string(data), "�")
 	}
@@ -149,8 +153,8 @@ func fromUTF16(data []byte, big bool) string {
 
 // codePage returns the Windows code page that subtitles in a language were
 // most often written in before UTF-8: Western European unless the
-// language says otherwise.
-func codePage(language string) encoding.Encoding {
+// language says otherwise. Chinese had two, which data tells apart.
+func codePage(language string, data []byte) encoding.Encoding {
 	switch strings.ToLower(language) {
 	case "rus", "ru", "ukr", "uk", "bul", "bg", "bel", "be", "mkd", "mac", "mk", "srp", "sr":
 		return charmap.Windows1251
@@ -171,8 +175,37 @@ func codePage(language string) encoding.Encoding {
 		return charmap.Windows1258
 	case "tha", "th":
 		return charmap.Windows874
+	case "jpn", "ja":
+		return japanese.ShiftJIS
+	case "kor", "ko":
+		return korean.EUCKR
+	case "chi", "zho", "zh":
+		if isBig5(data) {
+			return traditionalchinese.Big5
+		}
+		return simplifiedchinese.GB18030
 	}
 	return charmap.Windows1252
+}
+
+// isBig5 reports whether Chinese text is in Big5, which traditional
+// characters were written in, rather than in GBK, which simplified ones
+// were. Both write a character as two bytes, the first above 0x80. In Big5,
+// the second is below 0x80 for two characters in five; in GBK, it is for no
+// common simplified character, and for one in ten of a traditional text.
+func isBig5(data []byte) bool {
+	characters, low := 0, 0
+	for i := 0; i+1 < len(data); i++ {
+		if data[i] < 0x81 {
+			continue
+		}
+		i++
+		characters++
+		if data[i] < 0x80 {
+			low++
+		}
+	}
+	return low*4 > characters
 }
 
 // srtTime matches a time in SubRip, and WebVTT's, which has a full stop

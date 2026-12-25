@@ -260,7 +260,17 @@ export class HomeScreen implements Screen {
     }
   }
 
+  /** favourites returns how many favourites show. Without any, the focus is on the buttons. */
+  private favourites(): number {
+    const n = Math.min(this.ctx.lineup.favouriteChannels().length, favouriteCards);
+    if (n === 0) {
+      this.focusRow = 0;
+    }
+    return n;
+  }
+
   private renderPicture(last: Channel | null, shown: number[]): void {
+    const shownFavourites = this.favourites();
     const name = this.ctx.settings.current.picture;
     if (name !== this.pictureName) {
       this.pictureName = name;
@@ -300,7 +310,7 @@ export class HomeScreen implements Screen {
     }
     const favs = this.ctx.lineup.favouriteChannels();
     show(this.favTitle, favs.length > 0);
-    if (this.focusFav >= Math.min(favs.length, favouriteCards)) {
+    if (this.focusFav >= shownFavourites) {
       this.focusFav = 0;
     }
     for (let i = 0; i < this.favCards.length; i++) {
@@ -348,7 +358,7 @@ export class HomeScreen implements Screen {
       this.render();
       return true;
     }
-    const favs = Math.min(this.ctx.lineup.favouriteChannels().length, favouriteCards);
+    const favs = this.favourites();
     switch (p.key) {
       case 'left':
         if (this.focusRow === 0) {

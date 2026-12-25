@@ -42,6 +42,7 @@ import (
 	"overscan.gureet.ca/internal/gpu"
 	"overscan.gureet.ca/internal/media"
 	"overscan.gureet.ca/internal/redirects"
+	"overscan.gureet.ca/internal/stall"
 	"overscan.gureet.ca/internal/store"
 	"overscan.gureet.ca/internal/streaminfo"
 	"overscan.gureet.ca/internal/streamprofile"
@@ -746,8 +747,8 @@ type session struct {
 	fresh     time.Time
 	hls       bool // the stream turned out to be HLS
 	ended     bool
-	resources map[int]string // HLS segments, playlists and keys by index
-	indexes   map[string]int // and back
+	resources map[int]resource // HLS segments, playlists and keys by index
+	indexes   map[string]int   // and back, by address
 	next      int
 	turn      *fileTurn  // the request that plays its one stream now, nil if none (D64, D166)
 	screens   []*session // for a shared tuner, the screens that play from it (D93)
@@ -930,7 +931,7 @@ func (h *Hub) admit(c claims, s *session) (*session, error) {
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.nonce, s.kind, s.deviceID, s.entryID = c.nonce, c.kind, c.deviceID, c.entryID
 	s.started, s.lastActive, s.fresh = now, now, now
-	s.resources, s.indexes = map[int]string{}, map[string]int{}
+	s.resources, s.indexes = map[int]resource{}, map[string]int{}
 	h.sessions[c.nonce] = s
 	if s.kind != kindEntry {
 		h.trimStopped(s, now)
@@ -1133,14 +1134,18 @@ func (h *Hub) lookup(nonce uint64) *session {
 	return nil
 }
 
+// playerStall is how long a player may take nothing before the hub ends its
+// request, a variable so that tests can shorten it.
+var playerStall = stall.Wait
+
 // ServeHTTP serves /live/<token>.ts or .m3u8, which starts or resumes a
 // session, and /live/<token>/r/<n>, an HLS resource of a session. A .ts
 // link asks for a continuous stream, which the relay makes of an HLS one.
 // It serves /vod/<token>.<ext>, a film or an episode, and
 // /archive/<token>.ts, a past programme, too.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	sw := newStallWriter(w, playerStall)
-	defer sw.done()
+	sw := stall.New(w, playerStall)
+	defer sw.Done()
 	h.route(sw, r)
 }
 
@@ -1181,13 +1186,13 @@ func (h *Hub) route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.mu.Lock()
-		target, found := s.resources[n]
+		res, found := s.resources[n]
 		h.mu.Unlock()
 		if !found {
 			http.Error(w, "no such segment", http.StatusNotFound)
 			return
 		}
-		h.proxy(w, r, s, target, false)
+		h.proxy(w, r, s, res)
 		return
 	}
 
@@ -1249,15 +1254,7 @@ func (h *Hub) headLive(w http.ResponseWriter, r *http.Request, c claims, s *sess
 		if !ok {
 			return
 		}
-		u, err := h.sourcesOf(r.Context(), c.deviceID)
-		if err != nil {
-			h.sourcesFailed(w, c.deviceID, err)
-			return
-		}
-		if !slices.ContainsFunc(append([]store.PlayableEntry{entry}, entry.Backups...), func(t store.PlayableEntry) bool {
-			return u.Uses(t.SourceID)
-		}) {
-			http.Error(w, "this channel is not available", http.StatusNotFound)
+		if _, ok := h.entryFor(w, r, c.deviceID, entry, "this channel is not available"); !ok {
 			return
 		}
 		if !continuous && !c.cut && h.source(entry.SourceID).Own {
