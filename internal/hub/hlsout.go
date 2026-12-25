@@ -701,16 +701,14 @@ func (h *Hub) cutReady(w http.ResponseWriter, r *http.Request, s *session, f *hl
 // shared tuner of its stream, or of the first of its backups (D109) that
 // can take it, and returns it; or answers why it cannot, and returns nil.
 func (h *Hub) openCut(w http.ResponseWriter, r *http.Request, c claims, token string, entry store.PlayableEntry) *session {
-	u, err := h.sourcesOf(r.Context(), c.deviceID)
-	if err != nil {
-		h.sourcesFailed(w, c.deviceID, err)
+	const unavailable = "this channel is not available as HLS"
+	mine, ok := h.entryFor(w, r, c.deviceID, entry, unavailable)
+	if !ok {
 		return nil
 	}
-	tries := slices.DeleteFunc(h.candidates(entry), func(t store.PlayableEntry) bool {
-		return !u.Uses(t.SourceID) || !h.sharable(t)
-	})
+	tries := slices.DeleteFunc(h.candidates(mine), func(t store.PlayableEntry) bool { return !h.sharable(t) })
 	if len(tries) == 0 {
-		http.Error(w, "this channel is not available as HLS", http.StatusNotFound)
+		http.Error(w, unavailable, http.StatusNotFound)
 		return nil
 	}
 	for i, try := range tries {

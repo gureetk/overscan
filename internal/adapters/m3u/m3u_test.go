@@ -96,10 +96,36 @@ func TestParseStopsOnCallbackError(t *testing.T) {
 	}
 }
 
-func TestParseRejectsOverlongLine(t *testing.T) {
-	input := "#EXTM3U\n#EXTINF:-1," + strings.Repeat("x", MaxLineLen) + "\nhttp://streams.example/1.ts\n"
-	if _, _, err := parseAll(t, input); err == nil || !strings.Contains(err.Error(), "longer than") {
-		t.Errorf("error %v", err)
+// An entry with a line that is too long is left out, and those around it are
+// not. A comment or a header that is too long takes no entry with it.
+func TestParseLeavesOutOverlongLines(t *testing.T) {
+	long := strings.Repeat("x", 3*MaxLineLen)
+	entry := func(n string) string { return "#EXTINF:-1,Channel " + n + "\nhttp://streams.example/" + n + ".ts\n" }
+	for name, tc := range map[string]struct {
+		input   string
+		titles  string
+		tooLong int
+	}{
+		"an entry's line": {"#EXTM3U\n" + entry("1") + "#EXTINF:-1 tvg-logo=\"" + long + "\",Channel 2\nhttp://streams.example/2.ts\n" + entry("3"),
+			"Channel 1, Channel 3", 1},
+		"an address":           {"#EXTM3U\n" + entry("1") + "#EXTINF:-1,Channel 2\nhttp://streams.example/" + long + "\n" + entry("3"), "Channel 1, Channel 3", 1},
+		"the last line":        {"#EXTM3U\n" + entry("1") + "#EXTINF:-1,Channel 2\nhttp://streams.example/" + long, "Channel 1", 1},
+		"a comment":            {"#EXTM3U\n#EXTINF:-1,Channel 1\n#" + long + "\nhttp://streams.example/1.ts\n" + entry("2"), "Channel 1, Channel 2", 0},
+		"the header":           {"#EXTM3U url-tvg=\"" + long + "\"\n" + entry("1"), "Channel 1", 0},
+		"one byte short of it": {"#EXTM3U\n#EXTINF:-1," + long[:MaxLineLen-12] + "\nhttp://streams.example/1.ts\n", long[:MaxLineLen-12], 0},
+		"one byte more":        {"#EXTM3U\n#EXTINF:-1," + long[:MaxLineLen-11] + "\nhttp://streams.example/1.ts\n" + entry("2"), "Channel 2", 1},
+	} {
+		header, entries, err := parseAll(t, tc.input)
+		var titles []string
+		for _, e := range entries {
+			titles = append(titles, e.Title)
+		}
+		if got := strings.Join(titles, ", "); err != nil || got != tc.titles || header.TooLong != tc.tooLong {
+			t.Errorf("%s: %.60q, %d left out, %v; want %.60q and %d", name, got, header.TooLong, err, tc.titles, tc.tooLong)
+		}
+	}
+	if _, _, err := parseAll(t, "<html>"+long); err != ErrNotPlaylist {
+		t.Errorf("a long line that is no playlist: %v", err)
 	}
 }
 

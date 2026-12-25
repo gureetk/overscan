@@ -5,7 +5,9 @@ package library
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -205,30 +207,61 @@ func (l *Library) findTMDB(ctx context.Context, c *tmdb.Client, kind, name strin
 	return t, pace(ctx)
 }
 
-// tmdbEpisodes reads from TMDB the episodes of a series' seasons that a
-// folder has, at most tmdbSeasons of them.
-func (l *Library) tmdbEpisodes(ctx context.Context, c *tmdb.Client, id int64, seasons []int) ([]store.TMDBEpisode, error) {
-	var out []store.TMDBEpisode
-	for i, n := range seasons {
-		if i == tmdbSeasons {
-			break
-		}
-		s, err := c.Season(ctx, id, n)
-		if errors.Is(err, tmdb.ErrNotFound) {
+// seasonsDue returns the seasons for which TMDB is to be asked: those with an
+// episode that lacks something in its folder, and of which TMDB has said
+// neither what happens in it nor how it looks. TMDB may not have known the
+// season, or the episode, when it was asked, so it is asked again, but not
+// before tmdbMissTTL is over.
+func (l *Library) seasonsDue(row store.TMDBTitle, episodes []store.LibraryEpisode) []int {
+	type at struct{ season, number int }
+	told, asked := map[at]bool{}, map[int]time.Time{}
+	for _, e := range row.Episodes {
+		told[at{e.Season, e.Number}] = e.Plot != "" || e.Picture != ""
+		asked[e.Season] = row.CheckedAt // as far as versions know that kept no AskedSeasons
+	}
+	maps.Copy(asked, row.AskedSeasons)
+	var due []int
+	for _, e := range episodes {
+		if e.Plot != "" && e.Picture != "" || told[at{e.Season, e.Number}] || slices.Contains(due, e.Season) {
 			continue
 		}
-		if err != nil {
-			return out, err
-		}
-		for _, e := range s.Episodes {
-			out = append(out, store.TMDBEpisode{Season: n, Number: e.EpisodeNumber, Name: clip(e.Name, maxName),
-				Plot: clip(e.Overview, maxPlot), Picture: tmdb.Image(e.StillPath, tmdb.StillSize), Runtime: e.Runtime})
-		}
-		if err := pace(ctx); err != nil {
-			return out, err
+		if last, ok := asked[e.Season]; !ok || l.now().Sub(last) >= tmdbMissTTL {
+			due = append(due, e.Season)
 		}
 	}
-	return out, nil
+	return due
+}
+
+// askSeasons asks TMDB for seasons of the series that row is, with their
+// episodes, and puts what it says into row, in place of what it said of the
+// episodes before. It reports whether row changed, also when it fails part way.
+func (l *Library) askSeasons(ctx context.Context, c *tmdb.Client, row *store.TMDBTitle, seasons []int) (changed bool, err error) {
+	for _, n := range seasons[:min(len(seasons), tmdbSeasons)] {
+		s, err := c.Season(ctx, row.ID, n)
+		if err != nil && !errors.Is(err, tmdb.ErrNotFound) {
+			return changed, err
+		}
+		changed = true
+		if row.AskedSeasons == nil {
+			row.AskedSeasons = map[int]time.Time{}
+		}
+		row.AskedSeasons[n] = l.now()
+		if err == nil {
+			if !slices.ContainsFunc(row.Details.Seasons, func(d store.SeasonDetails) bool { return d.Number == n }) {
+				row.Details.Seasons = append(row.Details.Seasons, store.SeasonDetails{Number: n, Name: clip(s.Name, maxName),
+					Plot: clip(s.Overview, maxPlot), Poster: tmdb.Image(s.PosterPath, tmdb.PosterSize)})
+			}
+			row.Episodes = slices.DeleteFunc(row.Episodes, func(e store.TMDBEpisode) bool { return e.Season == n })
+			for _, e := range s.Episodes {
+				row.Episodes = append(row.Episodes, store.TMDBEpisode{Season: n, Number: e.EpisodeNumber, Name: clip(e.Name, maxName),
+					Plot: clip(e.Overview, maxPlot), Picture: tmdb.Image(e.StillPath, tmdb.StillSize), Runtime: e.Runtime})
+			}
+		}
+		if err := pace(ctx); err != nil {
+			return changed, err
+		}
+	}
+	return changed, nil
 }
 
 // Limits on what is kept of TMDB's text.
