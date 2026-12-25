@@ -55,6 +55,45 @@ func TestSeekKeepsItsPlace(t *testing.T) {
 	h.waitIdle()
 }
 
+// stopsWrites is an answer that notes when its writes are to end.
+type stopsWrites struct {
+	http.ResponseWriter
+	stopped atomic.Bool
+}
+
+func (w *stopsWrites) SetWriteDeadline(time.Time) error {
+	w.stopped.Store(true)
+	return nil
+}
+
+// A request whose turn is ended returns only once nothing more can be
+// written to its answer. One that returned before that, with nothing
+// written yet, would be answered 200 with nothing in it.
+func TestEndedTurnAnswersNothing(t *testing.T) {
+	w := &stopsWrites{}
+	ctx, cancel := context.WithCancel(context.Background())
+	early := make(chan bool, 1)
+	var turn *fileTurn
+	turn = newTurn(func() {
+		cancel()
+		// The request sees at once that its turn is over, while end has
+		// yet to go on.
+		select {
+		case <-turn.done:
+		case <-time.After(50 * time.Millisecond):
+		}
+	}, w)
+	go func() {
+		<-ctx.Done()
+		turn.finish()
+		early <- !w.stopped.Load()
+	}()
+	turn.end()
+	if <-early {
+		t.Error("the request was over before its answer's writes had ended")
+	}
+}
+
 // A session makes one request to its source at a time (D64): a turn waits
 // for the one before it to end. When three come quickly, the second gives
 // up as the third comes, but the third still waits for the first, which

@@ -305,9 +305,8 @@ func TestLookupWaits(t *testing.T) {
 	if got := p.films(); !slices.Equal(got, []string{"1", "2", "3"}) {
 		t.Errorf("asked about %v, want none after it was turned off", got)
 	}
-	if n := r.counts(t); n.Asked != 2 || n.Left != 1 {
-		t.Errorf("counts %+v", n)
-	}
+	// The third's answer is noted a moment after it was given.
+	waitFor(t, func() bool { n := r.counts(t); return n.Asked == 2 && n.Left == 1 })
 	if err := r.st.SetPosterLookup(ctx, r.src, true); err != nil {
 		t.Fatal(err)
 	}
