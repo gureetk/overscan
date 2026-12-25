@@ -138,6 +138,9 @@ func TestGetOrderedList(t *testing.T) {
 	if p = list("genre=*&p=9"); len(p.Data) != 0 || p.TotalItems != 22 {
 		t.Errorf("page past the end: %+v", p)
 	}
+	if p = list("genre=*&p=9223372036854775807"); len(p.Data) != 0 || p.TotalItems != 22 {
+		t.Errorf("the highest page that there can be: %+v", p)
+	}
 	if p = list("genre=*&p=0"); len(p.Data) != 14 {
 		t.Errorf("page 0 is not page 1: %d items", len(p.Data))
 	}
