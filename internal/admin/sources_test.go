@@ -569,6 +569,75 @@ func TestXtreamSourceAPI(t *testing.T) {
 	}
 }
 
+// A saved login goes to no other server: neither a test nor a change of a
+// source at an address elsewhere takes what it leaves out from what is
+// saved (D175). At the saved server, both do.
+func TestSavedLoginStaysAtItsServer(t *testing.T) {
+	ta := newTestAdmin(t)
+	c, csrf, f := ta.withSources()
+	h := []string{"X-CSRF-Token", csrf}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		settings source.Settings
+		// path follows the server; partly gives some of the login, and all
+		// gives all of it.
+		path, partly, all string
+		// codes are the refusals of a change that gives none of the login,
+		// and of one that gives some.
+		codes [2]string
+	}{
+		{source.Settings{Name: "one", Type: source.TypeXtream, Username: "viewer", Password: "s3cret"}, "", `, "username": "viewer"`,
+			`, "username": "viewer", "password": "s3cret"`, [2]string{"bad_password", "bad_password"}},
+		{source.Settings{Name: "two", Type: source.TypeJellyfin, Password: "a1b2c3"}, "", `, "username": "Anna"`,
+			`, "password": "a1b2c3"`, [2]string{"bad_password", "bad_password"}},
+		{source.Settings{Name: "three", Type: source.TypePlex, Password: "t0ken"}, "", "", `, "password": "t0ken"`, [2]string{"bad_password", "bad_password"}},
+		{source.Settings{Name: "four", Type: source.TypeStalker, Device: source.Device{MAC: "00:1A:79:00:00:01", Serial: "MADEUP1"}}, "/c/",
+			`, "serial": "MADEUP1"`, `, "mac": "00:1A:79:00:00:01"`, [2]string{"bad_mac", "bad_mac"}},
+		{source.Settings{Name: "five", Type: source.TypeStalker, Device: source.Device{MAC: "00:1A:79:00:00:01"}, Username: "viewer",
+			Password: "s3cret"}, "/c/", `, "mac": "00:1A:79:00:00:01", "username": "viewer"`,
+			`, "mac": "00:1A:79:00:00:01", "username": "viewer", "password": "s3cret"`, [2]string{"bad_mac", "bad_password"}},
+	} {
+		name := tc.settings.Name
+		tc.settings.URL = "http://saved.example:8080" + tc.path
+		id, err := ta.st.AddSource(ctx, tc.settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		api := fmt.Sprintf("sources/%d", id)
+		elsewhere := `{"url": "http://elsewhere.example` + tc.path + `"`
+		before := len(f.tested)
+		for i, given := range []string{"", tc.partly} {
+			apiErrorOf(t, ta.apiDo("POST", api+"/test", elsewhere+given+"}", c, h...), http.StatusBadRequest, tc.codes[i])
+			apiErrorOf(t, ta.apiDo("PATCH", api, elsewhere+given+"}", c, h...), http.StatusBadRequest, tc.codes[i])
+		}
+		if len(f.tested) != before {
+			t.Errorf("%s: tested %+v", name, f.tested[before:])
+		}
+		saved, err := ta.st.SourceSettings(ctx, id)
+		if err != nil || saved.URL != tc.settings.URL || saved.Password != tc.settings.Password || saved.Device != tc.settings.Device {
+			t.Errorf("%s: saved %+v, %v", name, saved, err)
+		}
+		// The same server, at another port and by https.
+		same := `{"url": "https://SAVED.example:8443` + tc.path + `"}`
+		if rec := ta.apiDo("POST", api+"/test", same, c, h...); rec.Code != http.StatusOK {
+			t.Fatalf("%s: a test at the same server: %d, %s", name, rec.Code, rec.Body)
+		}
+		if got := f.tested[len(f.tested)-1]; got.Password != tc.settings.Password || got.Device != tc.settings.Device {
+			t.Errorf("%s: tested %+v", name, got)
+		}
+		if rec := ta.apiDo("PATCH", api, same, c, h...); rec.Code != http.StatusOK {
+			t.Errorf("%s: a change at the same server: %d, %s", name, rec.Code, rec.Body)
+		}
+		// Elsewhere, with the login given again.
+		if rec := ta.apiDo("POST", api+"/test", elsewhere+tc.all+"}", c, h...); rec.Code != http.StatusOK {
+			t.Errorf("%s: a test with the login: %d, %s", name, rec.Code, rec.Body)
+		}
+		if rec := ta.apiDo("PATCH", api, elsewhere+tc.all+"}", c, h...); rec.Code != http.StatusOK {
+			t.Errorf("%s: a change with the login: %d, %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestSourceGuideOnTheCard(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, _, _ := ta.withSources()

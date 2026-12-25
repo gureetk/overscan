@@ -181,6 +181,47 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Text }
 
+// CheckMove checks the address of a source that is changed, or tested with
+// a change, against the saved one, while its type stays. A login, a key or
+// a box was given for one server: at another, it has to be given again, so
+// that no saved one goes to a server that it was not meant for (D175). It
+// reports what is missing as an *Error. An address that is left out, or that
+// Check refuses, moves nothing.
+func (s Settings) CheckMove(saved Settings) error {
+	to, err := url.Parse(s.URL)
+	if err != nil || to.Hostname() == "" {
+		return nil
+	}
+	if from, err := url.Parse(saved.URL); err == nil && strings.EqualFold(from.Hostname(), to.Hostname()) {
+		return nil
+	}
+	missing := func(field, what string) error {
+		return &Error{field, "The address is at another server than the saved one: enter " + what + " again."}
+	}
+	switch s.Type {
+	case TypeXtream:
+		if s.Username == "" || s.Password == "" {
+			return missing("password", "the username and the password")
+		}
+	case TypeJellyfin:
+		if s.Password == "" {
+			return missing("password", "the API key")
+		}
+	case TypePlex:
+		if s.Password == "" {
+			return missing("password", "the token")
+		}
+	case TypeStalker:
+		if s.Device.MAC == "" {
+			return missing("mac", "the box's MAC address and its other details")
+		}
+		if saved.Username != "" && s.Username == "" || saved.Password != "" && s.Password == "" {
+			return missing("password", "the login and its password")
+		}
+	}
+	return nil
+}
+
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // Check reports the first setting that breaks a rule, as an *Error.
