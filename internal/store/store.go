@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -159,8 +161,15 @@ func dataSourceName(path string) string {
 	q.Add("_pragma", "synchronous(normal)")
 	q.Add("_pragma", "foreign_keys(on)")
 	q.Set("modeof", path)
-	u := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
-	return u.String()
+	return fileAddress(path, q)
+}
+
+// fileAddress returns the file: address by which SQLite opens the file at
+// path, whatever characters its folders' names hold, and from the working
+// directory if path is relative. SQLite reads %20 in an address as a space,
+// but takes a plus as it is.
+func fileAddress(path string, q url.Values) string {
+	return "file:" + (&url.URL{Path: filepath.Clean(path)}).EscapedPath() + "?" + strings.ReplaceAll(q.Encode(), "+", "%20")
 }
 
 // Close closes the database.
