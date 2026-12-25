@@ -463,10 +463,13 @@ func scale(data []byte, kind Kind) ([]byte, error) {
 func (c *Cache) get(address, userAgent string, publicOnly bool) ([]byte, error) {
 	if logopack.IsAddress(address) {
 		if c.packs == nil {
-			return nil, ErrUnusable
+			return nil, &StatusError{http.StatusNotFound}
 		}
 		data, err := c.packs(address)
-		if errors.Is(err, logopack.ErrGone) || errors.Is(err, logopack.ErrNotZIP) {
+		switch {
+		case errors.Is(err, logopack.ErrGone):
+			err = &StatusError{http.StatusNotFound}
+		case errors.Is(err, logopack.ErrNotZIP):
 			err = fmt.Errorf("%w: %v", ErrUnusable, err)
 		}
 		return data, err

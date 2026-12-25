@@ -112,6 +112,14 @@ func TestPackLogos(t *testing.T) {
 		t.Errorf("a pack's logo for a card: %v", err)
 	}
 
+	// One that the pack lacks is not there, one that is no picture cannot be
+	// had, and one whose pack cannot be read may be had soon (D180).
+	for name, want := range map[string]int{"gone.png": http.StatusNotFound, "bad.png": http.StatusForbidden, "away.png": http.StatusServiceUnavailable} {
+		if resp := get(c, lineup()[name]); resp.StatusCode != want {
+			t.Errorf("%s answers %d, want %d", name, resp.StatusCode, want)
+		}
+	}
+
 	k := NewChecker(st, c, quiet())
 	k.pause = 0
 	if n := k.Round(ctx); n != 4 {
