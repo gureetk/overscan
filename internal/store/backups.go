@@ -241,8 +241,9 @@ func copyBackups(ctx context.Context, tx *sql.Tx, from, to int64) error {
 // play, in order: from enabled sources, of channels that their sources
 // still list; those picked by hand first, then those that its rules give
 // (D113), at most MaxBackups. Each is p with its channel's stream in place
-// of p's own.
-func (s *Store) playableBackups(ctx context.Context, p PlayableEntry) ([]PlayableEntry, error) {
+// of p's own. Those whose address cannot be read are returned on their own,
+// so that they do not keep the entry's own stream from playing.
+func (s *Store) playableBackups(ctx context.Context, p PlayableEntry) ([]PlayableEntry, []UnreadBackup, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.source_id, c.stream_url, c.stream_secret, s.name, s.type,
 			(SELECT secret FROM source_secrets WHERE source_id = s.id), COALESCE(c.repair, `+repairDefaultSQL+`), c.radio,
@@ -258,7 +259,7 @@ func (s *Store) playableBackups(ctx context.Context, p PlayableEntry) ([]Playabl
 		ORDER BY b.position
 		LIMIT ?3`, p.EntryID, p.ChannelID, MaxBackups)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	type found struct {
 		b                      PlayableEntry
@@ -273,7 +274,7 @@ func (s *Store) playableBackups(ctx context.Context, p PlayableEntry) ([]Playabl
 		if err := rows.Scan(&f.b.ChannelID, &f.b.SourceID, &f.b.StreamURL, &f.sealed, &f.sourceName, &f.sourceType,
 			&f.sourceSealed, &f.b.Repair, &f.b.Radio, &own); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, nil, err
 		}
 		// A backup's channel's own setting, else the entry's group's and
 		// live TV's (D147).
@@ -282,16 +283,18 @@ func (s *Store) playableBackups(ctx context.Context, p PlayableEntry) ([]Playabl
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([]PlayableEntry, 0, len(list))
+	var unread []UnreadBackup
 	for _, f := range list {
 		var err error
 		f.b.StreamURL, err = s.streamAddress(f.b.SourceID, f.b.StreamURL, f.sealed, f.sourceName, f.sourceType, f.sourceSealed)
 		if err != nil {
-			return nil, fmt.Errorf("backup channel %d: %w", f.b.ChannelID, err)
+			unread = append(unread, UnreadBackup{SourceID: f.b.SourceID, Err: err})
+			continue
 		}
 		out = append(out, f.b)
 	}
-	return out, nil
+	return out, unread, nil
 }

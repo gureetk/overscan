@@ -17,6 +17,7 @@ const wait = 5 * 1000;
 const calm = 10 * 60 * 1000;
 
 export class Reloader {
+  private broken = false;
   private due = false;
   private storage: () => Storage | null;
   private load: () => void;
@@ -27,11 +28,11 @@ export class Reloader {
     this.load = load;
   }
 
-  /** started says that the page has started. */
+  /** started says that the page has started. An error ends what counts as running, also one that is not followed by a load. */
   started(): void {
     const self = this;
     setTimeout(function () {
-      if (!self.due) {
+      if (!self.broken) {
         self.count(0);
       }
     }, calm);
@@ -39,6 +40,7 @@ export class Reloader {
 
   /** failed loads the page again soon, unless it has been a few times, and returns whether it does. */
   failed(): boolean {
+    this.broken = true;
     if (this.due) {
       return true;
     }

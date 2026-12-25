@@ -72,6 +72,7 @@ func (h *harness) stall() net.Conn {
 func TestStalledPlayersLeaveTheDatabaseFree(t *testing.T) {
 	h := newHarness(t)
 	h.longGuide()
+	h.out.down.AtOnce = 6 // as of three accounts
 	for range 6 {
 		h.stall()
 	}

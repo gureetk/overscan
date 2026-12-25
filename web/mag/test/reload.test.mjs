@@ -49,6 +49,21 @@ test('a page that always fails is not loaded for ever', () => {
   assert.equal(loads, 3);
 });
 
+test('a page that has given up stays so, however long its scripts go on failing', () => {
+  let r;
+  for (let i = 0; i < 4; i++) {
+    r = page();
+    r.failed();
+    mock.timers.tick(10 * second);
+  }
+  assert.equal(loads, 3);
+  for (let i = 0; i < 60; i++) {
+    mock.timers.tick(minute);
+    assert.equal(r.failed(), false);
+  }
+  assert.equal(loads, 3);
+});
+
 test('an error after the page has run for a while counts as the first', () => {
   for (let i = 0; i < 5; i++) {
     const r = page();

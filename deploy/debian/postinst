@@ -4,7 +4,8 @@
 # The Debian package's postinst (D124). It does what install.sh does: an
 # "overscan" system user; /etc/overscan/overscan.yaml from the example,
 # unless there is one; the data folder; and the service, enabled and
-# (re)started where systemd runs.
+# (re)started where systemd runs. An upgrade leaves a service that was
+# disabled as it is, and restarts one only if it is enabled or runs (D174).
 set -e
 
 if [ "$1" = configure ]; then
@@ -30,8 +31,14 @@ if [ "$1" = configure ]; then
 
 	if [ -d /run/systemd/system ]; then
 		systemctl daemon-reload
-		systemctl enable --quiet overscan
-		if systemctl restart overscan; then
+		if [ -e /run/overscan.upgrade ]; then
+			rm -f /run/overscan.upgrade
+		else
+			systemctl enable --quiet overscan
+		fi
+		if ! systemctl is-enabled --quiet overscan && ! systemctl is-active --quiet overscan; then
+			echo "The overscan service is disabled, and stays so. To run it: systemctl enable --now overscan"
+		elif systemctl restart overscan; then
 			echo "Overscan is running. Its log: journalctl -u overscan"
 		else
 			echo "overscan: the service did not start; its log says why: journalctl -u overscan" >&2
