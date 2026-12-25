@@ -47,6 +47,7 @@ const secret = "s3cret-password"
 type harness struct {
 	t        *testing.T
 	store    *store.Store
+	path     string // of the database
 	r        *Refresher
 	logs     *syncBuffer
 	srcID    int64
@@ -78,7 +79,8 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, logs: &syncBuffer{}}
 	log := slog.New(slog.NewTextHandler(h.logs, nil))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), store.FileName),
+	h.path = filepath.Join(t.TempDir(), store.FileName)
+	st, err := store.Open(context.Background(), h.path,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
