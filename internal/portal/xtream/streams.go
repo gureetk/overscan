@@ -87,6 +87,11 @@ func (o *Output) guide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	done, err := o.down.Guide(ctx, acct.ID)
+	if err != nil {
+		return // the player left while it waited
+	}
+	defer done()
 	list, err := output.Channels(ctx, o.store, acct)
 	if err != nil {
 		o.failed(w, "list an account's channels", err)

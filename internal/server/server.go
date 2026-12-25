@@ -24,6 +24,7 @@ import (
 	"overscan.gureet.ca/internal/playcheck"
 	"overscan.gureet.ca/internal/portal/device"
 	"overscan.gureet.ca/internal/portal/m3u"
+	outputs "overscan.gureet.ca/internal/portal/output"
 	"overscan.gureet.ca/internal/portal/stalker"
 	"overscan.gureet.ca/internal/portal/xtream"
 	"overscan.gureet.ca/internal/recorder"
@@ -144,8 +145,9 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 	// The outputs that players use (D103), off until the administrator
 	// turns them on.
 	logins := admin.NewLogins(svc.Store)
-	m3u.New(svc.Store, svc.Hub, logins, log).Register(mux)
-	xo := xtream.New(svc.Store, svc.Hub, logins, log)
+	down := outputs.NewDownloads()
+	m3u.New(svc.Store, svc.Hub, logins, down, log).Register(mux)
+	xo := xtream.New(svc.Store, svc.Hub, logins, down, log)
 	if svc.Library != nil {
 		xo.UseLibrary(svc.Library)
 	}

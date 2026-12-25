@@ -25,6 +25,7 @@ import (
 	"overscan.gureet.ca/internal/catchup"
 	"overscan.gureet.ca/internal/hub"
 	"overscan.gureet.ca/internal/library"
+	"overscan.gureet.ca/internal/portal/output"
 	"overscan.gureet.ca/internal/routes"
 	"overscan.gureet.ca/internal/secrets"
 	"overscan.gureet.ca/internal/source"
@@ -164,7 +165,7 @@ func newHarness(t *testing.T) *harness {
 	})
 
 	h.hub = hub.New(st, log, "test", map[int64]hub.Source{srcID: {Name: "main"}, films: {Name: "films"}})
-	h.out = New(st, h.hub, admin.NewLogins(st), log)
+	h.out = New(st, h.hub, admin.NewLogins(st), output.NewDownloads(), log)
 	h.out.UseLibrary(lib)
 	h.out.now = func() time.Time { return h.now }
 	mux := routes.NewMux()
