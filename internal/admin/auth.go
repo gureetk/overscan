@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -70,15 +71,31 @@ func (a *Admin) pageWithin(limit int64, fn signedInFn) http.Handler {
 					_ = r.MultipartForm.RemoveAll()
 				}
 			}()
+			if limit > maxFormBytes {
+				r.Body = a.unhurried(w, r.Body)
+			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
-			if ok, tooLarge := checkCSRF(r, s); !ok {
-				if tooLarge {
-					// A form read without its token, whose file is too
-					// large to read it whole.
-					a.message(w, r, http.StatusRequestEntityTooLarge, "This form sends too much",
-						"Its file is larger than this page takes. Go back and choose a smaller one.", &s)
-					return
+			err := checkCSRF(r, s)
+			if err == nil && isMultipart(r) && r.MultipartForm == nil {
+				// The token came in a header. A request whose body is cut
+				// has ended for the database too, so what its page would
+				// list cannot be read any more, and it is answered here.
+				if cut := r.ParseMultipartForm(maxFormBytes); errors.Is(cut, os.ErrDeadlineExceeded) {
+					err = cut
 				}
+			}
+			// The first two are of a form that could not be read whole.
+			switch {
+			case err == nil:
+			case errors.As(err, new(*http.MaxBytesError)):
+				a.message(w, r, http.StatusRequestEntityTooLarge, "This form sends too much",
+					"Its file is larger than this page takes. Go back and choose a smaller one.", &s)
+				return
+			case errors.Is(err, os.ErrDeadlineExceeded):
+				a.message(w, r, http.StatusBadRequest, "This upload took too long",
+					"Its file stopped arriving, or came too slowly. Go back and send it again.", &s)
+				return
+			default:
 				a.message(w, r, http.StatusForbidden, "This form has expired",
 					"The page that sent it is out of date. Go back, reload it and try again.", &s)
 				return
@@ -154,26 +171,35 @@ func safeMethod(m string) bool {
 
 // validCSRF reports whether the request carries the session's CSRF token.
 func validCSRF(r *http.Request, s store.AdminSession) bool {
-	ok, _ := checkCSRF(r, s)
-	return ok
+	return checkCSRF(r, s) == nil
 }
 
-// checkCSRF reports whether the request carries the session's CSRF token,
-// and, if not, whether its form was too large to read the token from.
-func checkCSRF(r *http.Request, s store.AdminSession) (ok, tooLarge bool) {
+// isMultipart reports whether a request sends a form that may hold a file.
+func isMultipart(r *http.Request) bool {
+	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return mt == "multipart/form-data"
+}
+
+var errNoCSRF = errors.New("the request does not carry its session's token")
+
+// checkCSRF returns nil if the request carries the session's CSRF token, and
+// otherwise why not: errNoCSRF, or why its form could not be read whole.
+func checkCSRF(r *http.Request, s store.AdminSession) error {
 	got := r.Header.Get(csrfHeader)
 	if got == "" {
 		// A form that sends a file keeps what it sends beyond a little on
 		// disk rather than in memory.
-		if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "multipart/form-data" && r.MultipartForm == nil {
-			var big *http.MaxBytesError
-			if err := r.ParseMultipartForm(maxFormBytes); errors.As(err, &big) {
-				return false, true
+		if isMultipart(r) && r.MultipartForm == nil {
+			if err := r.ParseMultipartForm(maxFormBytes); err != nil {
+				return err
 			}
 		}
 		got = r.PostFormValue(csrfField)
 	}
-	return got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.CSRFToken)) == 1, false
+	if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.CSRFToken)) != 1 {
+		return errNoCSRF
+	}
+	return nil
 }
 
 // signInData is what the sign-in page shows.
