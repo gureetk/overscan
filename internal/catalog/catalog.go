@@ -289,9 +289,10 @@ func (r *Refresher) loop(ctx context.Context, src source.Settings, id int64) {
 			case err != nil: // the database cannot say when the guide is due
 				wait = min(wait, r.guide.Retry)
 			case ok:
-				// Not at once again, should a read have failed without
-				// a trace.
-				wait = min(wait, max(until, r.firstRetry))
+				if until == 0 { // the read failed, and could not be recorded
+					until = r.guide.Retry
+				}
+				wait = min(wait, until)
 			}
 		}
 		// A refresh and a guide read build large lists that are garbage

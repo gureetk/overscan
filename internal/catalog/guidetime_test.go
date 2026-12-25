@@ -4,6 +4,7 @@ package catalog
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,6 +118,31 @@ func TestGuideAgainAfterAFailureByHand(t *testing.T) {
 	}
 	g.noGuides.Store(false)
 	waitFor(t, "a third read of the guide", func() bool { return g.guides.Load() == 3 })
+}
+
+// A guide whose read the database will not record is not asked for again and
+// again.
+func TestGuideThatCannotBeRecorded(t *testing.T) {
+	h := newHarness(t)
+	db, err := sql.Open("sqlite3", "file:"+h.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`
+		CREATE TRIGGER unrecorded BEFORE UPDATE OF read_at ON source_guides
+		BEGIN SELECT RAISE(ABORT, 'made up'); END`); err != nil {
+		t.Fatal(err)
+	}
+	h.r.guide.Retry = time.Second
+	g := &guideSource{}
+	h.loops(g.serve(t), 24*time.Hour)
+	waitFor(t, "a read of the guide", func() bool { return g.guides.Load() == 1 })
+	time.Sleep(500 * time.Millisecond) // twenty-five times firstRetry
+	if n := g.guides.Load(); n != 1 {
+		t.Errorf("the guide was read %d times within half a second", n)
+	}
+	waitFor(t, "a second read, once it is time", func() bool { return g.guides.Load() == 2 })
 }
 
 // While the channels cannot be read, their guide waits for them, but not for
