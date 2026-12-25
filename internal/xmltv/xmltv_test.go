@@ -133,7 +133,10 @@ func TestEncodings(t *testing.T) {
 		"GB2312":       {"\xc4\xe3\xba\xc3", "你好"},
 		"Shift_JIS":    {"\x83j\x83\x85\x81[\x83X", "ニュース"},
 		"utf-8":        {"Café", "Café"},
-		"UTF-16":       {"Café", "Café"}, // which it is not
+		// Guides that are in UTF-8, whatever they say.
+		"US-ASCII": {"Café", "Café"},
+		"UTF-16":   {"Café", "Café"},
+		"UCS-2":    {"Café", "Café"},
 	} {
 		c, _ := parse(t, `<?xml version="1.0" encoding="`+name+`"?><tv><programme start="20261204180000" channel="a"><title>`+title.sent+
 			`</title></programme></tv>`)

@@ -23,7 +23,6 @@ import (
 
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/htmlindex"
-	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
 
 	"overscan.gureet.ca/internal/textclean"
@@ -510,21 +509,21 @@ func (e errEncoding) Error() string {
 // charsetReader returns a reader of r, which is in the encoding that a
 // guide declares, as UTF-8: any of those that browsers know.
 func charsetReader(charset string, r io.Reader) (io.Reader, error) {
-	name := strings.ToLower(strings.TrimSpace(charset))
-	switch name {
-	case "iso8859-1", "latin-1":
-		name = "iso-8859-1"
-	}
-	// A guide whose declaration can be read is not in UTF-16, whatever it
-	// says, and is taken for UTF-8.
-	if strings.HasPrefix(name, "utf-16") {
+	label := strings.ToLower(strings.TrimSpace(charset))
+	switch label {
+	case "us-ascii", "ascii":
+		// Some guides that say so are in UTF-8.
 		return r, nil
+	case "iso8859-1", "latin-1":
+		label = "iso-8859-1"
 	}
-	e, err := htmlindex.Get(name)
+	e, err := htmlindex.Get(label)
 	if err != nil || e == encoding.Replacement {
 		return nil, errEncoding(Clean(charset, 40))
 	}
-	if e == unicode.UTF8 {
+	// A guide whose declaration could be read a byte at a time is not in
+	// UTF-16, whatever it says, and is taken for UTF-8.
+	if name, _ := htmlindex.Name(e); name == "utf-8" || strings.HasPrefix(name, "utf-16") {
 		return r, nil
 	}
 	return transform.NewReader(r, e.NewDecoder()), nil
