@@ -435,7 +435,7 @@ func noChannels(src source.Settings, skipped int) error {
 		return errors.New("the portal lists no live channels")
 	}
 	if skipped > 0 {
-		return errors.New("the playlist lists no channel that can play: only movies, series or addresses that are not http or https")
+		return errors.New("the playlist lists no channel that can play, only entries such as movies, series and addresses that are not http or https")
 	}
 	return errors.New("the playlist lists no channels")
 }
