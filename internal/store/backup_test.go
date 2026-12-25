@@ -83,3 +83,38 @@ func dirNames(t *testing.T, dir string) []string {
 	}
 	return names
 }
+
+// The data folder may have any name: a database opens there, with its
+// journal as private as itself, and is backed up there.
+func TestFoldersWithAnyName(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{"my films", "50%off", "a%20b", "a+b", "a#b", "a?b", "a&b=c", "É'\""} {
+		parent := t.TempDir()
+		dir := filepath.Join(parent, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, FileName)
+		s, err := Open(ctx, path, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if fi, err := os.Stat(path + "-wal"); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: the journal: %v, %v", name, fi, err)
+		}
+		version, err := Backup(ctx, path, filepath.Join(dir, "copy.db"))
+		if err != nil || version != len(migrations) {
+			t.Errorf("%s: a backup of schema %d, %v", name, version, err)
+		}
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+		if got := dirNames(t, dir); !slices.Equal(got, []string{"copy.db", FileName}) {
+			t.Errorf("%s holds %v", name, got)
+		}
+		if got := dirNames(t, parent); !slices.Equal(got, []string{name}) {
+			t.Errorf("beside %s: %v", name, got)
+		}
+	}
+}
