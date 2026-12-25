@@ -143,8 +143,8 @@ func (r *Refresher) Reload() {
 // Run refreshes each enabled source now and then every src.Refresh, until
 // ctx is done. After a failed refresh it tries again sooner: after a minute,
 // then twice as long each time, up to the source's interval. When a source's
-// settings change, it starts over with the new ones. After a refresh that
-// worked, it reads the source's guide if that is due.
+// settings change, it starts over with the new ones. It reads the source's
+// guide after its channels, and between two refreshes, whenever that is due.
 func (r *Refresher) Run(ctx context.Context) {
 	r.mu.Lock()
 	r.base = ctx
@@ -242,6 +242,8 @@ func (r *Refresher) unreadable(ctx context.Context, src store.Source, err error)
 func (r *Refresher) loop(ctx context.Context, src source.Settings, id int64) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
+	refresh := time.Now()      // when the channels are due
+	var failingSince time.Time // zero while their refreshes work
 	retry := r.firstRetry
 	for {
 		select {
@@ -249,22 +251,44 @@ func (r *Refresher) loop(ctx context.Context, src source.Settings, id int64) {
 			return
 		case <-timer.C:
 		}
-		if _, err := r.Refresh(ctx, src, id); err != nil {
-			if ctx.Err() != nil {
+		worked := false
+		if !time.Now().Before(refresh) {
+			_, err := r.Refresh(ctx, src, id)
+			switch {
+			case ctx.Err() != nil:
 				return
+			case err != nil:
+				if failingSince.IsZero() {
+					failingSince = time.Now()
+				}
+				refresh = time.Now().Add(retry)
+				retry = min(2*retry, src.Refresh)
+			default:
+				worked, failingSince, retry = true, time.Time{}, r.firstRetry
+				refresh = time.Now().Add(src.Refresh)
 			}
-			timer.Reset(retry)
-			retry = min(2*retry, src.Refresh)
-			continue
 		}
-		retry = r.firstRetry
-		r.readGuide(ctx, src, id)
+		wait := time.Until(refresh)
+		// A source that cannot be reached for a moment, as when the server
+		// starts before its network, has its guide read after its channels
+		// as usual. One that fails for longer gets its guide all the same,
+		// which may come from elsewhere.
+		if failingSince.IsZero() || time.Since(failingSince) >= r.guide.Retry {
+			worked = r.readGuide(ctx, src, id) || worked
+			if until, ok, err := r.guide.Wait(ctx, src, id); err == nil && ok {
+				// Not at once again, should a read have failed without
+				// a trace.
+				wait = min(wait, max(until, r.firstRetry))
+			}
+		}
 		// A refresh and a guide read build large lists that are garbage
 		// once stored. Give that memory back to the system now, rather than
 		// over the next minutes, so that the server stays small while it
 		// idles (the plan's section 15).
-		debug.FreeOSMemory()
-		timer.Reset(src.Refresh)
+		if worked {
+			debug.FreeOSMemory()
+		}
+		timer.Reset(wait)
 	}
 }
 
@@ -299,17 +323,16 @@ func (r *Refresher) RefreshNow(ctx context.Context, id int64) (store.CatalogChan
 }
 
 // readGuide reads a source's guide if it is due, one read of a source's
-// guide at a time. Its failures are logged and recorded; the next is tried
-// after guide.RetryAfter, at a later refresh.
-func (r *Refresher) readGuide(ctx context.Context, src source.Settings, id int64) {
-	if r.guide == nil {
-		return
-	}
+// guide at a time, and reports whether it did. Its failures are logged and
+// recorded; the next is tried after guide.RetryAfter.
+func (r *Refresher) readGuide(ctx context.Context, src source.Settings, id int64) bool {
 	unlock := r.lockGuide(id)
 	defer unlock()
-	if read, _, err := r.guide.ReadIfDue(ctx, src, id); read && err == nil {
+	read, _, err := r.guide.ReadIfDue(ctx, src, id)
+	if read && err == nil {
 		r.sourcesChanged()
 	}
+	return read
 }
 
 // lockGuide takes the lock of a source's guide, and marks the guide as
