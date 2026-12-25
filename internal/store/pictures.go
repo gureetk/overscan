@@ -8,18 +8,27 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+
+	"overscan.gureet.ca/internal/source"
 )
 
-// Pictures from TMDB for the films and series of Xtream servers and
-// Stalker portals (D143, schema 51). Where the administrator turns them
-// on, and has given TMDB's key (D88), a title whose own poster wants
-// replacing gets TMDB's: one whose source gives none, one that does not
-// load, and one that many of its source's titles share, which is a
-// placeholder. Its wide picture is TMDB's too where it has none of its
-// own. What TMDB gives is kept apart from what the source gives
-// (titles.poster_fill, titles.backdrop_fill), so that a read of the
-// source never loses it, and a source's picture that comes right takes
-// its place again.
+// The posters of films and series.
+//
+// A title has up to three: the one that its source's list gives
+// (titles.poster), the one that its details name once a device opened it
+// (titles.poster_found), and TMDB's (titles.poster_fill). The one that every
+// device and player is given is chosen as they change, and kept
+// (titles.poster_shown), so that a title has the same poster wherever it is
+// listed (D179, schema 62). The posters of an Xtream server or a Stalker
+// portal need the choice most: some do not load, and one that many titles
+// share is a placeholder.
+//
+// TMDB's are for those titles too (D143, schema 51). Where the administrator
+// turns them on, and has given TMDB's key (D88), a title with no usable
+// poster of its source's gets TMDB's, and TMDB's wide picture where it has
+// none of its own. What TMDB gives is kept apart from what the source gives,
+// so that a read of the source never loses it, and a source's picture that
+// comes right takes its place again.
 
 // settingTMDBPictures is "1" if providers' titles take TMDB's pictures
 // where theirs want replacing; off until it is set.
@@ -29,17 +38,148 @@ const settingTMDBPictures = "tmdb_pictures"
 // the same poster for it to count as a placeholder.
 const SharedPicture = 10
 
-// titlePosterSQL is a title t's poster as devices see it: TMDB's, where
-// it replaces the source's, else the source's.
-const titlePosterSQL = `CASE WHEN t.poster_fill <> '' THEN t.poster_fill ELSE t.poster END`
+// sharersSQL finds the titles of a source and a kind that have an address as
+// their poster, in their lists or their details, each by an index; all three
+// are SQL.
+func sharersSQL(sourceID, kind, address string) string {
+	of := `SELECT 1 FROM titles sp WHERE sp.source_id = ` + sourceID + ` AND sp.kind = ` + kind + ` AND sp.missing_since IS NULL`
+	return of + ` AND sp.poster = ` + address + ` UNION ALL ` +
+		of + ` AND sp.poster_found = ` + address + ` AND sp.poster_found <> '' AND sp.poster_found <> sp.poster`
+}
 
-// withFills gives a title's details and summary TMDB's pictures where
-// they replace the source's: its poster comes before what the details
-// say too, and its wide picture where the title has none of its own.
-func withFills(d *TitleDetails, sum *TitleSummary, posterFill, backdropFill string) {
-	if posterFill != "" && d != nil {
-		d.Poster = posterFill
+// fewShareSQL is true of an address, a column of a title t, that is there
+// and that fewer than SharedPicture of the source's titles of its kind
+// have. It looks at SharedPicture of them at the most.
+func fewShareSQL(column string) string {
+	n := strconv.Itoa(SharedPicture)
+	return `(` + column + ` <> '' AND
+		(SELECT count(*) FROM (` + sharersSQL("t.source_id", "t.kind", column) + ` LIMIT ` + n + `)) < ` + n + `)`
+}
+
+// sharedPostersSQL finds the placeholders of the source and kind that are a
+// statement's first two arguments, once for all of its titles, and
+// notSharedSQL is then fewShareSQL.
+var sharedPostersSQL = `WITH shared AS MATERIALIZED (SELECT address FROM (
+		SELECT poster AS address FROM titles WHERE source_id = ?1 AND kind = ?2 AND missing_since IS NULL AND poster <> ''
+		UNION ALL
+		SELECT poster_found FROM titles WHERE source_id = ?1 AND kind = ?2 AND missing_since IS NULL AND poster_found <> ''
+			AND poster_found <> poster)
+	GROUP BY address HAVING count(*) >= ` + strconv.Itoa(SharedPicture) + `) `
+
+func notSharedSQL(column string) string {
+	return `(` + column + ` <> '' AND ` + column + ` NOT IN (SELECT address FROM shared))`
+}
+
+// loadsSQL is true of an address, a column of a title t, that is not
+// recorded as one that did not load.
+func loadsSQL(column string) string {
+	return `NOT EXISTS (SELECT 1 FROM picture_checks pc WHERE pc.source_id = t.source_id AND pc.address = ` + column + `)`
+}
+
+// ownPosterSQL is true of a title t with a poster of its source's that can
+// be shown. few is fewShareSQL or notSharedSQL.
+func ownPosterSQL(few func(string) string) string {
+	return `(` + few("t.poster") + ` AND ` + loadsSQL("t.poster") + `
+		OR ` + few("t.poster_found") + ` AND ` + loadsSQL("t.poster_found") + `)`
+}
+
+// settlePostersSQL chooses the poster that each title t is shown with, of
+// the titles for which where is true. A poster that did not load is shown
+// where there is no other, since its server may give it again; a
+// placeholder never is.
+func settlePostersSQL(few func(string) string, where string) string {
+	return `UPDATE titles SET poster_shown = chosen.poster FROM (
+			SELECT t.id, CASE
+				WHEN s.type NOT IN ('` + source.TypeXtream + `', '` + source.TypeStalker + `') THEN
+					CASE WHEN t.poster <> '' THEN t.poster ELSE t.poster_found END
+				WHEN ` + few("t.poster") + ` AND ` + loadsSQL("t.poster") + ` THEN t.poster
+				WHEN ` + few("t.poster_found") + ` AND ` + loadsSQL("t.poster_found") + ` THEN t.poster_found
+				WHEN t.poster_fill <> '' THEN t.poster_fill
+				WHEN ` + few("t.poster") + ` THEN t.poster
+				ELSE '' END AS poster
+			FROM titles t JOIN sources s ON s.id = t.source_id WHERE ` + where + `) chosen
+		WHERE titles.id = chosen.id AND titles.poster_shown <> chosen.poster`
+}
+
+// titlesOfPosterSQL finds the titles of the source that is a statement's
+// first argument that have the address that is its second as a poster of
+// their source's, by the index of each column.
+const titlesOfPosterSQL = `SELECT id FROM titles WHERE source_id = ?1 AND kind IN ('` + KindMovie + `', '` + KindSeries + `')
+		AND poster = ?2
+	UNION ALL
+	SELECT id FROM titles WHERE source_id = ?1 AND kind IN ('` + KindMovie + `', '` + KindSeries + `')
+		AND poster_found = ?2 AND poster_found <> ''`
+
+// Which titles settlePosters chooses posters for.
+var (
+	settleKindSQL    = sharedPostersSQL + settlePostersSQL(notSharedSQL, `t.source_id = ?1 AND t.kind = ?2`)
+	settleTitleSQL   = settlePostersSQL(fewShareSQL, `t.id = ?`)
+	settleAddressSQL = settlePostersSQL(fewShareSQL, `t.id IN (`+titlesOfPosterSQL+`)`)
+	settleFillsSQL   = settlePostersSQL(fewShareSQL, `t.poster_fill <> '' OR t.poster_shown NOT IN ('', t.poster, t.poster_found)`)
+)
+
+// settlePosters chooses the posters of the titles that one of the
+// statements above is for, by its arguments.
+func settlePosters(ctx context.Context, db execer, query string, args ...any) error {
+	if _, err := db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("choose posters: %w", err)
 	}
+	return nil
+}
+
+// settleFound keeps the poster that a title's details name, the first of
+// several that can be shown, and chooses its poster and those of the titles
+// that share one with it now or did until now: the tenth to have a poster
+// makes it a placeholder.
+func settleFound(ctx context.Context, tx *sql.Tx, titleID int64, d TitleDetails) error {
+	var sourceID int64
+	var kind, before string
+	if err := tx.QueryRowContext(ctx, "SELECT source_id, kind, poster_found FROM titles WHERE id = ?", titleID).Scan(
+		&sourceID, &kind, &before); err != nil {
+		return err
+	}
+	found := d.Poster
+	if d.OtherPoster != "" {
+		// The first is shown unless it cannot be and the other can.
+		var first, other bool
+		if err := tx.QueryRowContext(ctx, `SELECT `+fewShareSQL("t.poster")+` AND `+loadsSQL("t.poster")+`,
+				`+fewShareSQL("t.poster_found")+` AND `+loadsSQL("t.poster_found")+`
+			FROM (SELECT ? AS source_id, ? AS kind, ? AS poster, ? AS poster_found) t`,
+			sourceID, kind, d.Poster, d.OtherPoster).Scan(&first, &other); err != nil {
+			return err
+		}
+		if !first && other || d.Poster == "" {
+			found = d.OtherPoster
+		}
+	}
+	if found != before {
+		if _, err := tx.ExecContext(ctx, "UPDATE titles SET poster_found = ? WHERE id = ?", found, titleID); err != nil {
+			return err
+		}
+		for _, address := range []string{before, found} {
+			if address == "" {
+				continue
+			}
+			var share int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (`+sharersSQL("?1", "?2", "?3")+` LIMIT ?4)`,
+				sourceID, kind, address, SharedPicture+1).Scan(&share); err != nil {
+				return err
+			}
+			// Where more have it, it is a placeholder with or without this
+			// title.
+			if share <= SharedPicture {
+				if err := settlePosters(ctx, tx, settleAddressSQL, sourceID, address); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return settlePosters(ctx, tx, settleTitleSQL, titleID)
+}
+
+// withBackdropFill gives a title's summary TMDB's wide picture where the
+// title has none of its own.
+func withBackdropFill(d *TitleDetails, sum *TitleSummary, backdropFill string) {
 	if backdropFill != "" && sum.Backdrop == "" && (d == nil || d.Backdrop == "") {
 		sum.Backdrop = backdropFill
 	}
@@ -59,62 +199,64 @@ func (s *Store) SetTMDBPictures(ctx context.Context, on bool) error {
 		return fmt.Errorf("store: TMDB's pictures: %w", err)
 	}
 	if !on {
-		return s.clearPictureFills(ctx, s.db)
+		return s.inTx(ctx, func(tx *sql.Tx) error { return clearPictureFills(ctx, tx) })
 	}
 	return nil
 }
 
 // clearPictureFills gives every title its source's pictures again.
-func (s *Store) clearPictureFills(ctx context.Context, db execer) error {
-	if _, err := db.ExecContext(ctx, `
-		UPDATE titles SET poster_fill = '', backdrop_fill = '' WHERE poster_fill <> '' OR backdrop_fill <> ''`); err != nil {
+func clearPictureFills(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `
+		UPDATE titles SET poster_fill = '', backdrop_fill = '' WHERE poster_fill <> '' OR backdrop_fill <> ''`)
+	if err == nil {
+		err = settlePosters(ctx, tx, settleFillsSQL)
+	}
+	if err != nil {
 		return fmt.Errorf("store: TMDB's pictures: %w", err)
 	}
 	return nil
 }
 
-// wantedPosterSQL is true of a title t, of the source and kind given as
-// its two arguments, whose poster wants replacing: it has none, or one
-// that did not load, or one that at least SharedPicture of the source's
-// titles of its kind share. The shared posters are found once, not for
-// each title.
-var wantedPosterSQL = `(t.poster = '' OR t.poster IN (SELECT sp.poster FROM titles sp
-			WHERE sp.source_id = ? AND sp.kind = ? AND sp.poster <> '' AND sp.missing_since IS NULL
-			GROUP BY sp.poster HAVING count(*) >= ` + strconv.Itoa(SharedPicture) + `)
-		OR EXISTS (SELECT 1 FROM picture_checks pc WHERE pc.source_id = t.source_id AND pc.address = t.poster))`
+// wantsPosterSQL is true of a title t whose source gives it no poster that
+// can be shown: none, or only ones that did not load or that are
+// placeholders.
+var wantsPosterSQL = `NOT ` + ownPosterSQL(fewShareSQL)
 
 // SettlePictures makes the pictures from TMDB of a source's films or
 // series follow what their own pictures are now: a title whose own poster
-// no longer wants replacing shows it again, and one whose poster wants
+// no longer wants replacing lets TMDB's go, and one whose poster wants
 // replacing, and that TMDB found before, takes TMDB's. It returns how many
-// titles showed their own pictures again, and how many took TMDB's.
+// titles let theirs go, and how many took TMDB's.
 func (s *Store) SettlePictures(ctx context.Context, sourceID int64, kind string) (restored, filled int, err error) {
-	fail := func(err error) (int, int, error) {
+	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			UPDATE titles AS t SET poster_fill = '', backdrop_fill = ''
+			WHERE t.source_id = ? AND t.kind = ? AND (t.poster_fill <> '' OR t.backdrop_fill <> '') AND NOT `+wantsPosterSQL,
+			sourceID, kind)
+		if err != nil {
+			return err
+		}
+		if restored, err = rowsAffected(res); err != nil {
+			return err
+		}
+		res, err = tx.ExecContext(ctx, `
+			UPDATE titles AS t SET poster_fill = json_extract(tt.details, '$.details.poster'),
+				backdrop_fill = COALESCE(json_extract(tt.details, '$.details.backdrop'), '')
+			FROM tmdb_titles tt
+			WHERE tt.source_id = t.source_id AND tt.kind = t.kind AND tt.key = t.source_key AND tt.tmdb_id <> 0
+				AND COALESCE(json_extract(tt.details, '$.details.poster'), '') <> ''
+				AND t.source_id = ? AND t.kind = ? AND t.missing_since IS NULL AND t.poster_fill = '' AND `+wantsPosterSQL,
+			sourceID, kind)
+		if err != nil {
+			return err
+		}
+		if filled, err = rowsAffected(res); err != nil {
+			return err
+		}
+		return settlePosters(ctx, tx, settleFillsSQL)
+	})
+	if err != nil {
 		return 0, 0, fmt.Errorf("store: pictures of source %d: %w", sourceID, err)
-	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE titles AS t SET poster_fill = '', backdrop_fill = ''
-		WHERE t.source_id = ? AND t.kind = ? AND (t.poster_fill <> '' OR t.backdrop_fill <> '') AND NOT `+wantedPosterSQL,
-		sourceID, kind, sourceID, kind)
-	if err == nil {
-		restored, err = rowsAffected(res)
-	}
-	if err != nil {
-		return fail(err)
-	}
-	res, err = s.db.ExecContext(ctx, `
-		UPDATE titles AS t SET poster_fill = json_extract(tt.details, '$.details.poster'),
-			backdrop_fill = COALESCE(json_extract(tt.details, '$.details.backdrop'), '')
-		FROM tmdb_titles tt
-		WHERE tt.source_id = t.source_id AND tt.kind = t.kind AND tt.key = t.source_key AND tt.tmdb_id <> 0
-			AND COALESCE(json_extract(tt.details, '$.details.poster'), '') <> ''
-			AND t.source_id = ? AND t.kind = ? AND t.missing_since IS NULL AND t.poster_fill = '' AND `+wantedPosterSQL,
-		sourceID, kind, sourceID, kind)
-	if err == nil {
-		filled, err = rowsAffected(res)
-	}
-	if err != nil {
-		return fail(err)
 	}
 	return restored, filled, nil
 }
@@ -137,9 +279,9 @@ func (s *Store) PictureWants(ctx context.Context, sourceID int64, kind string, m
 		SELECT t.id, t.source_key, t.name, t.year,
 			CASE WHEN t.details IS NOT NULL THEN json_extract(t.details, '$.tmdb_id') END
 		FROM titles t LEFT JOIN tmdb_titles tt ON tt.source_id = t.source_id AND tt.kind = t.kind AND tt.key = t.source_key
-		WHERE t.source_id = ? AND t.kind = ? AND t.missing_since IS NULL AND t.poster_fill = '' AND `+wantedPosterSQL+`
-			AND (tt.key IS NULL OR tt.tmdb_id = 0 AND tt.checked_at < ?)
-		ORDER BY t.position LIMIT ?`, sourceID, kind, sourceID, kind, missAfter.Unix(), limit)
+		WHERE t.source_id = ? AND t.kind = ? AND t.missing_since IS NULL AND t.poster_fill = ''
+			AND (tt.key IS NULL OR tt.tmdb_id = 0 AND tt.checked_at < ?) AND `+wantsPosterSQL+`
+		ORDER BY t.position LIMIT ?`, sourceID, kind, missAfter.Unix(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: pictures of source %d: %w", sourceID, err)
 	}
@@ -163,47 +305,92 @@ func (s *Store) PictureWants(ctx context.Context, sourceID int64, kind string, m
 // SetPictureFill gives a title TMDB's poster, and its wide picture, in
 // place of its source's.
 func (s *Store) SetPictureFill(ctx context.Context, titleID int64, poster, backdrop string) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE titles SET poster_fill = ?, backdrop_fill = ? WHERE id = ?`,
-		poster, backdrop, titleID); err != nil {
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE titles SET poster_fill = ?, backdrop_fill = ? WHERE id = ?`,
+			poster, backdrop, titleID); err != nil {
+			return err
+		}
+		return settlePosters(ctx, tx, settleTitleSQL, titleID)
+	})
+	if err != nil {
 		return fmt.Errorf("store: pictures of title %d: %w", titleID, err)
 	}
 	return nil
 }
 
-// PictureFailed records that a source's picture of a title did not load:
-// its server said that it is not there, or it is no image (D143).
+// PictureFailed records that a source's poster of a title did not load:
+// its server said that it is not there, or it is no image (D143). The titles
+// that it is the poster of then show another. It records nothing for an
+// address that is no title's.
 func (s *Store) PictureFailed(ctx context.Context, sourceID int64, address string, at time.Time) error {
-	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO picture_checks (source_id, address, checked_at) VALUES (?, ?, ?)
-		ON CONFLICT (source_id, address) DO UPDATE SET checked_at = excluded.checked_at`,
-		sourceID, address, formatTime(at)); err != nil {
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			INSERT INTO picture_checks (source_id, address, checked_at)
+			SELECT ?1, ?2, ?3 WHERE EXISTS (`+titlesOfPosterSQL+`)
+			ON CONFLICT (source_id, address) DO NOTHING`, sourceID, address, formatTime(at))
+		if err != nil {
+			return err
+		}
+		if n, err := rowsAffected(res); err != nil || n == 0 {
+			if err == nil {
+				_, err = tx.ExecContext(ctx, `UPDATE picture_checks SET checked_at = ? WHERE source_id = ? AND address = ?`,
+					formatTime(at), sourceID, address)
+			}
+			return err
+		}
+		// A title whose details name another has that one instead.
+		var others []int64
+		rows, err := tx.QueryContext(ctx, `
+			UPDATE titles AS t SET poster_found = json_extract(t.details, '$.other_poster')
+			WHERE t.source_id = ?1 AND t.kind IN ('`+KindMovie+`', '`+KindSeries+`') AND t.poster_found = ?2 AND t.poster_found <> ''
+				AND json_type(t.details, '$.other_poster') = 'text' AND NOT EXISTS (SELECT 1 FROM picture_checks pc
+					WHERE pc.source_id = t.source_id AND pc.address = json_extract(t.details, '$.other_poster'))
+			RETURNING id`, sourceID, address)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			others = append(others, id)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, id := range others {
+			if err := settlePosters(ctx, tx, settleTitleSQL, id); err != nil {
+				return err
+			}
+		}
+		return settlePosters(ctx, tx, settleAddressSQL, sourceID, address)
+	})
+	if err != nil {
 		return fmt.Errorf("store: a picture's check: %w", err)
 	}
 	return nil
 }
 
-// PictureLoads records that a source's picture of a title loads, and
-// gives the titles that show TMDB's in its place their own again, unless
-// they share it with many others.
+// PictureLoads records that a source's poster of a title loads, and the
+// titles that it is the poster of show it again, unless they share it with
+// many others.
 func (s *Store) PictureLoads(ctx context.Context, sourceID int64, address string) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `DELETE FROM picture_checks WHERE source_id = ? AND address = ?`, sourceID, address)
 		if err != nil {
-			return fmt.Errorf("store: a picture's check: %w", err)
+			return err
 		}
 		if n, err := rowsAffected(res); err != nil || n == 0 {
 			return err
 		}
-		for _, kind := range []string{KindMovie, KindSeries} {
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE titles AS t SET poster_fill = '', backdrop_fill = ''
-				WHERE t.source_id = ? AND t.kind = ? AND t.poster = ? AND t.poster_fill <> '' AND NOT `+wantedPosterSQL,
-				sourceID, kind, address, sourceID, kind); err != nil {
-				return fmt.Errorf("store: a picture's check: %w", err)
-			}
-		}
-		return nil
+		return settlePosters(ctx, tx, settleAddressSQL, sourceID, address)
 	})
+	if err != nil {
+		return fmt.Errorf("store: a picture's check: %w", err)
+	}
+	return nil
 }
 
 // PictureFetch is a source's picture of a title to fetch again, with what
@@ -237,23 +424,25 @@ func (s *Store) PicturesToCheck(ctx context.Context, before time.Time, limit int
 	return out, rows.Err()
 }
 
-// ForgetPictureChecks forgets the pictures recorded as not loading that no
-// title shows any more.
+// ForgetPictureChecks forgets the pictures recorded as not loading that are
+// no title's poster any more.
 func (s *Store) ForgetPictureChecks(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `
-		DELETE FROM picture_checks AS pc WHERE NOT EXISTS (
-			SELECT 1 FROM titles t WHERE t.source_id = pc.source_id AND t.kind IN ('`+KindMovie+`', '`+KindSeries+`')
-				AND t.poster = pc.address)`); err != nil {
+		DELETE FROM picture_checks AS pc
+		WHERE NOT EXISTS (SELECT 1 FROM titles t WHERE t.source_id = pc.source_id
+				AND t.kind IN ('`+KindMovie+`', '`+KindSeries+`') AND t.poster = pc.address)
+			AND NOT EXISTS (SELECT 1 FROM titles t WHERE t.source_id = pc.source_id
+				AND t.kind IN ('`+KindMovie+`', '`+KindSeries+`') AND t.poster_found = pc.address AND t.poster_found <> '')`); err != nil {
 		return fmt.Errorf("store: pictures' checks: %w", err)
 	}
 	return nil
 }
 
-// PictureCounts counts the titles that show TMDB's pictures, and the
+// PictureCounts counts the titles that show TMDB's posters, and the
 // sources' pictures recorded as not loading.
 func (s *Store) PictureCounts(ctx context.Context) (filled, failing int, err error) {
 	err = s.db.QueryRowContext(ctx, `
-		SELECT (SELECT count(*) FROM titles WHERE poster_fill <> ''), (SELECT count(*) FROM picture_checks)`).Scan(&filled, &failing)
+		SELECT (SELECT count(*) FROM titles WHERE poster_fill <> '' AND poster_shown = poster_fill), (SELECT count(*) FROM picture_checks)`).Scan(&filled, &failing)
 	if err != nil {
 		return 0, 0, fmt.Errorf("store: count TMDB's pictures: %w", err)
 	}
@@ -277,10 +466,10 @@ const pictureAddressesSQL = `
 		UNION ALL SELECT address FROM channel_logo_matches
 		UNION ALL SELECT logo FROM own_channels
 		UNION ALL SELECT poster FROM titles
+		UNION ALL SELECT poster_found FROM titles
 		UNION ALL SELECT poster_fill FROM titles
 		UNION ALL SELECT backdrop_fill FROM titles
 		UNION ALL SELECT json_extract(summary, '$.backdrop') FROM titles
-		UNION ALL SELECT json_extract(details, '$.poster') FROM titles
 		UNION ALL SELECT json_extract(details, '$.backdrop') FROM titles
 		UNION ALL SELECT picture FROM episodes
 	) WHERE typeof(address) = 'text' AND address <> ''`

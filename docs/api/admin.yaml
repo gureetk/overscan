@@ -6540,8 +6540,8 @@ components:
     Source:
       type: object
       required: [id, name, type, host, address, enabled, max_connections, refresh_seconds, user_agent, numbers,
-        new_categories_hidden, guide_logos, public_only, channels, refreshed_at, refresh_error, stream_limit, account, guide, films, series,
-        categories]
+        new_categories_hidden, guide_logos, poster_lookup, public_only, channels, refreshed_at, refresh_error, stream_limit, account, guide,
+        films, series, posters, categories]
       properties:
         id:
           type: integer
@@ -6599,6 +6599,12 @@ components:
           description: Whether the categories that it adds later start hidden in the lineup (D47).
         guide_logos:
           $ref: "#/components/schemas/GuideLogos"
+        poster_lookup:
+          type: boolean
+          description: >-
+            Whether Overscan asks an Xtream server in the background about
+            the films and series that have no poster that loads (D183);
+            always false for other sources.
         public_only:
           type: boolean
           description: >-
@@ -6645,6 +6651,11 @@ components:
             What the reads of an Xtream, a Jellyfin or a Plex source's, a
             folder's or a Stalker portal's series did (D63); null for an M3U
             source. For a portal, as for its films.
+        posters:
+          oneOf:
+            - $ref: "#/components/schemas/PosterLookup"
+            - type: "null"
+          description: How far the lookup of its posters is; null while `poster_lookup` is off.
         categories:
           type: object
           description: >-
@@ -6764,6 +6775,35 @@ components:
         left_out:
           type: integer
           description: For live channels, those that it listed in categories that it does not bring.
+    PosterLookup:
+      type: object
+      required: [asked, found, left, paused, next_at, error]
+      description: >-
+        How far the lookup of a source's missing posters is (D183). It leaves
+        out titles that are hidden, locked or marked for adults, and counts
+        none while the source is off.
+      properties:
+        asked:
+          type: integer
+          description: The films and series that it asked the source about.
+        found:
+          type: integer
+          description: Of those, the ones that show a poster that the source's answer named.
+        left:
+          type: integer
+          description: The films and series that it is still to ask about.
+        paused:
+          type: boolean
+          description: Whether it waits because a stream of the source plays, or a device just opened one of its titles.
+        next_at:
+          type: [string, "null"]
+          format: date-time
+          description: >-
+            When it goes on, an hour after a failure or six hours after it
+            asked about the last title; null while it runs.
+        error:
+          type: string
+          description: Why it stopped, after a failure; empty otherwise.
     LibraryRead:
       type: object
       required: [read_at, tried_at, error, titles]
@@ -7215,6 +7255,13 @@ components:
           type: boolean
         guide_logos:
           $ref: "#/components/schemas/GuideLogos"
+        poster_lookup:
+          type: boolean
+          description: >-
+            For an Xtream server only: look up the posters that its films
+            and series lack in the background, one title every 2 seconds at
+            the most (D183). Off for a new source that leaves it out;
+            `bad_poster_lookup` for other sources.
         public_only:
           type: boolean
           description: >-
@@ -7632,7 +7679,7 @@ components:
         A setting breaks a rule: `bad_name`, `bad_type`, `bad_url`,
         `bad_username`, `bad_password`, `bad_mac`, `bad_device`,
         `bad_user_agent`, `bad_max_connections`, `bad_refresh`,
-        `bad_numbers` or `bad_bring`; or the body is not the JSON the path takes
+        `bad_numbers`, `bad_poster_lookup` or `bad_bring`; or the body is not the JSON the path takes
         (`bad_json`). The message never quotes the address, the login or
         the box's details.
       content:

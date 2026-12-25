@@ -29,12 +29,18 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// How long a call waits for the library: for a source's list when a
-// player first asks for films or series, and for a title's details.
-const (
-	libraryWait = 8 * time.Second
-	openWait    = 8 * time.Second
-)
+// waits says how long a call waits for the library. A player keeps what it
+// got for days, so a call waits longer for what Overscan does not have, or
+// has an old copy of, than a box's does (D181).
+type waits struct {
+	list time.Duration // for a source's list of films or of series that is being read
+	open time.Duration // for a title's details, when Overscan has old ones
+	// first is for a title's details when Overscan has none. A player
+	// takes an answer without them for a title that has none.
+	first time.Duration
+}
+
+var defaultWaits = waits{list: 8 * time.Second, open: 8 * time.Second, first: 20 * time.Second}
 
 // maxLoginField caps a username or a password that a player sends, in
 // bytes: a login holds far less (D102).
@@ -53,12 +59,13 @@ type Output struct {
 	down    *output.Downloads
 	log     *slog.Logger
 	now     func() time.Time
+	waits   waits
 }
 
 // New returns the output, which checks logins with logins, and has down,
 // shared with the other outputs, look after its downloads.
 func New(st *store.Store, h *hub.Hub, logins *admin.Logins, down *output.Downloads, log *slog.Logger) *Output {
-	return &Output{store: st, hub: h, logins: logins, down: down, log: log, now: time.Now}
+	return &Output{store: st, hub: h, logins: logins, down: down, log: log, now: time.Now, waits: defaultWaits}
 }
 
 // UseLibrary gives the output the films and series to list.

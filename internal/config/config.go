@@ -75,6 +75,10 @@ type Config struct {
 	// system. "" or "off" for none, which leaves Go's own GOMEMLIMIT, if
 	// the environment sets it.
 	MemoryLimit string `yaml:"memory_limit"`
+	// PicturesLimit is the most that the copies of logos, posters and other
+	// pictures in DataDir/artwork may take, as a size such as 2GiB (D182):
+	// past it, those asked for the longest ago go. "off" for no limit.
+	PicturesLimit string `yaml:"pictures_limit"`
 	// Sources are imported into the database at start, each once (D46).
 	Sources []Source `yaml:"sources"`
 }
@@ -238,8 +242,14 @@ func Default() Config {
 		Log:     Log{Level: "info", Format: "text"},
 		FFmpeg:  "ffmpeg",
 		GPU:     GPUAuto,
+
+		PicturesLimit: DefaultPicturesLimit,
 	}
 }
+
+// DefaultPicturesLimit is pictures_limit where nothing sets it: room for
+// some 20,000 large posters.
+const DefaultPicturesLimit = "2GiB"
 
 // envVars are the environment variables that override settings.
 var envVars = []struct {
@@ -261,6 +271,7 @@ var envVars = []struct {
 		return nil
 	}},
 	{"OVERSCAN_MEMORY_LIMIT", func(c *Config, v string) error { c.MemoryLimit = v; return nil }},
+	{"OVERSCAN_PICTURES_LIMIT", func(c *Config, v string) error { c.PicturesLimit = v; return nil }},
 	{"OVERSCAN_PROBE_REPORTS", func(c *Config, v string) error {
 		on, err := strconv.ParseBool(v)
 		if err != nil {
@@ -368,7 +379,10 @@ func (c Config) validate() error {
 	if _, err := clientaddr.Parse(c.TrustedProxies); err != nil {
 		return fmt.Errorf("trusted_proxies: %w", err)
 	}
-	if _, err := parseMemoryLimit(c.MemoryLimit); err != nil {
+	if _, err := parseSize("memory_limit", c.MemoryLimit, MinMemoryLimit); err != nil {
+		return err
+	}
+	if _, err := parseSize("pictures_limit", c.PicturesLimit, MinPicturesLimit); err != nil {
 		return err
 	}
 	names := map[string]bool{}
@@ -393,17 +407,27 @@ const MinMemoryLimit = 128 << 20
 
 // MemoryLimitBytes returns MemoryLimit in bytes, 0 for none.
 func (c Config) MemoryLimitBytes() int64 {
-	n, _ := parseMemoryLimit(c.MemoryLimit)
+	n, _ := parseSize("memory_limit", c.MemoryLimit, MinMemoryLimit)
+	return n
+}
+
+// MinPicturesLimit is the least pictures_limit: what the pictures of a few
+// shelves and their channels' logos take.
+const MinPicturesLimit = 64 << 20
+
+// PicturesLimitBytes returns PicturesLimit in bytes, 0 for none.
+func (c Config) PicturesLimitBytes() int64 {
+	n, _ := parseSize("pictures_limit", c.PicturesLimit, MinPicturesLimit)
 	return n
 }
 
 // sizeUnits are the units of a size, as Go's GOMEMLIMIT takes them.
 var sizeUnits = map[string]int64{"": 1, "B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40}
 
-// parseMemoryLimit reads memory_limit: a whole number followed by a unit,
-// B, KiB, MiB, GiB or TiB, as Go's GOMEMLIMIT takes it; 0 for "" and
-// "off".
-func parseMemoryLimit(s string) (int64, error) {
+// parseSize reads the setting key's value, a size of at least least: a
+// whole number followed by a unit, B, KiB, MiB, GiB or TiB, as Go's
+// GOMEMLIMIT takes it; 0 for "" and "off".
+func parseSize(key, s string, least int64) (int64, error) {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "off" {
 		return 0, nil
@@ -415,10 +439,10 @@ func parseMemoryLimit(s string) (int64, error) {
 	n, err := strconv.ParseInt(s[:i], 10, 64)
 	unit, ok := sizeUnits[strings.TrimSpace(s[i:])]
 	if err != nil || !ok || n > math.MaxInt64/unit {
-		return 0, errors.New(`memory_limit takes a size such as 512MiB or 1GiB, or "off" for none`)
+		return 0, fmt.Errorf(`%s takes a size such as 512MiB or 1GiB, or "off" for none`, key)
 	}
-	if n*unit < MinMemoryLimit {
-		return 0, fmt.Errorf("memory_limit must be at least %dMiB", MinMemoryLimit>>20)
+	if n*unit < least {
+		return 0, fmt.Errorf("%s must be at least %dMiB", key, least>>20)
 	}
 	return n * unit, nil
 }

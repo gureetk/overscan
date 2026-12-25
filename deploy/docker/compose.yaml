@@ -34,6 +34,9 @@ services:
       # OVERSCAN_ADMIN_LISTEN: "127.0.0.1:8081"
       # A soft limit on the server's own memory (overscan.example.yaml):
       # OVERSCAN_MEMORY_LIMIT: 256MiB
+      # The most that the copies of logos and posters may take, 2GiB if not
+      # set:
+      # OVERSCAN_PICTURES_LIMIT: 10GiB
     # The server's graphics, for ffmpeg to transcode on them (D148): the
     # render devices, and the ID of the group that owns them on this
     # machine, which `getent group render | cut -d: -f3` prints.

@@ -212,12 +212,14 @@ func (s *Store) ApplyPortalPage(ctx context.Context, categoryID int64, p int, it
 		categoryID, first, first+PortalPageSize-1); err != nil {
 		return fail(err)
 	}
+	// A title that is there gives its ID, as in ApplyLibrary (idsByKey).
 	upsert, err := tx.PrepareContext(ctx, `
-		INSERT INTO titles (source_id, kind, source_key, category_id, name, folded, year, rating, poster, container, file,
+		INSERT INTO titles (id, source_id, kind, source_key, category_id, name, folded, year, rating, poster, poster_shown, container, file,
 			added_at, summary, adult, position, generation, missing_since)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-			COALESCE((SELECT generation FROM library_reads WHERE source_id = ? AND kind = ?), 0), NULL)
-		ON CONFLICT (source_id, kind, source_key) DO UPDATE SET
+		VALUES ((SELECT id FROM titles WHERE source_id = ?1 AND kind = ?2 AND source_key = ?3),
+			?1, ?2, ?3, ?, ?, ?, ?, ?, ?9, ?9, ?, ?, ?, ?, ?, ?,
+			COALESCE((SELECT generation FROM library_reads WHERE source_id = ?1 AND kind = ?2), 0), NULL)
+		ON CONFLICT (id) DO UPDATE SET
 			category_id = excluded.category_id,
 			name = excluded.name,
 			folded = excluded.folded,
@@ -251,7 +253,12 @@ func (s *Store) ApplyPortalPage(ctx context.Context, categoryID int64, p int, it
 		}
 		if _, err := upsert.ExecContext(ctx, sourceID, it.Kind, t.Key, categoryID, t.Name, foldedColumn(t.Name), max(0, t.Year),
 			min(max(0, t.Rating), 100), t.Poster, t.Container, t.File, unixOrZero(t.AddedAt), string(summary), t.Adult,
-			first+i, sourceID, it.Kind); err != nil {
+			first+i); err != nil {
+			return fail(err)
+		}
+	}
+	for _, kind := range []string{KindMovie, KindSeries} {
+		if err := settlePosters(ctx, tx, settleKindSQL, sourceID, kind); err != nil {
 			return fail(err)
 		}
 	}
@@ -300,7 +307,7 @@ func (s *Store) PortalTitles(ctx context.Context, categoryID int64, from, count 
 		return []TitleListing{}, nil
 	}
 	return s.listings(ctx, fmt.Sprintf("portal shelf %d", categoryID), `
-		SELECT `+titleRowColumns+`, c.name, c.id, t.summary, t.details, t.container, t.poster_fill, t.backdrop_fill
+		SELECT `+titleRowColumns+`, c.name, c.id, t.summary, t.details, t.container, t.backdrop_fill
 		FROM titles t JOIN library_categories c ON c.id = t.category_id JOIN sources s ON s.id = t.source_id
 		WHERE t.category_id = ? AND t.position BETWEEN ? AND ? AND `+libraryShown+`
 		ORDER BY t.position`, categoryID, max(0, from)+1, max(0, from)+count)
@@ -308,7 +315,7 @@ func (s *Store) PortalTitles(ctx context.Context, categoryID int64, from, count 
 
 // listings returns the listings that query selects: a title's row, the
 // name and the ID of its category, its summary, its details, its container
-// and TMDB's pictures where they replace the source's (D143).
+// and TMDB's wide picture where it has none of its own (D143).
 func (s *Store) listings(ctx context.Context, what, query string, args ...any) ([]TitleListing, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -318,9 +325,9 @@ func (s *Store) listings(ctx context.Context, what, query string, args ...any) (
 	out := []TitleListing{}
 	for rows.Next() {
 		var l TitleListing
-		var summary, posterFill, backdropFill string
+		var summary, backdropFill string
 		var details sql.NullString
-		if l.TitleRow, err = scanTitleRow(rows, &l.Shelf, &l.CategoryID, &summary, &details, &l.Container, &posterFill,
+		if l.TitleRow, err = scanTitleRow(rows, &l.Shelf, &l.CategoryID, &summary, &details, &l.Container,
 			&backdropFill); err != nil {
 			return nil, fmt.Errorf("store: %s: %w", what, err)
 		}
@@ -333,7 +340,7 @@ func (s *Store) listings(ctx context.Context, what, query string, args ...any) (
 				return nil, fmt.Errorf("store: %s: title %d: %w", what, l.ID, err)
 			}
 		}
-		withFills(l.Details, &l.Summary, posterFill, backdropFill)
+		withBackdropFill(l.Details, &l.Summary, backdropFill)
 		out = append(out, l)
 	}
 	if err := rows.Err(); err != nil {

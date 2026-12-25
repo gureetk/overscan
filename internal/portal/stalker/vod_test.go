@@ -316,6 +316,20 @@ func TestFilmLists(t *testing.T) {
 		got.GenresStr != "Drama" || got.Time != "100" || got.Age != "12" || got.Year != "2023" || got.RatingIMDB != "8.1" {
 		t.Errorf("with details %+v", got)
 	}
+	// The details' poster is for a film whose list has none (D179).
+	for _, f := range all.Data[:2] {
+		id, _ := strconv.ParseInt(f.ID, 10, 64)
+		if err := h.store.SetMovieDetails(context.Background(), id, store.TitleDetails{Poster: "http://img.example/big.jpg"}, "", h.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := h.titles("type=vod&action=get_ordered_list&category=*", macA, token)
+	if got := page.Data[0].ScreenshotURI; got != first.ScreenshotURI {
+		t.Errorf("a film with a poster shows %q once opened, had %q", got, first.ScreenshotURI)
+	}
+	if got := page.Data[1]; !strings.HasPrefix(got.ScreenshotURI, "http://example.com/artwork/poster/"+got.ID+"/") {
+		t.Errorf("a film without a poster shows %q once opened", got.ScreenshotURI)
+	}
 }
 
 func TestSeriesSeasons(t *testing.T) {

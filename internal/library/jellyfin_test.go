@@ -183,13 +183,13 @@ func TestJellyfinFilms(t *testing.T) {
 	}
 	recent, err := st.RecentTitles(ctx, store.KindMovie, 1, store.EverySource)
 	if err != nil || len(recent) != 1 || recent[0].Name != "Another Field" ||
-		recent[0].Poster != srv.URL+"/Items/a1/Images/Primary?maxWidth=480&tag=pa1" {
+		recent[0].Poster != srv.URL+"/Items/a1/Images/Primary?maxWidth=500&tag=pa1" {
 		t.Fatalf("recent %+v, %v", recent, err)
 	}
 	title, err := st.Title(ctx, recent[0].ID)
 	if err != nil || title.Container != "mkv" || title.Summary.Genre != "Drama, Mystery" || title.Summary.Cast != "A. Actor" ||
 		title.Summary.Director != "D. Director" || title.Summary.Runtime != 90 ||
-		title.Summary.Backdrop != srv.URL+"/Items/a1/Images/Backdrop/0?maxWidth=1280&tag=ba1" {
+		title.Summary.Backdrop != srv.URL+"/Items/a1/Images/Backdrop/0?maxWidth=1920&tag=ba1" {
 		t.Errorf("title %+v, %v", title, err)
 	}
 

@@ -269,7 +269,8 @@ func portalItem(module string, it stalker.Item) store.PortalItem {
 // page said, and reads a series' seasons and episodes in the shape that
 // its page gave.
 func (l *Library) readPortalDetails(ctx context.Context, sourceID int64, settings source.Settings, t store.Title) error {
-	d := store.TitleDetails{TitleSummary: t.Summary, Poster: t.Poster, Year: t.Year, Rating: t.Rating}
+	d := store.TitleDetails{TitleSummary: t.Summary, Year: t.Year, Rating: t.Rating}
+	d.Backdrop = "" // a page gives none: this is TMDB's, which is kept apart
 	if t.Kind == store.KindMovie {
 		d.Duration = t.Summary.Runtime * 60
 		return l.store.SetMovieDetails(ctx, t.ID, d, "", l.now())
