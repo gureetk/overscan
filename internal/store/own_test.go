@@ -328,6 +328,56 @@ func ownEntry(t *testing.T, s *Store, id int64) int64 {
 // longer lists locks nothing.
 // CheckOwnPicks refuses what SetOwnPicks refuses, with the same words, and
 // writes nothing.
+// TestOwnChannelIsSavedWhole has the catalog refuse a change while an own
+// channel is made, changed and removed, and checks that the own channels and
+// the catalog are as they were each time.
+func TestOwnChannelIsSavedWhole(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	kept := OwnChannel{Name: "Films", Number: 701, Profile: "h264-720p", Rate: OwnRate25}
+	var err error
+	if kept.ID, err = s.AddOwnChannel(ctx, kept, at); err != nil {
+		t.Fatal(err)
+	}
+	renamed := kept
+	renamed.Name = "Evening Films"
+	for what, change := range map[string]func() error{
+		"making one": func() error {
+			_, err := s.AddOwnChannel(ctx, OwnChannel{Name: "Mornings", Profile: "h264-720p", Rate: OwnRate25}, at)
+			return err
+		},
+		"changing one": func() error { return s.ChangeOwnChannel(ctx, renamed, at) },
+		"removing one": func() error { return s.RemoveOwnChannel(ctx, kept.ID, at) },
+	} {
+		if _, err := s.db.Exec(`
+			CREATE TRIGGER broken_insert BEFORE INSERT ON channels BEGIN SELECT RAISE(ABORT, 'made up'); END;
+			CREATE TRIGGER broken_update BEFORE UPDATE ON channels BEGIN SELECT RAISE(ABORT, 'made up'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := change(); err == nil || !strings.Contains(err.Error(), "made up") {
+			t.Errorf("%s: %v, want the catalog's error", what, err)
+		}
+		if _, err := s.db.Exec("DROP TRIGGER broken_insert; DROP TRIGGER broken_update"); err != nil {
+			t.Fatal(err)
+		}
+		own, err := s.OwnChannels(ctx)
+		if err != nil || len(own) != 1 || own[0].ID != kept.ID || own[0].Name != "Films" {
+			t.Errorf("after %s failed, the own channels are %+v, %v", what, own, err)
+		}
+		if e := entryNamed(t, s, "Films"); e.ChannelID == 0 {
+			t.Errorf("after %s failed, the lineup has no Films", what)
+		}
+	}
+	// And each is done whole.
+	if err := s.ChangeOwnChannel(ctx, renamed, at); err != nil {
+		t.Fatal(err)
+	}
+	if e := entryNamed(t, s, "Evening Films"); e.ChannelID == 0 {
+		t.Error("the lineup does not have the channel's new name")
+	}
+}
+
 func TestCheckOwnPicksAgreesWithSetOwnPicks(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()

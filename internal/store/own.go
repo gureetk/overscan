@@ -225,7 +225,11 @@ func scanOwnChannel(row rowScanner) (OwnChannel, error) {
 
 // OwnChannels returns the household's channels, in their order.
 func (s *Store) OwnChannels(ctx context.Context) ([]OwnChannel, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+ownChannelColumns+" FROM own_channels o ORDER BY o.position, o.id")
+	return ownChannels(ctx, s.db)
+}
+
+func ownChannels(ctx context.Context, q rowsQuerier) ([]OwnChannel, error) {
+	rows, err := q.QueryContext(ctx, "SELECT "+ownChannelColumns+" FROM own_channels o ORDER BY o.position, o.id")
 	if err != nil {
 		return nil, fmt.Errorf("store: own channels: %w", err)
 	}
@@ -351,14 +355,14 @@ func (s *Store) AddOwnChannel(ctx context.Context, c OwnChannel, at time.Time) (
 			return err
 		}
 		when := formatTime(at)
-		return tx.QueryRowContext(ctx, `
+		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO own_channels (name, logo, number, profile, frame_rate, position, created_at, changed_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-			strings.TrimSpace(c.Name), c.Logo, c.Number, c.Profile, c.Rate, last+1, when, when).Scan(&id)
+			strings.TrimSpace(c.Name), c.Logo, c.Number, c.Profile, c.Rate, last+1, when, when).Scan(&id); err != nil {
+			return err
+		}
+		return s.applyOwnCatalog(ctx, tx, at)
 	})
-	if err == nil {
-		err = s.ApplyOwnCatalog(ctx, at)
-	}
 	if err != nil {
 		var pe *PickError
 		if errors.As(err, &pe) || errors.Is(err, ErrOwnLimit) {
@@ -383,11 +387,11 @@ func (s *Store) ChangeOwnChannel(ctx context.Context, c OwnChannel, at time.Time
 		if err == nil {
 			err = mustAffect(res)
 		}
+		if err == nil {
+			err = s.applyOwnCatalog(ctx, tx, at)
+		}
 		return err
 	})
-	if err == nil {
-		err = s.ApplyOwnCatalog(ctx, at)
-	}
 	var pe *PickError
 	if err != nil && !errors.As(err, &pe) && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("store: change own channel %d: %w", c.ID, err)
@@ -399,30 +403,38 @@ func (s *Store) ChangeOwnChannel(ctx context.Context, c OwnChannel, at time.Time
 // its channel leaves the lineups as a channel that its source stopped
 // listing does.
 func (s *Store) RemoveOwnChannel(ctx context.Context, id int64, at time.Time) error {
-	res, err := s.db.ExecContext(ctx, "DELETE FROM own_channels WHERE id = ?", id)
-	if err == nil {
-		err = mustAffect(res)
-	}
-	if err == nil {
-		err = s.ApplyOwnCatalog(ctx, at)
-	}
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM own_channels WHERE id = ?", id)
+		if err == nil {
+			err = mustAffect(res)
+		}
+		if err == nil {
+			err = s.applyOwnCatalog(ctx, tx, at)
+		}
+		return err
+	})
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("store: remove own channel %d: %w", id, err)
 	}
 	return err
 }
 
-// ApplyOwnCatalog makes the built-in source's catalog match the own
+// applyOwnCatalog makes the built-in source's catalog match the own
 // channels, as a refresh of a source does (ApplyCatalog): new ones join
 // every lineup, under the number they would like where it is free, and
-// removed ones go as missing channels do. Without a built-in source, it
-// does nothing.
-func (s *Store) ApplyOwnCatalog(ctx context.Context, at time.Time) error {
-	id, ok, err := s.OwnSource(ctx)
-	if err != nil || !ok {
+// removed ones go as missing channels do. It is part of the transaction that
+// changes the own channels, so that no failure leaves the one without the
+// other. Without a built-in source, it does nothing.
+func (s *Store) applyOwnCatalog(ctx context.Context, tx *sql.Tx, at time.Time) error {
+	var id int64
+	err := tx.QueryRowContext(ctx, "SELECT id FROM sources WHERE type = ?", source.TypeOwn).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	list, err := s.OwnChannels(ctx)
+	list, err := ownChannels(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -431,10 +443,11 @@ func (s *Store) ApplyOwnCatalog(ctx context.Context, at time.Time) error {
 		channels[i] = CatalogChannel{IdentityKey: ownKey(c.ID), Name: c.Name, Number: c.Number, Logo: c.Logo,
 			Category: OwnCategory, StreamURL: ownKey(c.ID)}
 	}
-	if _, err := s.ApplyCatalog(ctx, id, channels, at); err != nil {
+	if _, err := s.applyCatalog(ctx, tx, id, channels, at); err != nil {
 		return err
 	}
-	return s.SetRefreshResult(ctx, id, at, "")
+	_, err = tx.ExecContext(ctx, "UPDATE sources SET refreshed_at = ?, refresh_error = '' WHERE id = ?", formatTime(at), id)
+	return err
 }
 
 // SetOwnPicks replaces what an own channel plays, and lays its schedule out
