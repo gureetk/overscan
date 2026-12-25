@@ -307,6 +307,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	background.Go(func() { ownGuides.Run(bgCtx) })
 	background.Go(func() { logos.Run(bgCtx) })
 	background.Go(func() { streams.Run(bgCtx) })
+	lib.UseLookups(art, streams.InUse)
 	background.Go(func() { lib.Run(bgCtx) })
 	// Programmes that boxes schedule are recorded through the hub, into the
 	// recordings folder, once the admin turns recording on (D89).

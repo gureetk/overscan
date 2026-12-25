@@ -105,6 +105,7 @@ The films and series of Xtream servers, Stalker portals, Jellyfin, Plex and fold
 - **The playback check,** in the box's own *Settings* → *Playback Check*, measures what that box plays.
 - **Details from TMDB** for a folder's titles, with a key of your own: *Settings*.
 - **One poster for each film and series**, the same on every box and in every player: its source's, from its list or, where that one is missing, does not load or is a placeholder that many titles share, from its details once a box or a player has opened it. A title with only a placeholder has none, and shows its name (D179).
+- **Missing posters looked up in the background,** for an Xtream server: *Sources* → its card → *Look them up in the background*, off at first. Overscan then asks the server about its films and series without a poster, one every 2 seconds at the most, beginning with what was added last, and shows the posters that the answers name. It waits while someone watches that source, and rests for an hour after a failure. Some providers may not like so many questions in a row, and a long list takes hours (D183).
 - **Pictures from TMDB** for the films and series of Xtream servers and Stalker portals, once that key is saved: *Settings* → *Pictures for providers' films and series*, off at first. A title whose source gives it no poster that can be shown takes TMDB's, looked up in the background; its own comes back once it loads (D143).
 
 ## Channels of your own

@@ -104,6 +104,34 @@ func noName(host string) error {
 	return &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 }
 
+// TestLoad checks what a lookup of posters learns of one (D183): that it
+// loads, that it does not, or that its server could not say now.
+func TestLoad(t *testing.T) {
+	n, c := newInternet(t)
+	for _, tc := range []struct {
+		address        string
+		loads, settled bool
+	}{
+		{"http://pictures.example/good.png", true, true},
+		{"http://pictures.example/404.png", false, true},
+		{"http://pictures.example/page.html", false, true},
+		{"http://pictures.example/503.png", false, false},
+	} {
+		if loads, settled := c.Load(context.Background(), tc.address, "", false); loads != tc.loads || settled != tc.settled {
+			t.Errorf("%s: loads %v, settled %v; want %v, %v", tc.address, loads, settled, tc.loads, tc.settled)
+		}
+	}
+	// What it fetched is there for the first device that asks.
+	for _, kind := range []Kind{PosterKind, LargePosterKind} {
+		if _, _, err := c.Get(context.Background(), kind, "http://pictures.example/good.png", ""); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := n.asked("GET pictures.example/good.png"); got != 1 {
+		t.Errorf("fetched the poster %d times, want once", got)
+	}
+}
+
 // Each reason why a picture cannot be had is answered with the status that
 // says whether to ask again (D180), and in words that do not name its
 // server.
