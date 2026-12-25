@@ -192,9 +192,37 @@ func (l *Library) Want(ctx context.Context, kind string, wait time.Duration) (St
 	if kind != store.KindMovie && kind != store.KindSeries {
 		return State{}, fmt.Errorf("library: %q is not a kind of title", kind)
 	}
-	st, waits, err := l.want(ctx, kind)
-	if err != nil || st.Ready() || len(waits) == 0 || wait <= 0 {
+	st, waits, err := l.want(ctx, kind, everySource)
+	if err != nil || st.Ready() {
 		return st, err
+	}
+	return l.await(ctx, kind, st, waits, wait)
+}
+
+// WantNew is Want for a caller that asks seldom, such as a player that
+// reads the lists once a week and keeps them: it waits for the reads under
+// way of the sources that uses picks also when there is something to browse,
+// so that it gives the new lists and not the old ones, if they are read in
+// time (D181).
+func (l *Library) WantNew(ctx context.Context, kind string, wait time.Duration, uses func(store.Source) bool) (State, error) {
+	if kind != store.KindMovie && kind != store.KindSeries {
+		return State{}, fmt.Errorf("library: %q is not a kind of title", kind)
+	}
+	st, waits, err := l.want(ctx, kind, uses)
+	if err != nil {
+		return st, err
+	}
+	return l.await(ctx, kind, st, waits, wait)
+}
+
+// everySource picks every source, for want.
+func everySource(store.Source) bool { return true }
+
+// await waits for reads of lists for up to wait, or until ctx is done, and
+// returns the state then. st is the state before.
+func (l *Library) await(ctx context.Context, kind string, st State, waits []*pending, wait time.Duration) (State, error) {
+	if len(waits) == 0 || wait <= 0 {
+		return st, nil
 	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -254,9 +282,9 @@ func (l *Library) WantLibraries(ctx context.Context, wait time.Duration) error {
 	return nil
 }
 
-// want starts the reads that are due, and returns the state and the reads
-// under way.
-func (l *Library) want(ctx context.Context, kind string) (State, []*pending, error) {
+// want starts the reads that are due, of every source, and returns the
+// state and the reads under way of the sources that uses picks.
+func (l *Library) want(ctx context.Context, kind string, uses func(store.Source) bool) (State, []*pending, error) {
 	seen := l.endedReads()
 	sources, reads, err := l.load(ctx, kind)
 	if err != nil {
@@ -264,6 +292,7 @@ func (l *Library) want(ctx context.Context, kind string) (State, []*pending, err
 	}
 	now := l.now()
 	var waits []*pending
+	loading := false
 	for _, src := range sources {
 		r := reads[src.ID]
 		ttl := ListTTL
@@ -273,10 +302,13 @@ func (l *Library) want(ctx context.Context, kind string) (State, []*pending, err
 		due := r.ReadAt.IsZero() || now.Sub(r.ReadAt) >= ttl
 		failedLately := r.Error != "" && now.Sub(r.TriedAt) < retryAfter
 		if p := l.startListSince(src, kind, due && !failedLately, seen[listKey{src.ID, kind}]); p != nil {
-			waits = append(waits, p)
+			loading = true
+			if uses(src) {
+				waits = append(waits, p)
+			}
 		}
 	}
-	return l.summarise(sources, reads, len(waits) > 0), waits, nil
+	return l.summarise(sources, reads, loading), waits, nil
 }
 
 // state returns the state without starting reads.
