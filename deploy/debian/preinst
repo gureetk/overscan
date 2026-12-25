@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The Debian package's preinst (D174). dpkg tells this script alone whether
+# it upgrades the package or installs it: the postinst is called the same
+# way for an upgrade and for an installation after a removal. The mark tells
+# the postinst.
+set -e
+
+case "$1" in
+upgrade) touch /run/overscan.upgrade || true ;;
+install) rm -f /run/overscan.upgrade ;;
+esac
+exit 0

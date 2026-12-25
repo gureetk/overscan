@@ -13,6 +13,8 @@ How to move to a newer version of Overscan, what the upgrade keeps, and how to g
 | Copies of logos and pictures, and the playback check's clips | `/var/lib/overscan/artwork/` and `check/` | Kept; Overscan makes them again if they are lost |
 | Timeshift buffers | `/var/lib/overscan/timeshift/` | Emptied as the server starts, as at every start |
 
+An upgrade of the Debian package restarts the service, unless you disabled and stopped it: then it stays that way ([D174](decisions.md)). `install.sh` enables and starts the service each time.
+
 What the household sees stays as it was: a new version turns nothing on by itself, and what it adds starts off, or as things were before.
 
 What scripts, players and boxes use stays as it is too: the configuration file's keys and the environment variables, the commands and their options, the admin's API under `/api/admin/v1/`, the device API under `/api/device/v1/`, the Stalker API as clients use it, and the addresses of the playlists, guides and Xtream login that the outputs serve. Where one has to change, the new version still takes the old form, and this page says so under *Changes*.
