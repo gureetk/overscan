@@ -35,9 +35,13 @@ export async function load(...names) {
       {
         name: 'all',
         resolveId(id) {
-          return id === '\0all' ? id : null;
+          return id === '\0all' ? id : id === 'assets' ? '\0assets' : null;
         },
         load(id) {
+          // The build gives each file of src/assets a name of its own.
+          if (id === '\0assets') {
+            return 'export default new Proxy({}, { get: (_, file) => file });';
+          }
           return id === '\0all' ? names.map((n) => `export * from ${JSON.stringify(join(src, n + '.ts'))};`).join('\n') : null;
         },
       },

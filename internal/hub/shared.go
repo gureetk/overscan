@@ -191,7 +191,7 @@ func (h *Hub) startTuner(c claims, screen, t *session) (*session, error) {
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	t.kind, t.entryID = kindEntry, c.entryID
 	t.started, t.lastActive = now, now
-	t.resources, t.indexes = map[int]string{}, map[string]int{}
+	t.resources, t.indexes = map[int]resource{}, map[string]int{}
 	h.sessions[t.nonce] = t
 	h.shared[t.channelID] = t
 	h.attach(c, screen, t, now)
@@ -210,7 +210,7 @@ func (h *Hub) attach(c claims, screen, t *session, now time.Time) {
 	screen.ctx, screen.cancel = context.WithCancel(context.Background())
 	screen.nonce, screen.kind, screen.deviceID, screen.entryID = c.nonce, c.kind, c.deviceID, c.entryID
 	screen.started, screen.lastActive, screen.fresh = now, now, now
-	screen.resources, screen.indexes = map[int]string{}, map[string]int{}
+	screen.resources, screen.indexes = map[int]resource{}, map[string]int{}
 	screen.tuner = t
 	t.screens = append(t.screens, screen)
 	h.sessions[c.nonce] = screen

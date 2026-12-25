@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,15 +25,20 @@ type fakeTMDB struct {
 	mu    sync.Mutex
 	asked map[string]int
 	key   string
+	// season2 is the answer for Coastline's second season; "" for one that
+	// TMDB does not know.
+	season2 string
 }
 
 func newFakeTMDB(t *testing.T) (*fakeTMDB, *httptest.Server) {
 	t.Helper()
-	f := &fakeTMDB{asked: map[string]int{}}
+	f := &fakeTMDB{asked: map[string]int{},
+		season2: `{"season_number":2,"episodes":[{"episode_number":1,"name":"Tides","overview":"Third."}]}`}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.asked[r.URL.Path]++
 		f.key = r.URL.Query().Get("api_key")
+		season2 := f.season2
 		f.mu.Unlock()
 		q := r.URL.Query()
 		if q.Get("api_key") != "made-up-key" {
@@ -67,7 +75,11 @@ func newFakeTMDB(t *testing.T) (*fakeTMDB, *httptest.Server) {
 			fmt.Fprint(w, `{"season_number":1,"episodes":[{"episode_number":1,"name":"Rocks","overview":"First.","still_path":"/e1.jpg","runtime":44},
 				{"episode_number":2,"name":"Sand","overview":"Second.","still_path":"/e2.jpg","runtime":45}]}`)
 		case "/3/tv/22/season/2":
-			fmt.Fprint(w, `{"season_number":2,"episodes":[{"episode_number":1,"name":"Tides","overview":"Third."}]}`)
+			if season2 == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			fmt.Fprint(w, season2)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -200,6 +212,85 @@ func TestTMDBSeries(t *testing.T) {
 	}
 	if f.count("/3/search/tv") != 1 || f.count("/3/tv/22") != 1 || f.count("/3/tv/22/season/1") != 1 || f.count("/3/tv/22/season/2") != 1 {
 		t.Errorf("asked %v", f.asked)
+	}
+}
+
+// A season, or an episode, that comes to a folder after TMDB was asked for
+// the series gets what TMDB says of it, and what TMDB does not know yet is
+// asked for again a week later, not each time the series is opened.
+func TestTMDBNewEpisodes(t *testing.T) {
+	l, st, dir := newFolderLibrary(t)
+	f, srv := newFakeTMDB(t)
+	withTMDBKey(t, l, st, srv)
+	ctx := context.Background()
+	season2 := filepath.Join(dir, "Coastline (2019)", "Season 2")
+	aside := filepath.Join(t.TempDir(), "Season 2")
+	if err := os.Rename(season2, aside); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Want(ctx, store.KindSeries, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return rowNamed(t, st, store.KindSeries, "Coastline").Poster != "" })
+	id := rowNamed(t, st, store.KindSeries, "Coastline").ID
+	now := time.Now()
+	l.now = func() time.Time { return now }
+	// open opens the series after a while, and returns its episodes' plots.
+	open := func(later time.Duration) []string {
+		t.Helper()
+		now = now.Add(later)
+		l.ReadFoldersAgain(ctx)
+		if _, err := l.Want(ctx, store.KindSeries, 5*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		o, err := l.Open(ctx, id)
+		if err != nil || o.ReadError != "" {
+			t.Fatalf("opened %+v, %v", o, err)
+		}
+		var plots []string
+		for _, e := range o.Episodes {
+			plots = append(plots, e.Plot)
+		}
+		return plots
+	}
+	check := func(when string, got []string, season2 int, want ...string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: plots %q, want %q", when, got, want)
+		}
+		if n := f.count("/3/tv/22/season/2"); n != season2 {
+			t.Errorf("%s: TMDB was asked for the second season %d times, want %d", when, n, season2)
+		}
+	}
+	check("at first", open(0), 0, "First.", "Second.")
+
+	// The second season comes, a day later, and TMDB does not know it.
+	if err := os.Rename(aside, season2); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	told := f.season2
+	f.season2 = ""
+	f.mu.Unlock()
+	check("a season that TMDB does not know", open(24*time.Hour), 1, "First.", "Second.", "")
+	check("a day later", open(24*time.Hour), 1, "First.", "Second.", "")
+	f.mu.Lock()
+	f.season2 = told
+	f.mu.Unlock()
+	check("a week later", open(7*24*time.Hour), 2, "First.", "Second.", "Third.")
+
+	// Its second episode comes, which TMDB did not list then.
+	if err := os.WriteFile(filepath.Join(season2, "Coastline S02E02.mkv"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.season2 = strings.Replace(told, "]}", `,{"episode_number":2,"name":"Ebb","overview":"Fourth."}]}`, 1)
+	f.mu.Unlock()
+	check("a new episode", open(24*time.Hour), 2, "First.", "Second.", "Third.", "")
+	check("a new episode, a week later", open(7*24*time.Hour), 3, "First.", "Second.", "Third.", "Fourth.")
+	check("with all of them told of", open(20*24*time.Hour), 3, "First.", "Second.", "Third.", "Fourth.")
+	if n := f.count("/3/tv/22/season/1"); n != 1 {
+		t.Errorf("TMDB was asked for the first season %d times", n)
 	}
 }
 

@@ -4,10 +4,14 @@ package stalker
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"overscan.gureet.ca/internal/store"
+	"overscan.gureet.ca/internal/store/storetest"
 )
 
 // A Stalker client whose account uses only some sources lists and plays
@@ -57,5 +61,21 @@ func TestAccountSources(t *testing.T) {
 	h.js(h.call("type=itv&action=create_link&cmd="+url.QueryEscape(some.Data[0].Cmd), macA, token), &got)
 	if got.Error != "" || got.Cmd == "" {
 		t.Errorf("a channel of two: %+v", got)
+	}
+}
+
+// A channel whose only stream for the account cannot be read now fails, and
+// the log says why, rather than being called gone.
+func TestBackupThatCannotBeRead(t *testing.T) {
+	h := newHarness(t)
+	h.approve(macA)
+	token := h.handshake(macA)
+	entry := storetest.UnreadBackup(t, h.store, h.now)
+	cmd := url.QueryEscape(fmt.Sprintf("ffmpeg http://overscan.example/ch/%d", entry))
+	if rec := h.call("type=itv&action=create_link&cmd="+cmd, macA, token); rec.Code != http.StatusInternalServerError {
+		t.Errorf("playing it: %d %s, want 500", rec.Code, rec.Body)
+	}
+	if !strings.Contains(h.logs.String(), store.ErrUnreadable.Error()) {
+		t.Errorf("the log does not say why:\n%s", h.logs.String())
 	}
 }
