@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -332,4 +333,63 @@ func TestLeftOutChannels(t *testing.T) {
 	}
 	body := ta.do("GET", "/admin/lineup", nil, c).Body.String()
 	mustContain(t, "Live TV", body, "Left out</span>", "Missing</span>")
+}
+
+// TestMoreCategoriesThanThePageShows checks what the page says of a source
+// with more categories than it lists: how many are ticked of them all, and
+// not how many channels, which it counts from those on the page.
+func TestMoreCategoriesThanThePageShows(t *testing.T) {
+	ta := newTestAdmin(t)
+	c, _, _ := ta.withSources()
+	ctx := context.Background()
+	id := ta.sourceID("main")
+	var channels []store.CatalogChannel
+	for i := range store.MaxCategoriesListed + 3 {
+		n := itoa(int64(i))
+		channels = append(channels, store.CatalogChannel{IdentityKey: "id:" + n, Name: "Channel " + n, Category: "Category " + n,
+			StreamURL: "http://streams.example/" + n})
+	}
+	at := ta.clock.Add(time.Minute)
+	if _, err := ta.st.ApplyCatalog(ctx, id, channels, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ta.st.TickCategories(ctx, id, store.KindLive, map[string]bool{"Category 0": false, "Category 1002": false}, at); err != nil {
+		t.Fatal(err)
+	}
+	counts, err := ta.st.CategoryCounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := counts[id][store.KindLive]
+	if n.Listed <= store.MaxCategoriesListed || n.Listed != n.Ticked+2 {
+		t.Fatalf("the source's categories: %+v", n)
+	}
+	body := ta.do("GET", "/admin/sources/"+itoa(id)+"/categories", nil, c).Body.String()
+	mustContain(t, "the page", body, count(n.Ticked)+" of "+count(n.Listed)+" ticked", "Only the first 1000 of its "+count(n.Listed)+" categories show here")
+	if strings.Contains(body, "It brings all") {
+		t.Error("the page says how many channels the source brings from the categories that it lists alone")
+	}
+}
+
+// The phone's More tab is marked on every page that it leads to.
+func TestMoreTabIsMarked(t *testing.T) {
+	ta := newTestAdmin(t)
+	c, _, _ := ta.withSources()
+	menu := ta.do("GET", "/admin/", nil, c).Body.String()
+	_, menu, _ = strings.Cut(menu, `<nav class="tabs"`)
+	if strings.Contains(menu, `<details class="current">`) {
+		t.Error("More is marked on the overview")
+	}
+	_, menu, _ = strings.Cut(menu, `<div class="menu">`)
+	menu, _, _ = strings.Cut(menu, "</div>")
+	links := regexp.MustCompile(`<a href="([^"]+)"`).FindAllStringSubmatch(menu, -1)
+	if len(links) < 7 {
+		t.Fatalf("the menu's links: %q", links)
+	}
+	for _, link := range links {
+		_, tabs, _ := strings.Cut(ta.do("GET", link[1], nil, c).Body.String(), `<nav class="tabs"`)
+		if !strings.Contains(tabs, `<details class="current">`) {
+			t.Errorf("More is not marked on %s", link[1])
+		}
+	}
 }
