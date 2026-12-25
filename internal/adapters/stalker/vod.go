@@ -184,8 +184,11 @@ func rating(ratings ...decimal) int {
 
 // Page is a page of a list of films or series.
 type Page struct {
-	Total int // the items in the whole list
+	Total int // the items in the whole list, 0 where the portal does not say
 	Items []Item
+	// Listed counts the items on the page, with those that could not be
+	// read.
+	Listed int
 	// Skipped counts the items on the page that could not be read.
 	Skipped int
 }
@@ -199,7 +202,7 @@ func (c *Client) Titles(ctx context.Context, module, category string, p int) (Pa
 	if err != nil {
 		return Page{}, err
 	}
-	out := Page{Total: max(0, int(page.TotalItems))}
+	out := Page{Total: max(0, int(page.TotalItems)), Listed: len(page.Data)}
 	for _, it := range page.Data {
 		if item, ok := c.item(it); ok {
 			out.Items = append(out.Items, item)
@@ -222,7 +225,8 @@ type Season struct {
 	Episodes []int
 }
 
-// seasons reads every page of a series' seasons.
+// seasons reads every page of a series' seasons: until it has as many as
+// the portal says there are, or a page brings no other.
 func (c *Client) seasons(ctx context.Context, module string, params url.Values) ([]Season, error) {
 	var out []Season
 	seen := map[string]bool{}
@@ -232,6 +236,7 @@ func (c *Client) seasons(ctx context.Context, module string, params url.Values) 
 		if err := c.call(ctx, module, "get_ordered_list", params, &page); err != nil {
 			return nil, err
 		}
+		before := len(out)
 		for _, it := range page.Data {
 			id := strings.TrimSpace(string(it.ID))
 			if id == "" || seen[id] {
@@ -250,7 +255,7 @@ func (c *Client) seasons(ctx context.Context, module string, params url.Values) 
 			}
 			out = append(out, s)
 		}
-		if len(page.Data) == 0 || int64(len(out)) >= int64(page.TotalItems) {
+		if len(out) == before || page.TotalItems > 0 && int64(len(out)) >= int64(page.TotalItems) {
 			break
 		}
 	}
@@ -312,6 +317,7 @@ func (c *Client) Episodes(ctx context.Context, module, seriesID, seasonID string
 		if err := c.call(ctx, module, "get_ordered_list", params, &page); err != nil {
 			return nil, err
 		}
+		before := len(out)
 		for _, it := range page.Data {
 			id, cmd := strings.TrimSpace(string(it.ID)), strings.TrimSpace(string(it.Cmd))
 			if id == "" || seen[id] || len(cmd) > 4096 {
@@ -326,7 +332,7 @@ func (c *Client) Episodes(ctx context.Context, module, seriesID, seasonID string
 			}
 			out = append(out, e)
 		}
-		if len(page.Data) == 0 || int64(len(out)) >= int64(page.TotalItems) {
+		if len(out) == before || page.TotalItems > 0 && int64(len(out)) >= int64(page.TotalItems) {
 			break
 		}
 	}

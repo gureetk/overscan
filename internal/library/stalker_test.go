@@ -83,6 +83,37 @@ func partNames(p Part) []string {
 	return out
 }
 
+// A shelf of a portal that leaves out how many films it has goes on until a
+// page is not full, and ends where the portal gives a page again.
+func TestPortalShelfWithoutATotal(t *testing.T) {
+	type part struct{ titles, total, next int }
+	for name, tc := range map[string]struct {
+		films   int
+		noPages bool
+		want    []part // of 14 each
+	}{
+		"ends in a page":   {30, false, []part{{14, 15, 14}, {14, 29, 28}, {2, 30, -1}, {0, 30, -1}}},
+		"ends with a page": {28, false, []part{{14, 15, 14}, {14, 29, 28}, {0, 28, -1}, {0, 28, -1}}},
+		"one page":         {10, false, []part{{10, 10, -1}, {0, 10, -1}}},
+		"every page alike": {28, true, []part{{14, 15, 14}, {0, 14, -1}, {0, 14, -1}}},
+	} {
+		p := stalkertest.New(t)
+		p.MoreFilms, p.NoTotals, p.NoPages = tc.films-10, true, tc.noPages
+		l, st, _ := newPortalLibrary(t, p)
+		drama := portalShelves(t, l, st, store.KindMovie)["Drama"]
+		for i, want := range tc.want {
+			got, err := l.PortalPart(context.Background(), drama, i*14, 14)
+			if have := (part{len(got.Titles), got.Total, got.Next}); err != nil || have != want {
+				t.Errorf("%s, part %d: %+v, %v; want %+v", name, i+1, have, err, want)
+			}
+		}
+		// What was read stays in its place.
+		if got, err := l.PortalPart(context.Background(), drama, 0, 14); err != nil || len(got.Titles) != tc.want[0].titles {
+			t.Errorf("%s: the first part again has %d films, %v", name, len(got.Titles), err)
+		}
+	}
+}
+
 func TestPortalFilms(t *testing.T) {
 	p := stalkertest.New(t)
 	p.MoreFilms = 40 // Drama: 10 films and these 40, four pages

@@ -323,10 +323,11 @@ func (s *Store) saveAddress(ctx context.Context, tx *sql.Tx, id int64, settings 
 // saved ones stay. An Xtream source that keeps its type can also be given
 // only some of them, and keeps the rest, and a Jellyfin or a Plex source
 // its address, or its API key or token; a source that changes its type
-// needs all of them. A change of
-// numbering numbers the source's channels again (D40); their pinned numbers
-// stay (D47). A new address or login, or a new type, makes the source's
-// films and series due to be read again (D63).
+// needs all of them, and so does one that moves to another server
+// (source.Settings.CheckMove). A change of numbering numbers the source's
+// channels again (D40); their pinned numbers stay (D47). A new address or
+// login, or a new type, makes the source's films and series due to be read
+// again (D63).
 func (s *Store) UpdateSource(ctx context.Context, id int64, settings source.Settings) error {
 	settings = settings.WithDefaults()
 	fail := func(err error) error { return fmt.Errorf("store: source %d: %w", id, err) }
@@ -442,6 +443,9 @@ func (s *Store) fillLogin(id int64, oldType string, sealed []byte, settings *sou
 	if err != nil {
 		enterAll.Text = "The saved login cannot be read. " + enterAll.Text
 		return false, enterAll
+	}
+	if err := settings.CheckMove(source.Settings{URL: saved.URL}); err != nil {
+		return false, err
 	}
 	for _, f := range []struct {
 		to   *string
@@ -665,6 +669,9 @@ func (s *Store) fillPortal(id int64, oldType string, sealed []byte, settings *so
 		}
 		return false, nil
 	}
+	if err := settings.CheckMove(source.Settings{URL: saved.URL, Username: saved.Username, Password: saved.Password}); err != nil {
+		return false, err
+	}
 	var device source.Device
 	if saved.Device != nil {
 		device = *saved.Device
@@ -710,6 +717,9 @@ func (s *Store) fillServer(id int64, oldType string, sealed []byte, settings *so
 			return false, enterAll
 		}
 		return false, nil
+	}
+	if err := settings.CheckMove(source.Settings{URL: saved.URL}); err != nil {
+		return false, err
 	}
 	if settings.URL == "" {
 		settings.URL = saved.URL
