@@ -221,3 +221,25 @@ func TestTidyOfALargeCache(t *testing.T) {
 		t.Errorf("a cache of %d pictures took %.0f MiB to tidy", n, peak)
 	}
 }
+
+// Tidying forgets the failures that no longer hold a fetch back, also with
+// no picture kept, and keeps those that do.
+func TestTidyForgetsOldFailures(t *testing.T) {
+	p := newProvider(t)
+	c := New(filepath.Join(t.TempDir(), "none"), quiet(), "test")
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	none := func(context.Context, func(string)) error { return nil }
+	c.Logo(context.Background(), p.URL+"/missing.png?first", "")
+	now = now.Add(retryAfter - time.Minute)
+	c.Logo(context.Background(), p.URL+"/missing.png?second", "")
+	for _, want := range []int{2, 1} {
+		if _, err := c.Tidy(context.Background(), none); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.failed) != want {
+			t.Errorf("%d failures are remembered, want %d", len(c.failed), want)
+		}
+		now = now.Add(time.Minute)
+	}
+}

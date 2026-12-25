@@ -154,7 +154,7 @@ func TestLogo(t *testing.T) {
 	if entries, _ := filepath.Glob(filepath.Join(c.dir, "*-card.webp")); len(entries) != 0 {
 		t.Errorf("a WebP picture kept for a card: %v", entries)
 	}
-	// One that an earlier version kept is not used, and goes.
+	// One that an earlier version kept is not used.
 	old := p.URL + "/logo.webp?kept"
 	stale := filepath.Join(c.dir, Key(old)+"-card.webp")
 	if err := os.WriteFile(stale, []byte("RIFF....WEBPVP8 "), 0o600); err != nil {
@@ -162,9 +162,6 @@ func TestLogo(t *testing.T) {
 	}
 	if file, _, err := c.Get(ctx, CardKind, old, ""); !errors.Is(err, ErrUnusable) || file != "" {
 		t.Errorf("a WebP picture kept for a card by an earlier version: %q %v", file, err)
-	}
-	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Errorf("the stale WebP picture is still there: %v", err)
 	}
 	for _, path := range []string{"/logo.svg", "/missing.png", "/huge.png"} {
 		_, _, err := c.Logo(ctx, p.URL+path, "")

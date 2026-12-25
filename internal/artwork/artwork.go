@@ -260,10 +260,7 @@ func (c *Cache) kept(kind Kind, key string) (string, string, bool) {
 	all := kind.files(key)
 	files := all[:]
 	if kind.Drawn {
-		// A WebP picture that an earlier version kept for a picture that
-		// Overscan draws would never be read: it is taken away.
-		os.Remove(filepath.Join(c.dir, all[1].name))
-		files = files[:1]
+		files = files[:1] // Overscan could not read a WebP picture
 	}
 	for _, f := range files {
 		file := filepath.Join(c.dir, f.name)

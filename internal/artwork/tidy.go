@@ -19,7 +19,8 @@ import (
 // would stay for good: a channel's old logo, the pictures of a source that
 // was removed. Once a day the checker lets go of the pictures that nothing
 // names and that were kept more than a day before, and of what writes
-// that did not finish left behind.
+// that did not finish left behind. It also forgets the fetches that failed
+// more than an hour before, which are tried again when they are asked for.
 
 const (
 	// TidyEvery is how often the cache is tidied.
@@ -39,6 +40,7 @@ const (
 // folder a batch at a time, and keeps the keys of the old files alone, so
 // that a large cache takes little memory to tidy.
 func (c *Cache) Tidy(ctx context.Context, named func(ctx context.Context, yield func(address string)) error) (int, error) {
+	c.forgetFailures()
 	before := c.now().Add(-tidyAfter)
 	removed := 0
 	remove := func(name string) {
@@ -76,6 +78,19 @@ func (c *Cache) Tidy(ctx context.Context, named func(ctx context.Context, yield 
 		}
 	})
 	return removed, err
+}
+
+// forgetFailures forgets the fetches that failed so long ago that they
+// hold no other back. A picture that is not asked for again would otherwise
+// stay in the list until the server stops.
+func (c *Cache) forgetFailures() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, f := range c.failed {
+		if c.now().Sub(f.at) >= retryAfter {
+			delete(c.failed, id)
+		}
+	}
 }
 
 // eachOld calls fn with the name of each regular file in the cache's
