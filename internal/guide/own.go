@@ -190,8 +190,8 @@ func (o *Own) Run(ctx context.Context) {
 }
 
 // step matches the channels again if sources or guides changed, then
-// reads each enabled guide that is due. What it cannot do now, the next step
-// does, a minute later at most.
+// reads each enabled guide that is due. If the database fails it before it
+// reads one, the next step starts over, a minute later at most.
 func (o *Own) step(ctx context.Context) {
 	o.mu.Lock()
 	again, changed := o.sources || o.guides, o.guides
@@ -249,6 +249,9 @@ func (o *Own) step(ctx context.Context) {
 		}
 		settings, err := o.store.GuideSettings(ctx, g.ID)
 		if err != nil {
+			if !errors.Is(err, store.ErrUnreadable) {
+				undone()
+			}
 			o.unreadable(ctx, g, err)
 			continue
 		}
