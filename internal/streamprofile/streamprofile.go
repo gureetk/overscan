@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"overscan.gureet.ca/internal/streaminfo"
 )
 
 // Source is the profile that sends a channel as its source sends it.
@@ -69,7 +71,8 @@ type Profile struct {
 
 	// For the fixed profiles that transcode (D110): the largest picture,
 	// in pixels, and libx264's quality, its limit on the rate, the buffer
-	// that the limit is kept over, and the level.
+	// that the limit is kept over, and the level up to 30 pictures a
+	// second (level).
 	Width, Height int
 	CRF           int
 	MaxRate       string
@@ -276,8 +279,9 @@ func (p Profile) crf() int {
 // profile: MPEG-TS from standard input, with pipes the only protocol
 // allowed, as stream repair reads it (D57), and MPEG-TS on standard output.
 //
-// progressive says that the picture is known not to be interlaced
-// (DeinterlaceFilter).
+// d is what is known of the stream: of a picture that is known not to be
+// interlaced, a picture of each frame is made (DeinterlaceFilter), and the
+// picture's size and rate pick a fixed profile's level.
 //
 // A fixed profile (D110) deinterlaces its first video track where it is
 // interlaced, scales it down to fit the profile's size, never up, and
@@ -285,12 +289,12 @@ func (p Profile) crf() int {
 // seconds, so that a player can start soon; it makes its first sound track
 // AAC in stereo. A profile that the administrator made does as its
 // settings say (madeArgs).
-func (p Profile) Args(progressive bool) []string {
+func (p Profile) Args(d streaminfo.Details) []string {
 	if p.Made {
-		return p.madeArgs(progressive)
+		return p.madeArgs(d.Progressive())
 	}
 	deinterlace := "bwdif=deint=interlaced" // a picture of each field
-	if progressive {
+	if d.Progressive() {
 		deinterlace = DeinterlaceFilter(false)
 	}
 	fit := "scale=w='min(" + strconv.Itoa(p.Width) + ",iw)':h='min(" + strconv.Itoa(p.Height) + ",ih)'" +
@@ -304,12 +308,23 @@ func (p Profile) Args(progressive bool) []string {
 		"-map", "0:v:0?", "-map", "0:a:0?",
 		"-vf", deinterlace + "," + fit + ",format=yuv420p",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(p.CRF),
-		"-maxrate", p.MaxRate, "-bufsize", p.BufSize, "-profile:v", "high", "-level:v", p.Level,
+		"-maxrate", p.MaxRate, "-bufsize", p.BufSize, "-profile:v", "high", "-level:v", p.level(d),
 		"-force_key_frames", "expr:gte(t,n_forced*2)",
 		"-c:a", "aac", "-b:a", "128k", "-ac", "2",
 		"-max_interleave_delta", "2000000",
 		"-f", "mpegts", "pipe:1",
 	}
+}
+
+// level returns the H.264 level that a fixed profile marks its picture with:
+// the profile's, or 4.2 for a picture of more than 720 lines that is known
+// to come out at more than 30 pictures a second, which level 4.1 does not
+// allow (D110). An interlaced one comes out at a picture of each field.
+func (p Profile) level(d streaminfo.Details) string {
+	if p.Height > 720 && d.Height > 720 && (d.Interlaced || d.FrameRate > 30.5) {
+		return "4.2"
+	}
+	return p.Level
 }
 
 // HalfFast is the fps filter's rate that keeps a rate of up to 30 pictures
