@@ -9,6 +9,7 @@
 import { App } from './app';
 import { devPlatform } from './dev';
 import { magPlatform } from './mag';
+import { Reloader } from './reload';
 
 /** A locally administered MAC address, which no real network card has. */
 const devMAC = '02:00:00:00:00:01';
@@ -82,9 +83,18 @@ function holding(list: string | null): RegExp | undefined {
   return parts.length ? new RegExp(parts.join('|')) : undefined;
 }
 
-/** fail shows an error that stopped the page. */
+const reloader = new Reloader(
+  function () {
+    return window.sessionStorage;
+  },
+  function () {
+    location.reload();
+  },
+);
+
+/** fail shows an error that stopped the page, and loads the page again. */
 function fail(text: string): void {
-  say('Something went wrong', text);
+  say('Something went wrong', text + '. ' + (reloader.failed() ? 'This page loads again in a few seconds.' : 'Restart the box to try again.'));
 }
 
 function main(): void {
@@ -93,6 +103,7 @@ function main(): void {
   if (!root) {
     return;
   }
+  reloader.started();
   const stb = window.gSTB;
   const dev = param('dev');
   if (stb) {

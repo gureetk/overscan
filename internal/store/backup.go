@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 )
 
@@ -47,7 +48,7 @@ func vacuumInto(ctx context.Context, path, dest string) (int, error) {
 	}
 	// The copy's own version, which a server starting meanwhile could have
 	// changed in the database.
-	copied, err := sql.Open("sqlite3", "file:"+dest+"?mode=ro")
+	copied, err := sql.Open("sqlite3", fileAddress(dest, url.Values{"mode": {"ro"}}))
 	if err != nil {
 		return 0, err
 	}
