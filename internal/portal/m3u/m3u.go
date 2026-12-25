@@ -372,11 +372,14 @@ func (o *Output) entryOf(w http.ResponseWriter, r *http.Request, acct store.Acco
 		return store.PlayableEntry{}, false
 	}
 	// Only its streams from the sources that the account uses (D114).
-	entry, ok = acct.Sources.For(entry)
-	if !ok {
+	entry, err = acct.Sources.For(entry)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		http.NotFound(w, r)
+	case err != nil:
+		o.failed(w, "look up a channel", err)
 	}
-	return entry, ok
+	return entry, err == nil
 }
 
 // entryFile reads a stream's file name, such as 123.ts.

@@ -674,7 +674,7 @@ func (s *Store) SetEntriesRepair(ctx context.Context, lineupID int64, entryIDs [
 // PinEntryNumber gives an entry a number and pins it (D47): renumbering no
 // longer moves it, and no other channel takes it. The entry that held the
 // number takes the pinned entry's old number, or, if it had none, goes after
-// the highest.
+// the highest, or takes the lowest free one if the highest is MaxNumber.
 func (s *Store) PinEntryNumber(ctx context.Context, lineupID, entryID int64, number int) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := pinNumber(ctx, tx, lineupID, entryID, number); err != nil {
@@ -710,20 +710,43 @@ func pinNumber(ctx context.Context, tx *sql.Tx, lineupID, entryID int64, number 
 		return err
 	}
 	if holder != 0 {
-		var err error
-		if cur.Valid {
-			_, err = tx.ExecContext(ctx, "UPDATE lineup_entries SET number = ? WHERE id = ?", cur.Int64, holder)
-		} else {
-			_, err = tx.ExecContext(ctx, `
-				UPDATE lineup_entries SET number = (SELECT max(number) + 1 FROM lineup_entries WHERE lineup_id = ?)
-				WHERE id = ?`, lineupID, holder)
+		to := int(cur.Int64)
+		if !cur.Valid {
+			// The number being pinned still counts as the holder's.
+			var err error
+			if to, err = numberAfterHighest(ctx, tx, lineupID); err != nil {
+				return err
+			}
 		}
-		if err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE lineup_entries SET number = ? WHERE id = ?", to, holder); err != nil {
 			return err
 		}
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE lineup_entries SET number = ?, pinned = 1, rule_pinned = 0, numbered_in = NULL WHERE id = ?", number, entryID)
 	return err
+}
+
+// numberAfterHighest returns the number for a channel of a lineup that goes
+// after the others.
+func numberAfterHighest(ctx context.Context, tx *sql.Tx, lineupID int64) (int, error) {
+	held := map[int]bool{}
+	highest := 0
+	rows, err := tx.QueryContext(ctx, "SELECT number FROM lineup_entries WHERE lineup_id = ? AND number <= ?", lineupID, MaxNumber)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return 0, err
+		}
+		held[n], highest = true, max(highest, n)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	return freeNumber(highest+1, func(n int) bool { return held[n] })
 }
 
 // ResetEntryNumber returns a pinned entry to D40's numbering: it takes the

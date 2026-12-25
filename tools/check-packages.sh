@@ -12,8 +12,9 @@
 #   with the drop-in for the graphics (D149), the service starts, tests
 #   them, and ffmpeg still encodes in its sandbox;
 #   the package installs again over itself, keeping a changed configuration
-#   file; is removed, keeping the configuration and the data; and is purged,
-#   keeping the data;
+#   file, and a service that was disabled as it was; is removed, keeping the
+#   configuration and the data; installs again after that, and starts; and is
+#   purged, keeping the data;
 # - the amd64 archive's install.sh installs and starts the service, runs
 #   again as an upgrade, with --gpu and --no-gpu, and uninstalls, keeping
 #   the configuration and the data.
@@ -159,13 +160,34 @@ apt-get install -y --reinstall --no-install-recommends /dist/$deb
 grep -q '# kept by an upgrade' /etc/overscan/overscan.yaml
 systemctl is-active overscan
 SCRIPT
-inside "removing the package" <<'SCRIPT'
+inside "upgrading with the service disabled" <<SCRIPT
+again() { apt-get install -y --reinstall --no-install-recommends /dist/$deb; }
+# Disabled and stopped, it stays so.
+systemctl disable --now overscan
+again
+if systemctl is-enabled --quiet overscan; then exit 1; fi
+if systemctl is-active --quiet overscan; then exit 1; fi
+# Disabled and running, it is restarted, and stays disabled.
+systemctl start overscan
+before=\$(systemctl show overscan -p MainPID --value)
+again
+if systemctl is-enabled --quiet overscan; then exit 1; fi
+systemctl is-active overscan
+[ "\$(systemctl show overscan -p MainPID --value)" != "\$before" ]
+systemctl enable overscan
+SCRIPT
+inside "removing the package" <<SCRIPT
 apt-get remove -y overscan
 if systemctl is-active --quiet overscan; then exit 1; fi
 test ! -e /usr/bin/overscan
 test -e /etc/overscan/overscan.yaml
 test -e /var/lib/overscan/overscan.db
+# Installed after a removal, it is enabled and started as the first time.
+apt-get install -y --no-install-recommends /dist/$deb
+systemctl is-enabled overscan
+systemctl is-active overscan
 apt-get purge -y overscan
+if systemctl is-active --quiet overscan; then exit 1; fi
 test ! -e /etc/overscan/overscan.yaml
 test -e /var/lib/overscan/overscan.db
 getent passwd overscan

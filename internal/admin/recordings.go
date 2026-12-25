@@ -40,12 +40,19 @@ var recordingCaps = []int{0, 10, 25, 50, 100, 250, 500}
 // stopped, that the Settings page offers (D98).
 var recordingHours = []int{1, 2, 3, 4, 6, 8, 12, 24}
 
+func checkRecordUntil(until string) error {
+	if until != store.RecordUntilProgramme && until != store.RecordUntilStopped {
+		return badEdit(http.StatusBadRequest, "bad_recordings_until", "A recording runs until the end of its programme, or until it is stopped.")
+	}
+	return nil
+}
+
 // setRecordUntil sets what a recording that a box starts on a channel runs
 // until while the guide shows a programme: its end, or until it is
 // stopped (D98).
 func (a *Admin) setRecordUntil(ctx context.Context, until string) error {
-	if until != store.RecordUntilProgramme && until != store.RecordUntilStopped {
-		return badEdit(http.StatusBadRequest, "bad_recordings_until", "A recording runs until the end of its programme, or until it is stopped.")
+	if err := checkRecordUntil(until); err != nil {
+		return err
 	}
 	if err := a.store.SetRecordUntil(ctx, until); err != nil {
 		return err
@@ -54,11 +61,18 @@ func (a *Admin) setRecordUntil(ctx context.Context, until string) error {
 	return nil
 }
 
+func checkRecordingHours(hours int) error {
+	if hours < 1 || hours > store.MaxRecordingHours {
+		return badEdit(http.StatusBadRequest, "bad_recordings_max_hours", "A recording that runs until it is stopped may run from 1 to %d hours.", store.MaxRecordingHours)
+	}
+	return nil
+}
+
 // setRecordingHours sets the most hours that a recording which runs until
 // it is stopped may run (D98).
 func (a *Admin) setRecordingHours(ctx context.Context, hours int) error {
-	if hours < 1 || hours > store.MaxRecordingHours {
-		return badEdit(http.StatusBadRequest, "bad_recordings_max_hours", "A recording that runs until it is stopped may run from 1 to %d hours.", store.MaxRecordingHours)
+	if err := checkRecordingHours(hours); err != nil {
+		return err
 	}
 	if err := a.store.SetRecordingHours(ctx, hours); err != nil {
 		return err
@@ -99,16 +113,23 @@ func hoursText(n int) string {
 // play from.
 const recordingSourceName = "recordings"
 
-// setRecordingsCap turns recording on with the room it may take, in
-// gigabytes, or off with 0. Turning it on makes the recordings folder and,
-// unless a source reads it already, a folder source for it, from which
-// boxes play recordings on Movies.
-func (a *Admin) setRecordingsCap(ctx context.Context, gb int) error {
+func (a *Admin) checkRecordingsCap(gb int) error {
 	if gb < 0 || gb > store.MaxRecordingsCap {
 		return badEdit(http.StatusBadRequest, "bad_recordings_cap", "The room for recordings is a whole number of gigabytes, from 0 to %d.", store.MaxRecordingsCap)
 	}
 	if gb > 0 && a.recorder == nil {
 		return badEdit(http.StatusServiceUnavailable, "no_recorder", "This server cannot record.")
+	}
+	return nil
+}
+
+// setRecordingsCap turns recording on with the room it may take, in
+// gigabytes, or off with 0. Turning it on makes the recordings folder and,
+// unless a source reads it already, a folder source for it, from which
+// boxes play recordings on Movies.
+func (a *Admin) setRecordingsCap(ctx context.Context, gb int) error {
+	if err := a.checkRecordingsCap(gb); err != nil {
+		return err
 	}
 	if gb > 0 {
 		if err := a.recordingSource(ctx); err != nil {

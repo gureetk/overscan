@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overscan.gureet.ca/internal/store"
+	"overscan.gureet.ca/internal/store/storetest"
 )
 
 // A login whose account uses only some sources lists and plays only what
@@ -81,5 +82,18 @@ func TestAccountSources(t *testing.T) {
 	h.api(&info, "action", "get_vod_info", "vod_id", film)
 	if data, ok := info["movie_data"].([]any); !ok || len(data) != 0 {
 		t.Errorf("a film's details: %v", info)
+	}
+}
+
+// A channel whose only stream for the account cannot be read now fails, and
+// the log says why, rather than being called gone.
+func TestBackupThatCannotBeRead(t *testing.T) {
+	h := newHarness(t)
+	entry := storetest.UnreadBackup(t, h.store, h.now)
+	if resp, _ := h.get(path("live", fmt.Sprint(entry)+".ts")); resp.StatusCode != http.StatusInternalServerError {
+		t.Errorf("playing it: %s, want 500", resp.Status)
+	}
+	if !strings.Contains(h.logs.String(), store.ErrUnreadable.Error()) {
+		t.Errorf("the log does not say why:\n%s", h.logs.String())
 	}
 }

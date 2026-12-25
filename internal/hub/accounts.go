@@ -110,6 +110,26 @@ func (h *Hub) usesSource(w http.ResponseWriter, r *http.Request, deviceID, sourc
 	return true
 }
 
+// entryFor returns a lineup's entry as a device's account plays it, with
+// only the streams of the sources that the account uses (D114). If none is,
+// or that cannot be told, it answers and returns false.
+func (h *Hub) entryFor(w http.ResponseWriter, r *http.Request, deviceID int64, entry store.PlayableEntry, unavailable string) (store.PlayableEntry, bool) {
+	u, err := h.sourcesOf(r.Context(), deviceID)
+	if err != nil {
+		h.sourcesFailed(w, deviceID, err)
+		return entry, false
+	}
+	mine, err := u.For(entry)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, unavailable, http.StatusNotFound)
+	case err != nil:
+		h.log.Error("cannot look up a channel", "channel", entry.Name, "device", deviceID, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+	return mine, err == nil
+}
+
 // sourcesFailed answers a request whose device's sources sourcesOf could
 // not tell.
 func (h *Hub) sourcesFailed(w http.ResponseWriter, deviceID int64, err error) {
