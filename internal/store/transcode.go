@@ -352,6 +352,12 @@ func (s *Store) RemoveTranscodeProfile(ctx context.Context, name string) error {
 	})
 }
 
+// CheckTranscode checks a setting for what is transcoded always, as saving
+// it does.
+func (s *Store) CheckTranscode(ctx context.Context, t Transcode) error {
+	return checkTranscode(ctx, s.db, t)
+}
+
 // checkTranscode checks that a setting that transcodes always names a
 // profile that exists and transcodes: ErrNoSuchProfile or
 // ErrNotTranscoding otherwise.

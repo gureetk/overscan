@@ -6,10 +6,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
+	"overscan.gureet.ca/internal/store/storetest"
 )
 
 // A box whose account uses only some sources lists and plays only what
@@ -113,5 +115,30 @@ func TestAccountSources(t *testing.T) {
 	}
 	if code, _ := h.errorCode("PUT", fmt.Sprintf("%schannels/%d/favourite", Prefix, mainChannel), token); code != http.StatusOK {
 		t.Errorf("a favourite of main: %d", code)
+	}
+}
+
+// A channel whose only stream for the account cannot be read now fails, and
+// the log says why, rather than being called gone.
+func TestBackupThatCannotBeRead(t *testing.T) {
+	h := newHarness(t)
+	h.approve(macA)
+	token := h.session(macA).Token
+	if err := h.store.SetRecordingsCap(context.Background(), 10); err != nil {
+		t.Fatal(err)
+	}
+	h.api.UseRecorder(&fakeRecorder{})
+	entry := storetest.UnreadBackup(t, h.store, h.now)
+	for _, tc := range []struct{ path, body string }{
+		{fmt.Sprintf("channels/%d/play", entry), ""},
+		{"recordings", fmt.Sprintf(`{"channel":%d,"now":true}`, entry)},
+	} {
+		h.logs.Reset()
+		if code, _ := h.errorCodeBody("POST", Prefix+tc.path, token, tc.body); code != http.StatusInternalServerError {
+			t.Errorf("POST %s: %d, want 500", tc.path, code)
+		}
+		if !strings.Contains(h.logs.String(), store.ErrUnreadable.Error()) {
+			t.Errorf("POST %s: the log does not say why:\n%s", tc.path, h.logs.String())
+		}
 	}
 }

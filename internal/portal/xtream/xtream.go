@@ -50,13 +50,15 @@ type Output struct {
 	hub     *hub.Hub
 	library *library.Library // nil if the server has none: no films or series
 	logins  *admin.Logins
+	down    *output.Downloads
 	log     *slog.Logger
 	now     func() time.Time
 }
 
-// New returns the output, which checks logins with logins.
-func New(st *store.Store, h *hub.Hub, logins *admin.Logins, log *slog.Logger) *Output {
-	return &Output{store: st, hub: h, logins: logins, log: log, now: time.Now}
+// New returns the output, which checks logins with logins, and has down,
+// shared with the other outputs, look after its downloads.
+func New(st *store.Store, h *hub.Hub, logins *admin.Logins, down *output.Downloads, log *slog.Logger) *Output {
+	return &Output{store: st, hub: h, logins: logins, down: down, log: log, now: time.Now}
 }
 
 // UseLibrary gives the output the films and series to list.
@@ -67,10 +69,10 @@ func (o *Output) UseLibrary(l *library.Library) { o.library = l }
 // and whose first is one of the hub's tokens is an HLS resource of a
 // session, which goes to the hub.
 func (o *Output) Register(mux *routes.Mux) {
-	mux.HandleFunc("GET /player_api.php", o.api)
-	mux.HandleFunc("POST /player_api.php", o.api)
-	mux.HandleFunc("GET /get.php", o.playlist)
-	mux.HandleFunc("GET /xmltv.php", o.guide)
+	mux.HandleFunc("GET /player_api.php", o.down.Handler(o.api))
+	mux.HandleFunc("POST /player_api.php", o.down.Handler(o.api))
+	mux.HandleFunc("GET /get.php", o.down.Handler(o.playlist))
+	mux.HandleFunc("GET /xmltv.php", o.down.Handler(o.guide))
 	mux.HandleFunc("GET /live/{user}/{pass}/{file}", o.live)
 	mux.HandleFunc("GET /movie/{user}/{pass}/{file}", o.movie)
 	mux.HandleFunc("GET /series/{user}/{pass}/{file}", o.episode)

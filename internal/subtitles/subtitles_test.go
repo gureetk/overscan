@@ -11,7 +11,12 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/korean"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
 )
 
 func ms(n int) time.Duration { return time.Duration(n) * time.Millisecond }
@@ -126,6 +131,34 @@ func TestDecode(t *testing.T) {
 		got, err := Parse(c.data, "", c.lang)
 		if err != nil || len(got) != 1 || got[0].Text != c.want {
 			t.Errorf("%s: %q, %v", c.name, got, err)
+		}
+	}
+}
+
+// Subtitles in Chinese, Japanese and Korean are read in the code pages that
+// they had before UTF-8. Chinese had two.
+func TestDecodeAsian(t *testing.T) {
+	for name, c := range map[string]struct {
+		language string
+		page     encoding.Encoding
+		text     string
+	}{
+		"Shift_JIS":            {"jpn", japanese.ShiftJIS, "こんにちは。東京は雨です"},
+		"Shift_JIS in kana":    {"ja", japanese.ShiftJIS, "ソース"},
+		"the Korean code page": {"kor", korean.EUCKR, "안녕하세요. 서울에 비가 와요"},
+		"GBK":                  {"chi", simplifiedchinese.GBK, "你好，今天天气很好，我们出去走走吧"},
+		"GB18030":              {"zho", simplifiedchinese.GB18030, "你好，朋友们"},
+		"GBK in one word":      {"zh", simplifiedchinese.GBK, "你好"},
+		"traditional in GBK":   {"chi", simplifiedchinese.GBK, "我們今天去看電影吧，你說什麼？這是不可能的，他們已經走了"},
+		"Big5":                 {"chi", traditionalchinese.Big5, "你好，今天天氣很好，我們出去走走吧"},
+	} {
+		data, err := c.page.NewEncoder().Bytes([]byte("1\r\n00:00:01,000 --> 00:00:02,000\r\n" + c.text + "\r\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cues, err := Parse(data, SRT, c.language)
+		if err != nil || len(cues) != 1 || cues[0].Text != c.text {
+			t.Errorf("%s: %+v, %v, want %q", name, cues, err, c.text)
 		}
 	}
 }
