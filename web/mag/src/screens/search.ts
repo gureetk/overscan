@@ -19,12 +19,12 @@ const columns = 7;
  * The keyboard's alphabets, each with the name that the yellow key's hint
  * gives it. After an alphabet's keys come three wider ones: space, delete and
  * clear. They share the last row with one key, so an alphabet has a key more
- * than fills its rows. A search ignores accents, so ё needs no key;
- * where the letters leave no room for digits, the remote has them.
+ * than fills its rows. A search ignores accents, so ё and ў need no key; where
+ * the letters leave no room for digits, the remote has them.
  */
 const alphabets = [
   { name: 'ABC', keys: 'abcdefghijklmnopqrstuvwxyz0123456789'.split('') },
-  { name: 'АБВ', keys: 'абвгдежзийклмнопрстуфхцчшщъыьэюяіїєґўјљњђћџ'.split('') },
+  { name: 'АБВ', keys: 'абвгдежзийклмнопрстуфхцчшщъыьэюяіїєґѕјљњђћџ'.split('') },
   { name: 'ΑΒΓ', keys: 'αβγδεζηθικλμνξοπρστυφχψω0123456789-.'.split('') },
 ];
 const resultRows = 9;
