@@ -45,8 +45,8 @@ func (g *guideSource) serve(t *testing.T) string {
 }
 
 // loops runs the loop of a source at address that is read again after
-// refresh, until the test ends.
-func (h *harness) loops(address string, refresh time.Duration) {
+// refresh, until the test ends, and returns the source's ID.
+func (h *harness) loops(address string, refresh time.Duration) int64 {
 	h.t.Helper()
 	settings := source.Settings{Name: "guided", Type: source.TypeM3U, URL: address, Refresh: time.Hour,
 		MaxConnections: 1, Numbers: source.NumbersPlaylist}
@@ -57,12 +57,14 @@ func (h *harness) loops(address string, refresh time.Duration) {
 	settings.Refresh = refresh
 	h.r.firstRetry = 20 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
+	h.r.base = ctx
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		h.r.loop(ctx, settings, id)
 	}()
-	h.t.Cleanup(func() { cancel(); <-done })
+	h.t.Cleanup(func() { cancel(); <-done; h.r.background.Wait() })
+	return id
 }
 
 // A source's guide is read on its own time, however seldom the channels are.
@@ -95,6 +97,26 @@ func TestGuideAgainAfterAFailure(t *testing.T) {
 	if n := g.lists.Load(); n != 1 {
 		t.Errorf("the channels were read %d times", n)
 	}
+}
+
+// The same goes for a read that somebody asked for, between two that the
+// source's loop makes.
+func TestGuideAgainAfterAFailureByHand(t *testing.T) {
+	h := newHarness(t)
+	h.r.guide.Retry = time.Second
+	g := &guideSource{}
+	id := h.loops(g.serve(t), 24*time.Hour)
+	waitFor(t, "the guide's first read", func() bool {
+		s, err := h.store.SourceGuide(context.Background(), id)
+		return err == nil && !s.ReadAt.IsZero()
+	})
+	time.Sleep(200 * time.Millisecond) // the loop works out when the next is due
+	g.noGuides.Store(true)
+	if _, err := h.r.ReadGuideNow(context.Background(), id); err == nil {
+		t.Fatal("a guide that is not there was read")
+	}
+	g.noGuides.Store(false)
+	waitFor(t, "a third read of the guide", func() bool { return g.guides.Load() == 3 })
 }
 
 // While the channels cannot be read, their guide waits for them, but not for

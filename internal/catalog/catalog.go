@@ -77,6 +77,9 @@ type Refresher struct {
 	// one at a time; reading, the sources whose guides are being read.
 	guides  map[int64]*sync.Mutex
 	reading map[int64]bool
+	// woken holds, by source, what makes its loop work out again when its
+	// guide is due, after a read of it that the loop did not make.
+	woken map[int64]chan struct{}
 	// base is Run's context, under which a guide read that RefreshNow
 	// starts goes on; background counts those reads, which Run waits for.
 	base       context.Context
@@ -105,6 +108,7 @@ func NewRefresher(st *store.Store, log *slog.Logger, version string) *Refresher 
 		locks:      map[int64]*sync.Mutex{},
 		guides:     map[int64]*sync.Mutex{},
 		reading:    map[int64]bool{},
+		woken:      map[int64]chan struct{}{},
 		maxBytes:   maxPlaylistBytes,
 		firstRetry: time.Minute,
 	}
@@ -242,6 +246,7 @@ func (r *Refresher) unreadable(ctx context.Context, src store.Source, err error)
 func (r *Refresher) loop(ctx context.Context, src source.Settings, id int64) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
+	woken := r.wokenBy(id)
 	refresh := time.Now()      // when the channels are due
 	var failingSince time.Time // zero while their refreshes work
 	retry := r.firstRetry
@@ -250,6 +255,7 @@ func (r *Refresher) loop(ctx context.Context, src source.Settings, id int64) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+		case <-woken:
 		}
 		worked := false
 		if !time.Now().Before(refresh) {
@@ -274,8 +280,12 @@ func (r *Refresher) loop(ctx context.Context, src source.Settings, id int64) {
 		// as usual. One that fails for longer gets its guide all the same,
 		// which may come from elsewhere.
 		if failingSince.IsZero() || time.Since(failingSince) >= r.guide.Retry {
-			worked = r.readGuide(ctx, src, id) || worked
-			if until, ok, err := r.guide.Wait(ctx, src, id); err == nil && ok {
+			until, ok, err := r.guide.Wait(ctx, src, id)
+			if err != nil || ok && until == 0 {
+				worked = r.readGuide(ctx, src, id) || worked
+				until, ok, err = r.guide.Wait(ctx, src, id)
+			}
+			if err == nil && ok {
 				// Not at once again, should a read have failed without
 				// a trace.
 				wait = min(wait, max(until, r.firstRetry))
@@ -289,6 +299,25 @@ func (r *Refresher) loop(ctx context.Context, src source.Settings, id int64) {
 			debug.FreeOSMemory()
 		}
 		timer.Reset(wait)
+	}
+}
+
+// wokenBy returns the channel on which a source's loop hears of a read of
+// its guide that it did not make.
+func (r *Refresher) wokenBy(id int64) chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.woken[id] == nil {
+		r.woken[id] = make(chan struct{}, 1)
+	}
+	return r.woken[id]
+}
+
+// wake makes a source's loop work out again when its guide is due.
+func (r *Refresher) wake(id int64) {
+	select {
+	case r.wokenBy(id) <- struct{}{}:
+	default:
 	}
 }
 
@@ -317,6 +346,7 @@ func (r *Refresher) RefreshNow(ctx context.Context, id int64) (store.CatalogChan
 		go func() {
 			defer r.background.Done()
 			r.readGuide(base, settings, id)
+			r.wake(id)
 		}()
 	}
 	return ch, nil
@@ -399,6 +429,7 @@ func (r *Refresher) ReadGuideNow(ctx context.Context, id int64) (guide.Result, e
 			defer unlock()
 			o.res, o.err = r.guide.Read(base, settings, id)
 		}()
+		r.wake(id)
 		// The guide is no longer marked as being read by the time the
 		// caller hears how the read went.
 		if o.err == nil {
