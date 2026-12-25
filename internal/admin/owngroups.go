@@ -25,12 +25,12 @@ import (
 
 // mergeRules returns the rules that a new lineup starts with for a choice
 // of how to merge the copies of a channel (D113): "" for none, or the
-// rules' "guide" or "name".
+// rules' "guide", "name" or "exact".
 func mergeRules(choice string) ([]rules.Rule, error) {
 	switch choice {
 	case "", "none":
 		return nil, nil
-	case rules.ByGuide, rules.ByName:
+	case rules.ByGuide, rules.ByName, rules.ByWholeName:
 		return []rules.Rule{{Action: rules.Merge, Copies: choice}}, nil
 	}
 	return nil, badEdit(http.StatusBadRequest, "bad_merge", "Merge the copies of a channel by their guide or by their names, or not at all.")

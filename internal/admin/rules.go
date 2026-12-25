@@ -114,8 +114,11 @@ func describeRule(r rules.Rule, sources map[int64]string) string {
 			what = "the channels"
 		}
 		same := "the same guide ID"
-		if r.Copies == rules.ByName {
-			same = "the same name, without quality words such as HD"
+		if r.Copies == rules.ByName || r.Copies == rules.ByWholeName {
+			same = "the same name"
+			if r.Copies == rules.ByName {
+				same += ", without quality words such as HD"
+			}
 			switch {
 			case r.Replace != "" && r.With == "":
 				same += ", once " + quote(r.Replace) + " is taken out"
@@ -352,7 +355,7 @@ func ruleForm(r *http.Request) rules.Rule {
 				rule.Sources = append(rule.Sources, id)
 			}
 		}
-		if rule.Copies == rules.ByName {
+		if rule.Copies == rules.ByName || rule.Copies == rules.ByWholeName {
 			rule.Replace, rule.With = r.PostFormValue("merge_replace"), r.PostFormValue("merge_with")
 		}
 	default:

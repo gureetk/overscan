@@ -35,8 +35,9 @@ var Actions = []string{Include, Exclude, Rename, Regroup, Renumber, Logo, Guide,
 
 // What a merge rule finds copies by (D113).
 const (
-	ByGuide = "guide" // the same guide ID
-	ByName  = "name"  // the same name, without its quality words
+	ByGuide     = "guide" // the same guide ID
+	ByName      = "name"  // the same name, without its quality words
+	ByWholeName = "exact" // the same name, quality words and all (D186)
 )
 
 // Limits.
@@ -75,9 +76,10 @@ type Rule struct {
 	From int `json:"from,omitempty" yaml:"from,omitempty"`
 	// For logo: the logo's address, http or https.
 	Logo string `json:"logo,omitempty" yaml:"logo,omitempty"`
-	// For merge: what copies have the same, ByGuide or ByName; with
-	// ByName, Replace and With change the names first. Prefer is a
-	// quality word that the copy to show first holds, if any.
+	// For merge: what copies have the same, ByGuide, ByName or
+	// ByWholeName; by either name, Replace and With change the names
+	// first. Prefer is a quality word that the copy to show first holds,
+	// if any.
 	Copies string `json:"copies,omitempty" yaml:"copies,omitempty"`
 	Prefer string `json:"prefer,omitempty" yaml:"prefer,omitempty"`
 	// For merge: the IDs of the sources whose copies to show first, in
@@ -233,14 +235,14 @@ func Check(r Rule) (Rule, error) {
 		}
 		keep.Minutes = r.Minutes
 	case Merge:
-		switch strings.ToLower(strings.TrimSpace(r.Copies)) {
+		switch copies := strings.ToLower(strings.TrimSpace(r.Copies)); copies {
 		case ByGuide:
 			if r.Replace != "" {
 				return Rule{}, bad("Text to replace applies to copies found by their names.")
 			}
 			keep.Copies = ByGuide
-		case ByName:
-			keep.Copies = ByName
+		case ByName, ByWholeName:
+			keep.Copies = copies
 			if r.Replace != "" {
 				if err := checkText("text to replace", r.Replace, maxPattern); err != nil {
 					return Rule{}, err
@@ -490,7 +492,10 @@ type Merger struct {
 // CompileMerge returns a checked merge rule's merger. By guide ID, the key
 // is the guide ID, whatever its case. By name, it is the name, changed as
 // the rule says, without its quality words, case, marks or spaces between
-// words, so that "Granite One HD" and "granite one (FHD)" are copies.
+// words, so that "Granite One HD" and "granite one (FHD)" are copies; by
+// whole name, its quality words count too. A number after a plus sign, as
+// in "Granite One +1", is a word of its own, since such a channel shows
+// another's programmes later.
 func CompileMerge(r Rule) (Merger, error) {
 	m := Merger{Prefers: func(Channel) bool { return false }}
 	if r.Prefer != "" && r.Prefer != Best {
@@ -509,15 +514,49 @@ func CompileMerge(r Rule) (Merger, error) {
 		change = rep
 	}
 	m.Key = func(c Channel) string {
-		var words []string
-		for _, w := range strings.FieldsFunc(change(c.Name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-			if _, quality := qualityTag(w); !quality {
+		var words, tags []string
+		for _, w := range nameWords(change(c.Name)) {
+			if _, quality := qualityTag(w); quality {
+				tags = append(tags, strings.ToLower(w))
+			} else {
 				words = append(words, strings.ToLower(w))
 			}
+		}
+		if len(words) == 0 {
+			return "" // nothing but a quality names no channel
+		}
+		if r.Copies == ByWholeName {
+			slices.Sort(tags)
+			words = append(words, tags...)
 		}
 		return strings.Join(words, " ")
 	}
 	return m, nil
+}
+
+// nameWords returns the words of a name, runs of letters and digits, with
+// the plus sign of a number that follows one.
+func nameWords(name string) []string {
+	var out []string
+	start := -1
+	runes := []rune(name)
+	for i, r := range runes {
+		plus := r == '+' && i+1 < len(runes) && unicode.IsDigit(runes[i+1])
+		switch in := inWord(r); {
+		case start >= 0 && (plus || !in):
+			out = append(out, string(runes[start:i]))
+			start = -1
+			if plus {
+				start = i
+			}
+		case start < 0 && (plus || in):
+			start = i
+		}
+	}
+	if start >= 0 {
+		out = append(out, string(runes[start:]))
+	}
+	return out
 }
 
 // ErrTooMany is the error for a lineup with as many rules as it may have.

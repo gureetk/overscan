@@ -1,0 +1,135 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The names and failover of a group of a lineup, or, for its groups that
+     have none of their own, of the lineup itself (D186): what is taken out
+     of the channels' names and put before them, which channels are the same
+     and in which order their sources play, and what that would show. */}}
+{{define "content"}}
+{{- $d := .Data}}
+<div id="names-main">
+<p class="crumbs"><a href="{{$d.View.In.URL 0}}">Live TV{{if $d.Several}}: {{$d.Lineup.Name}}{{end}}</a>{{if $d.Group}} › <a href="{{$d.View.URL 0}}">{{$d.Group.Name}}</a>{{end}}</p>
+<div class="page-head">
+  <div>
+    <h1>Names and failover of {{$d.What}}</h1>
+    <p class="lead">{{if $d.Group}}How the channels of {{$d.Group.Name}} are named, and which source plays first where several have the same channel. The channels stay as you set them here when sources change.{{else}}What holds for every group of the lineup {{$d.Lineup.Name}} that has nothing of its own set. A group's own is on its page, behind <em>Names and failover…</em>{{end}}</p>
+  </div>
+</div>
+{{template "alerts" .}}
+<form id="names-form" method="post" action="{{$d.Action}}" hx-post="{{$d.Action}}" hx-target="#names-main" hx-select="#names-main" hx-swap="outerHTML">
+  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+  <input type="hidden" name="back" value="{{$d.View.Back}}">
+  <section class="card" aria-labelledby="names-title">
+    <h2 id="names-title">Names</h2>
+    {{- if $d.LineupNames}}
+    <p><label class="check"><input type="checkbox" name="follow_names" value="1"{{if $d.FollowNames}} checked{{end}} hx-post="{{$d.Action}}" hx-vals='{"action": "preview"}' hx-trigger="input consume"> As the lineup says</label></p>
+    <p class="hint">For every group without its own, <a href="{{$d.View.NamesURL 0}}">the lineup</a> {{$d.LineupNames}}.</p>
+    {{- end}}
+    <fieldset class="field"{{if $d.FollowNames}} disabled{{end}}>
+      <legend class="sr">What happens to names</legend>
+      <div class="form-grid">
+        <div class="field">
+          <label for="n-remove">Texts to take out of names, one on each line</label>
+          <textarea id="n-remove" name="remove" rows="4" cols="48" maxlength="4000" placeholder="UK |">{{$d.Remove}}</textarea>
+          <p class="hint">Such as <code>UK |</code>, which makes <em>UK | Harbour News</em> plain <em>Harbour News</em>. Case and the spaces around marks do not count, and only whole words go. Between slashes, such as <code>/\s*\(.*\)$/</code>, a text is a regular expression.</p>
+        </div>
+        {{- if $d.Starts}}
+        <div class="field">
+          <span class="label" id="n-also">Many names start with</span>
+          <ul class="plain" role="group" aria-labelledby="n-also">
+            {{- range $d.Starts}}
+            <li><label class="check"><input type="checkbox" name="also" value="{{.Text}}"> {{.Text}} <span class="muted">{{count .Names}} {{plural .Names "name"}}</span></label></li>
+            {{- end}}
+          </ul>
+          <p class="hint">Tick one to take it out too.</p>
+        </div>
+        {{- end}}
+        <div class="field wide">
+          <label class="check"><input type="checkbox" name="prefix" value="1"{{if $d.Prefix}} checked{{end}}> Put the source's short name in front</label>
+          <p class="hint">As in <em>ONE | Harbour News</em>, so that you see which source a channel comes from.</p>
+        </div>
+      </div>
+      {{- if $d.Short}}
+      <div class="form-grid">
+        {{- range $d.Short}}
+        <div class="field">
+          <label for="n-short-{{.ID}}">Short name of {{.Name}}</label>
+          <input id="n-short-{{.ID}}" name="short-{{.ID}}" maxlength="{{$d.MaxShort}}" value="{{.Short}}" placeholder="{{.Name}}">
+        </div>
+        {{- end}}
+      </div>
+      <p class="hint">A source has one short name, the same in every lineup. Empty, its name stands in front.</p>
+      {{- end}}
+    </fieldset>
+  </section>
+
+  <section class="card" aria-labelledby="failover-title">
+    <h2 id="failover-title">The same channel more than once</h2>
+    {{- if $d.LineupFailover}}
+    <p><label class="check"><input type="checkbox" name="follow_failover" value="1"{{if $d.FollowFailover}} checked{{end}} hx-post="{{$d.Action}}" hx-vals='{"action": "preview"}' hx-trigger="input consume"> As the lineup says</label></p>
+    <p class="hint">For every group without its own, <a href="{{$d.View.NamesURL 0}}">the lineup</a> {{$d.LineupFailover}}.</p>
+    {{- end}}
+    <fieldset class="field"{{if $d.FollowFailover}} disabled{{end}}>
+      <legend class="sr">Failover</legend>
+      <div class="form-grid">
+        <div class="field">
+          <label for="n-copies">Channels are the same when</label>
+          <select id="n-copies" name="copies">
+            {{- range $d.CopiesOptions}}<option value="{{.Value}}"{{if eq .Value $d.Failover.Copies}} selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+        </div>
+        <div class="field">
+          <label for="n-prefer">Among the copies of one source, first</label>
+          <select id="n-prefer" name="prefer">
+            <option value="">The first in the lineup</option>
+            <option value="best"{{if eq $d.Failover.Prefer "best"}} selected{{end}}>The best picture seen</option>
+            {{- range $d.Qualities}}<option value="{{.}}"{{if eq . $d.Failover.Prefer}} selected{{end}}>The first in {{.}}</option>{{end}}
+          </select>
+        </div>
+        {{- if $d.Slots}}
+        <div class="field wide">
+          <span class="label" id="n-order">Order of sources</span>
+          <div class="source-order" role="group" aria-labelledby="n-order">
+            {{- range $i := $d.Slots}}{{$at := $d.SourceAt $i}}
+            <select name="first_source" aria-label="{{if $i}}Then{{else}}First{{end}}, place {{inc $i}}">
+              <option value="">{{if $i}}Then…{{else}}First…{{end}}</option>
+              {{- range $d.Sources}}<option value="{{.ID}}"{{if eq .ID $at}} selected{{end}}>{{inc $i}}. {{.Name}}</option>{{end}}
+            </select>
+            {{- end}}
+          </div>
+        </div>
+        {{- end}}
+      </div>
+      <p class="hint">The same channels show as one. It plays the first of them, and when that does not start, the next, and so on. Sources without a place come after those that have one. Names are compared once the texts above are out, whatever their case or accents.</p>
+    </fieldset>
+    <div class="form-buttons">
+      <button type="submit" class="primary">Save</button>
+      <button type="submit" name="action" value="preview" class="js-hide">Preview</button>
+      <a class="button" href="{{$d.View.URL 0}}">Back to {{if $d.Group}}{{$d.Group.Name}}{{else}}the lineup{{end}}</a>
+    </div>
+  </section>
+
+  <section class="card" id="names-preview" aria-labelledby="preview-title" hx-post="{{$d.Action}}" hx-trigger="input delay:500ms from:#names-form" hx-include="#names-form" hx-vals='{"action": "preview"}' hx-target="this" hx-select="#names-preview" hx-swap="outerHTML" hx-sync="this:replace">
+    <h2 id="preview-title">How it looks</h2>
+    {{- if $d.PreviewBad}}
+    <p class="alert error">{{$d.PreviewBad}}</p>
+    {{- else if $d.Rows}}
+    <p class="hint" role="status">{{count $d.Channels}} {{plural $d.Channels "channel"}}{{if $d.Backed}}, {{count $d.Backed}} with a backup; {{count $d.Copies}} {{if eq $d.Copies 1}}copy hides{{else}}copies hide{{end}} behind {{if eq $d.Backed 1}}it{{else}}them{{end}}{{end}}. Nothing changes until you save.{{if $d.More}} The first {{len $d.Rows}} show here.{{end}}</p>
+    <div class="table-wrap">
+    <table class="list">
+      <thead><tr><th>Name</th><th>Plays, in order</th></tr></thead>
+      <tbody>
+        {{- range $d.Rows}}
+        <tr{{if .Hidden}} class="is-hidden"{{end}}>
+          <td>{{.Name}}{{if .Hidden}} <span class="badge">{{template "i-eye-off"}}Hidden</span>{{end}}</td>
+          <td>{{if .Plays}}<ol class="plain"><li>{{.Source}}: {{.ChannelName}}</li>{{range .Plays}}<li>{{.}}</li>{{end}}</ol>{{else}}{{.Source}}: {{.ChannelName}}{{end}}</td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+    </div>
+    {{- else}}
+    <p class="empty">No channels here yet{{if $d.Group}}: choose the categories that {{$d.Group.Name}} takes first{{end}}.</p>
+    {{- end}}
+  </section>
+</form>
+</div>
+{{end}}

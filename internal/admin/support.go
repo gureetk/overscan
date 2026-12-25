@@ -582,6 +582,28 @@ func (a *Admin) bundleLineup(ctx context.Context, _ time.Time) (string, error) {
 		}
 	}
 	fmt.Fprintf(&b, "Groups with a first number in the household's lineup: %d\n", numbered)
+	// What lineups and groups do with names and failover (D186), without
+	// the texts, which can hold what a provider calls its channels.
+	names, failover := 0, 0
+	for _, l := range lineups {
+		sets := []store.GroupSettings{l.Settings}
+		gs, err := a.store.LineupGroups(ctx, l.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, g := range gs {
+			sets = append(sets, g.Settings)
+		}
+		for _, set := range sets {
+			if set.ChangesNames() {
+				names++
+			}
+			if set.FailsOver() {
+				failover++
+			}
+		}
+	}
+	fmt.Fprintf(&b, "Lineups and groups that change names: %d; that make copies of a channel one: %d\n", names, failover)
 	failing, held, err := a.store.HealthCounts(ctx)
 	if err != nil {
 		return "", err

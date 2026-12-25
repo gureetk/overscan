@@ -13,15 +13,21 @@ import (
 // again.
 func withLaterColumns(t *testing.T, s *Store, fill func()) {
 	t.Helper()
-	columns := []string{"folded", "poster_found", "poster_shown"}
+	columns := [][3]string{
+		{"titles", "folded", "TEXT NOT NULL DEFAULT ''"},
+		{"titles", "poster_found", "TEXT NOT NULL DEFAULT ''"},
+		{"titles", "poster_shown", "TEXT NOT NULL DEFAULT ''"},
+		{"lineups", "names", "TEXT"}, {"lineups", "failover", "TEXT"},
+		{"lineup_groups", "names", "TEXT"}, {"lineup_groups", "failover", "TEXT"},
+	}
 	for _, c := range columns {
-		if _, err := s.db.Exec("ALTER TABLE titles ADD COLUMN " + c + " TEXT NOT NULL DEFAULT ''"); err != nil {
+		if _, err := s.db.Exec("ALTER TABLE " + c[0] + " ADD COLUMN " + c[1] + " " + c[2]); err != nil {
 			t.Fatal(err)
 		}
 	}
 	fill()
 	for _, c := range columns {
-		if _, err := s.db.Exec("ALTER TABLE titles DROP COLUMN " + c); err != nil {
+		if _, err := s.db.Exec("ALTER TABLE " + c[0] + " DROP COLUMN " + c[1]); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -325,11 +325,18 @@ type apiGroup struct {
 	NumbersFrom *int               `json:"numbers_from"`
 	Transcode   apiTranscode       `json:"transcode"`
 	Categories  []apiGroupCategory `json:"categories"`
+	// Names and Failover are its own (D186); null where it does as its
+	// lineup says. Backed counts its shown channels that have copies as
+	// backups.
+	Names    *apiNames    `json:"names"`
+	Failover *apiFailover `json:"failover"`
+	Backed   int          `json:"backed"`
 }
 
 func groupBody(g store.LineupGroup) apiGroup {
 	out := apiGroup{ID: g.ID, Name: g.Name, Hidden: g.Hidden, Locked: g.Locked, Edited: g.Edited, Channels: g.Channels,
-		Shown: g.Shown, Transcode: transcodeBody(g.Transcode), Categories: []apiGroupCategory{}}
+		Shown: g.Shown, Transcode: transcodeBody(g.Transcode), Categories: []apiGroupCategory{}, Backed: g.Backed}
+	out.Names, out.Failover = settingsBody(g.Settings)
 	if g.FirstNumber > 0 {
 		out.FirstNumber = &g.FirstNumber
 	}
@@ -518,13 +525,21 @@ func (a *Admin) apiChangeGroup(w http.ResponseWriter, r *http.Request, _ store.A
 		NumbersFrom *int    `json:"numbers_from"`
 		// Transcode is what is transcoded of its channels (D147).
 		Transcode json.RawMessage `json:"transcode"`
+		// Its channels' names and failover (D186).
+		apiSettingsChange
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if body.Name == nil && body.Hidden == nil && body.Locked == nil && body.NumbersFrom == nil && body.Transcode == nil {
-		apiError(w, http.StatusBadRequest, "bad_json", "Say what to change: name, hidden, locked, numbers_from or transcode.")
+	if body.Name == nil && body.Hidden == nil && body.Locked == nil && body.NumbersFrom == nil && body.Transcode == nil && !body.given() {
+		apiError(w, http.StatusBadRequest, "bad_json", "Say what to change: name, hidden, locked, numbers_from, transcode, names or failover.")
 		return
+	}
+	if body.given() {
+		change, err := body.change()
+		if a.editAnswer(w, err) || a.editAnswer(w, a.changeSettings(r.Context(), id, change)) {
+			return
+		}
 	}
 	if body.Transcode != nil {
 		t, err := readTranscode(body.Transcode)

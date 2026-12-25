@@ -71,7 +71,7 @@ func (s *Store) LineupRules(ctx context.Context, lineupID int64) ([]LineupRule, 
 				if err != nil {
 					return err
 				}
-				for _, g := range copiesOf(entries, matched, merger) {
+				for _, g := range copiesOf(entries, matched, func(i int) string { return merger.Key(entries[i].ch) }) {
 					r.CopiesMerged += len(g) - 1
 					r.ChannelsMerged++
 				}
@@ -140,7 +140,8 @@ func ruleSource(ctx context.Context, tx *sql.Tx, r rules.Rule) error {
 }
 
 // dropSourceRules removes a lineup's rules that name a source that is gone,
-// since a new source can take its ID, and runs those left.
+// since a new source can take its ID, and runs those left: the copy of a
+// channel that showed may have been the source's.
 func dropSourceRules(ctx context.Context, tx *sql.Tx, lineupID, sourceID int64) error {
 	// A merge rule that puts the source in its order of sources (D137)
 	// stays, without it.
@@ -186,14 +187,14 @@ func dropSourceRules(ctx context.Context, tx *sql.Tx, lineupID, sourceID int64) 
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		if err == nil && len(merges) > 0 {
-			return applyRules(ctx, tx, lineupID)
-		}
+	n, err := res.RowsAffected()
+	if err != nil {
 		return err
 	}
-	if err := orderRules(ctx, tx, lineupID, 0, 0); err != nil {
-		return err
+	if n > 0 {
+		if err := orderRules(ctx, tx, lineupID, 0, 0); err != nil {
+			return err
+		}
 	}
 	return applyRules(ctx, tx, lineupID)
 }
@@ -366,6 +367,7 @@ type ruleEntry struct {
 	// merge rules, which show the copy that devices see first (D113).
 	handHidden sql.NullInt64
 	handGroup  sql.NullInt64
+	handName   string // "" if none
 	enabled    bool
 	// held is set when its channel is hidden until it plays again, and rank
 	// says how good a copy its stream was when last seen (D138).
@@ -381,7 +383,7 @@ func ruleEntries(ctx context.Context, tx *sql.Tx, lineupID int64) ([]ruleEntry, 
 		SELECT e.id, c.id, COALESCE(e.number, 0), e.pinned, c.missing_since IS NOT NULL OR NOT `+takenEntry+`,
 			c.source_id, c.position, COALESCE(k.name, ''), c.name, c.xmltv_id,
 			e.rule_hidden, e.rule_name, e.rule_group_id, e.rule_logo, e.rule_pinned, e.rule_guide_id, e.rule_guide_shift,
-			e.hidden, e.group_id, s.enabled, COALESCE(hh.held, 0), COALESCE(hh.height, 0), COALESCE(hh.interlaced, 0),
+			e.hidden, e.group_id, COALESCE(e.name, ''), s.enabled, COALESCE(hh.held, 0), COALESCE(hh.height, 0), COALESCE(hh.interlaced, 0),
 			COALESCE(hh.frame_rate, 0), COALESCE(hh.dynamic_range, '')
 		FROM lineup_entries e JOIN channels c ON c.id = e.channel_id JOIN sources s ON s.id = c.source_id`+takenJoins+`
 			LEFT JOIN channel_health hh ON hh.channel_id = c.id
@@ -397,7 +399,7 @@ func ruleEntries(ctx context.Context, tx *sql.Tx, lineupID int64) ([]ruleEntry, 
 		if err := rows.Scan(&e.id, &e.channel, &e.number, &e.pinned, &e.missing, &e.source, &e.position,
 			&e.ch.Category, &e.ch.Name, &e.ch.Guide,
 			&e.hidden, &e.name, &e.groupID, &e.logo, &e.rulePinned, &e.guide, &e.shift,
-			&e.handHidden, &e.handGroup, &e.enabled, &e.held, &d.Height, &d.Interlaced, &d.FrameRate, &d.DynamicRange); err != nil {
+			&e.handHidden, &e.handGroup, &e.handName, &e.enabled, &e.held, &d.Height, &d.Interlaced, &d.FrameRate, &d.DynamicRange); err != nil {
 			return nil, err
 		}
 		e.rank = d.Rank()
@@ -416,16 +418,21 @@ func applyRules(ctx context.Context, tx *sql.Tx, lineupID int64) error {
 	return numberGroups(ctx, tx, lineupID)
 }
 
-// runRules runs a lineup's rules: it works out what they do to each
-// entry, writes what changed, numbers what they number, and removes the
-// groups that only they made and that nothing is in any more.
+// runRules runs a lineup's rules, then its groups' settings (D186): it
+// works out what they do to each entry, writes what changed, numbers what
+// the rules number, and removes the groups that only they made and that
+// nothing is in any more.
 func runRules(ctx context.Context, tx *sql.Tx, lineupID int64) error {
 	list, err := lineupRules(ctx, tx, lineupID)
 	if err != nil {
 		return err
 	}
-	if len(list) == 0 {
-		// Without rules, nothing of theirs is left.
+	own, settings, err := lineupSettings(ctx, tx, lineupID)
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 && len(settings) == 0 && own == (GroupSettings{}) {
+		// Without either, nothing of theirs is left.
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE lineup_entries SET rule_hidden = NULL, rule_name = NULL, rule_group_id = NULL, rule_logo = NULL,
 				rule_pinned = 0, rule_guide_id = NULL, rule_guide_shift = NULL
@@ -445,19 +452,54 @@ func runRules(ctx context.Context, tx *sql.Tx, lineupID int64) error {
 	if err != nil {
 		return err
 	}
-
-	type effect struct {
-		hidden sql.NullInt64
-		name   sql.NullString
-		group  string // the name of the group a rule moves it to, "" if none
-		logo   sql.NullString
-		guide  sql.NullInt64
-		shift  sql.NullInt64
+	effects, numberings, groups, err := workOutRules(ctx, tx, lineupID, list, entries)
+	if err != nil {
+		return err
 	}
+	if len(settings) > 0 || own != (GroupSettings{}) {
+		if err := runGroupSettings(ctx, tx, lineupID, own, settings, entries, effects, groups); err != nil {
+			return err
+		}
+	}
+
+	update, err := tx.PrepareContext(ctx, `UPDATE lineup_entries
+		SET rule_hidden = ?, rule_name = ?, rule_group_id = ?, rule_logo = ?, rule_guide_id = ?, rule_guide_shift = ?
+		WHERE id = ?`)
+	if err != nil {
+		return err
+	}
+	defer update.Close()
+	for i, e := range entries {
+		ef := effects[i]
+		var group sql.NullInt64
+		if ef.group != "" {
+			group = sql.NullInt64{Int64: groups[ef.group], Valid: true}
+		}
+		if ef.hidden == e.hidden && ef.name == e.name && group == e.groupID && ef.logo == e.logo &&
+			ef.guide == e.guide && ef.shift == e.shift {
+			continue
+		}
+		if _, err := update.ExecContext(ctx, ef.hidden, ef.name, group, ef.logo, ef.guide, ef.shift, e.id); err != nil {
+			return err
+		}
+	}
+	if err := writeRuleBackups(ctx, tx, lineupID, entries, effects); err != nil {
+		return err
+	}
+	if err := numberByRules(ctx, tx, lineupID, entries, numberings); err != nil {
+		return err
+	}
+	return removeEmptyGroups(ctx, tx, lineupID)
+}
+
+// workOutRules returns what a lineup's rules do to its entries, what they
+// number, and the IDs of the groups that they move entries to, by name,
+// which it makes if the lineup has none of that name.
+func workOutRules(ctx context.Context, tx *sql.Tx, lineupID int64, list []LineupRule, entries []ruleEntry) (
+	effects []ruleEffect, numberings []numbering, groups map[string]int64, err error) {
+	fail := func(err error) ([]ruleEffect, []numbering, map[string]int64, error) { return nil, nil, nil, err }
 	var guides *guideNames
-	effects := make([]effect, len(entries))
-	var numberings []numbering
-	backups := make([][]int64, len(entries)) // the channels that merge rules make an entry's backups
+	effects = make([]ruleEffect, len(entries))
 	var seen *groupVisibility
 	for _, r := range list {
 		if r.Off {
@@ -465,7 +507,7 @@ func runRules(ctx context.Context, tx *sql.Tx, lineupID int64) error {
 		}
 		m, err := rules.Compile(r.Match)
 		if err != nil {
-			return fmt.Errorf("rule %d: %w", r.ID, err)
+			return fail(fmt.Errorf("rule %d: %w", r.ID, err))
 		}
 		var rename rules.Renamer
 		var merger rules.Merger
@@ -484,7 +526,7 @@ func runRules(ctx context.Context, tx *sql.Tx, lineupID int64) error {
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("rule %d: %w", r.ID, err)
+			return fail(fmt.Errorf("rule %d: %w", r.ID, err))
 		}
 		var matched []int
 		for i, e := range entries {
@@ -494,9 +536,9 @@ func runRules(ctx context.Context, tx *sql.Tx, lineupID int64) error {
 			ef := &effects[i]
 			switch r.Action {
 			case rules.Include:
-				ef.hidden = sql.NullInt64{Int64: 0, Valid: true}
+				ef.hidden, ef.merged = sql.NullInt64{Int64: 0, Valid: true}, false
 			case rules.Exclude:
-				ef.hidden = sql.NullInt64{Int64: 1, Valid: true}
+				ef.hidden, ef.merged = sql.NullInt64{Int64: 1, Valid: true}, false
 			case rules.Rename:
 				name := e.ch.Name
 				if ef.name.Valid {
@@ -525,49 +567,14 @@ func runRules(ctx context.Context, tx *sql.Tx, lineupID int64) error {
 		case rules.Renumber:
 			numberings = append(numberings, numbering{from: r.From, entries: matched})
 		case rules.Merge:
-			// A source's place in the rule's order of sources (D137); those
-			// it does not name come after them.
-			place := map[int64]int{}
-			for i, id := range r.Sources {
-				place[id] = i + 1
-			}
-			placeOf := func(i int) int {
-				if p, ok := place[entries[i].source]; ok {
-					return p
-				}
-				return len(r.Sources) + 1
-			}
-			for _, g := range copiesOf(entries, matched, merger) {
-				// The copy that devices see comes first, then one of the
-				// source that the rule puts first, then one of the quality
-				// that it prefers, then the lineup's order.
-				seenFirst := func(i int) int {
-					if seen.shows(entries[i], effects[i].hidden) && !entries[i].held {
-						return 0
-					}
-					return 1
-				}
-				preferred := func(i int) int {
-					switch {
-					case r.Prefer == rules.Best:
-						return -entries[i].rank
-					case merger.Prefers(entries[i].ch):
-						return 0
-					}
-					return 1
-				}
-				slices.SortStableFunc(g, func(a, b int) int {
-					x, y := entries[a], entries[b]
-					return cmp.Or(cmp.Compare(seenFirst(a), seenFirst(b)), cmp.Compare(placeOf(a), placeOf(b)),
-						cmp.Compare(preferred(a), preferred(b)), compareNumbers(x.number, y.number),
-						cmp.Compare(x.source, y.source), cmp.Compare(x.position, y.position))
-				})
-				backups[g[0]] = backups[g[0]][:0]
+			for _, g := range copiesOf(entries, matched, func(i int) string { return merger.Key(entries[i].ch) }) {
+				orderCopies(g, entries, r.Rule, merger, func(i int) bool { return seen.shows(entries[i], effects[i].hidden) })
+				first := &effects[g[0]]
+				first.backups = nil
 				for _, i := range g[1:] {
-					effects[i].hidden = sql.NullInt64{Int64: 1, Valid: true}
-					backups[i] = nil
-					if len(backups[g[0]]) < MaxBackups {
-						backups[g[0]] = append(backups[g[0]], entries[i].channel)
+					effects[i].merge(g[0])
+					if len(first.backups) < MaxBackups {
+						first.backups = append(first.backups, entries[i].channel)
 					}
 				}
 			}
@@ -576,7 +583,7 @@ func runRules(ctx context.Context, tx *sql.Tx, lineupID int64) error {
 
 	// The groups that rules move channels to: the lineup's group of that
 	// name, whatever its case, or else a new one.
-	groups := map[string]int64{}
+	groups = map[string]int64{}
 	for _, ef := range effects {
 		if ef.group == "" {
 			continue
@@ -593,46 +600,19 @@ func runRules(ctx context.Context, tx *sql.Tx, lineupID int64) error {
 				lineupID, ef.group).Scan(&id)
 		}
 		if err != nil {
-			return err
+			return fail(err)
 		}
 		groups[ef.group] = id
 	}
-
-	update, err := tx.PrepareContext(ctx, `UPDATE lineup_entries
-		SET rule_hidden = ?, rule_name = ?, rule_group_id = ?, rule_logo = ?, rule_guide_id = ?, rule_guide_shift = ?
-		WHERE id = ?`)
-	if err != nil {
-		return err
-	}
-	defer update.Close()
-	for i, e := range entries {
-		ef := effects[i]
-		var group sql.NullInt64
-		if ef.group != "" {
-			group = sql.NullInt64{Int64: groups[ef.group], Valid: true}
-		}
-		if ef.hidden == e.hidden && ef.name == e.name && group == e.groupID && ef.logo == e.logo &&
-			ef.guide == e.guide && ef.shift == e.shift {
-			continue
-		}
-		if _, err := update.ExecContext(ctx, ef.hidden, ef.name, group, ef.logo, ef.guide, ef.shift, e.id); err != nil {
-			return err
-		}
-	}
-	if err := writeRuleBackups(ctx, tx, lineupID, entries, backups); err != nil {
-		return err
-	}
-	if err := numberByRules(ctx, tx, lineupID, entries, numberings); err != nil {
-		return err
-	}
-	return removeEmptyGroups(ctx, tx, lineupID)
+	return effects, numberings, groups, nil
 }
 
-// copiesOf groups the entries that a merge rule matched, as indexes into
-// entries, by what its copies have the same: the groups of two or more,
-// each in the lineup's order. Channels that their sources no longer list,
-// or whose sources are off, are no one's copies.
-func copiesOf(entries []ruleEntry, matched []int, merger rules.Merger) [][]int {
+// copiesOf groups the entries that a merge rule matched, or that a group
+// holds, as indexes into entries, by what copies have the same, as key
+// gives it: the groups of two or more, each in the lineup's order. Channels
+// that their sources no longer list, or whose sources are off, are no one's
+// copies.
+func copiesOf(entries []ruleEntry, matched []int, key func(i int) string) [][]int {
 	byKey := map[string][]int{}
 	var keys []string
 	for _, i := range matched {
@@ -640,18 +620,18 @@ func copiesOf(entries []ruleEntry, matched []int, merger rules.Merger) [][]int {
 		if e.missing || !e.enabled {
 			continue
 		}
-		key := merger.Key(e.ch)
-		if key == "" {
+		k := key(i)
+		if k == "" {
 			continue
 		}
-		if _, ok := byKey[key]; !ok {
-			keys = append(keys, key)
+		if _, ok := byKey[k]; !ok {
+			keys = append(keys, k)
 		}
-		byKey[key] = append(byKey[key], i)
+		byKey[k] = append(byKey[k], i)
 	}
 	var out [][]int
-	for _, key := range keys {
-		if g := byKey[key]; len(g) > 1 {
+	for _, k := range keys {
+		if g := byKey[k]; len(g) > 1 {
 			out = append(out, g)
 		}
 	}
@@ -723,21 +703,26 @@ func loadGroupVisibility(ctx context.Context, tx *sql.Tx, lineupID int64) (*grou
 // and the rules so far have it: shown or hidden by hand, else by a rule,
 // else as its group is.
 func (g *groupVisibility) shows(e ruleEntry, ruleHidden sql.NullInt64) bool {
+	if e.handGroup.Valid {
+		return g.showsIn(e.handGroup.Int64, e, ruleHidden)
+	}
+	return g.showsIn(g.categories[categoryKey{e.source, e.ch.Category}], e, ruleHidden)
+}
+
+// showsIn is shows for an entry in a group, 0 for none.
+func (g *groupVisibility) showsIn(group int64, e ruleEntry, ruleHidden sql.NullInt64) bool {
 	switch {
 	case e.handHidden.Valid:
 		return e.handHidden.Int64 == 0
 	case ruleHidden.Valid:
 		return ruleHidden.Int64 == 0
-	case e.handGroup.Valid:
-		return !g.hidden[e.handGroup.Int64]
 	}
-	group, ok := g.categories[categoryKey{e.source, e.ch.Category}]
-	return !ok || !g.hidden[group]
+	return !g.hidden[group]
 }
 
 // writeRuleBackups stores the backups that merge rules give a lineup's
 // entries, where they changed.
-func writeRuleBackups(ctx context.Context, tx *sql.Tx, lineupID int64, entries []ruleEntry, backups [][]int64) error {
+func writeRuleBackups(ctx context.Context, tx *sql.Tx, lineupID int64, entries []ruleEntry, effects []ruleEffect) error {
 	have := map[int64][]int64{}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT b.entry_id, b.channel_id FROM lineup_entry_rule_backups b JOIN lineup_entries e ON e.id = b.entry_id
@@ -758,13 +743,13 @@ func writeRuleBackups(ctx context.Context, tx *sql.Tx, lineupID int64, entries [
 		return err
 	}
 	for i, e := range entries {
-		if slices.Equal(backups[i], have[e.id]) {
+		if slices.Equal(effects[i].backups, have[e.id]) {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM lineup_entry_rule_backups WHERE entry_id = ?", e.id); err != nil {
 			return err
 		}
-		for n, channel := range backups[i] {
+		for n, channel := range effects[i].backups {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO lineup_entry_rule_backups (entry_id, position, channel_id) VALUES (?, ?, ?)",
 				e.id, n+1, channel); err != nil {
 				return err

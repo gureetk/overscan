@@ -1574,8 +1574,10 @@ paths:
                   description: Start empty, holding only what its groups take; not with `copy_of`.
                 merge:
                   type: string
-                  enum: ["", guide, name]
-                  description: With `own_groups`, merge the copies of a channel from the start, by their guide or by their names.
+                  enum: ["", guide, name, exact]
+                  description: >-
+                    With `own_groups`, merge the copies of a channel from the start, by their guide, by their names
+                    without quality words, or by their whole names.
       responses:
         "201":
           description: The new lineup.
@@ -1675,7 +1677,10 @@ paths:
     patch:
       tags: [lineups]
       operationId: renameLineup
-      summary: Rename a lineup
+      summary: Rename a lineup, or set its groups' names and failover
+      description: >-
+        `names` and `failover` hold for the lineup's groups that have none of their own, and for its channels in no
+        group (D186); null for nothing, and left out to keep them.
       security:
         - session: []
           csrf: []
@@ -1686,11 +1691,14 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [name]
               properties:
                 name:
                   type: string
                   maxLength: 50
+                names:
+                  $ref: "#/components/schemas/Names"
+                failover:
+                  $ref: "#/components/schemas/Failover"
       responses:
         "200":
           description: The lineup.
@@ -1805,7 +1813,8 @@ paths:
         after its last; numbers set by hand or by a rule, and other groups'
         numbers, stay where they are, and a channel hidden on its own gives
         its number up. 0 takes the first number away, and the channels keep
-        their numbers.
+        their numbers. `names` and `failover` are the group's own (D186);
+        null does as the lineup says, and left out, they stay.
       security:
         - session: []
           csrf: []
@@ -1830,6 +1839,10 @@ paths:
                   maximum: 999999
                 transcode:
                   $ref: "#/components/schemas/Transcode"
+                names:
+                  $ref: "#/components/schemas/Names"
+                failover:
+                  $ref: "#/components/schemas/Failover"
       responses:
         "200":
           $ref: "#/components/responses/Group"
@@ -1996,6 +2009,93 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/Group"
+        "400":
+          $ref: "#/components/responses/EditMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+  /lineup/groups/{id}/preview:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+      - $ref: "#/components/parameters/Lineup"
+    post:
+      tags: [lineup]
+      operationId: previewGroup
+      summary: Preview a group's names and failover
+      description: >-
+        What the channels would be called, and in which order they would play, with these settings in place of
+        those saved (D186). It saves nothing. What the body leaves out is as saved, and null is as in the change
+        that saves it. The first 1,000 channels.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                names:
+                  $ref: "#/components/schemas/Names"
+                failover:
+                  $ref: "#/components/schemas/Failover"
+      responses:
+        "200":
+          description: The channels.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NamesPreview"
+        "400":
+          $ref: "#/components/responses/EditMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+  /lineup/preview:
+    parameters:
+      - $ref: "#/components/parameters/Lineup"
+    post:
+      tags: [lineup]
+      operationId: previewLineup
+      summary: Preview the names and failover of a lineup
+      description: >-
+        What the channels would be called, and in which order they would play, with these settings in place of
+        those saved (D186). It saves nothing. What the body leaves out is as saved, and null is as in the change
+        that saves it. The first 1,000 channels.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                names:
+                  $ref: "#/components/schemas/Names"
+                failover:
+                  $ref: "#/components/schemas/Failover"
+      responses:
+        "200":
+          description: The channels.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NamesPreview"
         "400":
           $ref: "#/components/responses/EditMistake"
         "401":
@@ -5039,9 +5139,116 @@ components:
         replace:
           type: string
           maxLength: 200
+    Names:
+      type: [object, "null"]
+      description: >-
+        What happens to channels' names (D186), after the lineup's rules. A name set by hand stays as it is. As
+        answered, null says nothing of its own.
+      additionalProperties: false
+      properties:
+        remove:
+          type: array
+          maxItems: 20
+          description: >-
+            Texts to take out of the names, such as `UK |`, as whole words, whatever their case and with or without
+            the spaces around their marks; between slashes, a regular expression. A name that would be empty stays.
+          items:
+            type: string
+            maxLength: 200
+        prefix:
+          type: boolean
+          description: Put the source's short name before the name, as in `ONE | Harbour News`, or its name if it has none.
+    Failover:
+      type: [object, "null"]
+      description: >-
+        Which channels of a group are the same (D186). They show as one, which plays the first, and the next when
+        that does not start; five at most play after it. As answered, null says nothing of its own.
+      additionalProperties: false
+      properties:
+        copies:
+          type: string
+          enum: [none, exact, name, guide]
+          description: >-
+            `none`: each channel stays on its own; `exact`: those with the same name; `name`: those with the same
+            name but for quality words such as HD; `guide`: those with the same guide ID. Names are compared after
+            `names` takes texts out, whatever their case and accents, and without the source's short name.
+        sources:
+          type: array
+          maxItems: 20
+          description: The IDs of the sources to play first, in that order. Those left out come after them.
+          items:
+            type: integer
+        prefer:
+          type: string
+          enum: ["", SD, HD, FHD, UHD, 4K, 8K, HEVC, H264, H265, 1080p, 720p, 50fps, 60fps, best]
+          description: Among the copies of one source, the quality to play first, or the best picture seen (D138).
+    NamesPreview:
+      type: object
+      required: [channels, total, copies, name_marks]
+      properties:
+        channels:
+          type: array
+          description: The channels in the lineup's order, without the copies that would be others' backups.
+          items:
+            type: object
+            required: [id, group_id, name, channel_name, source_id, source, hidden, backups]
+            properties:
+              id:
+                type: integer
+                description: The lineup entry's ID.
+              group_id:
+                type: [integer, "null"]
+              name:
+                type: string
+                description: As devices would see it.
+              channel_name:
+                type: string
+                description: As its source names it.
+              source_id:
+                type: integer
+              source:
+                type: string
+              hidden:
+                type: boolean
+                description: Devices would not see it.
+              backups:
+                type: array
+                description: The copies that play when its stream does not start, in order; those picked by hand come before them.
+                items:
+                  type: object
+                  required: [channel_id, channel_name, source_id, source]
+                  properties:
+                    channel_id:
+                      type: integer
+                    channel_name:
+                      type: string
+                    source_id:
+                      type: integer
+                    source:
+                      type: string
+        total:
+          type: integer
+          description: How many channels there are.
+        copies:
+          type: integer
+          description: How many copies hide behind them.
+        name_marks:
+          type: array
+          maxItems: 5
+          description: What many of the names would still start with, to offer as texts to take out.
+          items:
+            type: object
+            required: [text, names]
+            properties:
+              text:
+                type: string
+                examples: ["UK |"]
+              names:
+                type: integer
+                description: How many names start with it.
     LineupSummary:
       type: object
-      required: [id, name, created_at, own_groups, accounts, viewers, shown, rules]
+      required: [id, name, created_at, own_groups, accounts, viewers, shown, rules, names, failover]
       properties:
         id:
           type: integer
@@ -5086,6 +5293,10 @@ components:
         shown:
           type: integer
           description: How many channels it shows.
+        names:
+          $ref: "#/components/schemas/Names"
+        failover:
+          $ref: "#/components/schemas/Failover"
         rules:
           type: integer
           description: How many rules it has (D107), on or off.
@@ -5939,7 +6150,7 @@ components:
           description: Its own setting.
     Group:
       type: object
-      required: [id, name, hidden, locked, edited, channels, shown, first_number, transcode, categories]
+      required: [id, name, hidden, locked, edited, channels, shown, first_number, transcode, categories, names, failover, backed]
       properties:
         id:
           type: integer
@@ -5970,6 +6181,13 @@ components:
           allOf:
             - $ref: "#/components/schemas/Transcode"
           description: What is transcoded of its channels that say nothing of their own (D147); as needed follows live TV's.
+        names:
+          $ref: "#/components/schemas/Names"
+        failover:
+          $ref: "#/components/schemas/Failover"
+        backed:
+          type: integer
+          description: How many of the channels that devices see have copies as backups, from its failover or a merge rule.
         categories:
           type: array
           items:
@@ -6088,8 +6306,10 @@ components:
         rules:
           type: array
           description: >-
-            What the lineup's rules do to it, by their actions (D107), even
-            where the administrator's own edits win over them.
+            What the lineup's rules do to it, by their actions (D107), and as
+            `rename`, `exclude` and `merge` what its group's names and
+            failover do (D186), even where the administrator's own edits win
+            over them.
           items:
             $ref: "#/components/schemas/RuleAction"
         backups:
@@ -6207,12 +6427,12 @@ components:
           description: For `timeshift`, how many minutes later the guide's times show, or earlier below 0; not 0.
         copies:
           type: string
-          enum: [guide, name]
+          enum: [guide, name, exact]
           description: >-
             For `merge`, what copies of a channel have the same: their guide
             ID, whatever its case, or their names, without quality words such
-            as HD, case, marks and spaces, after `replace` is replaced by
-            `with` if given.
+            as HD, case, marks and spaces, or for `exact` with those words
+            (D186), after `replace` is replaced by `with` if given.
         prefer:
           type: string
           enum: [SD, HD, FHD, UHD, 4K, 8K, HEVC, H264, H265, 1080p, 720p, 50fps, 60fps]
@@ -6288,7 +6508,7 @@ components:
           type: integer
         copies:
           type: string
-          enum: [guide, name]
+          enum: [guide, name, exact]
         prefer:
           type: string
         sources:
@@ -6747,7 +6967,7 @@ components:
     Source:
       type: object
       required: [id, name, type, host, address, enabled, max_connections, refresh_seconds, user_agent, numbers,
-        new_categories_hidden, guide_logos, poster_lookup, public_only, channels, refreshed_at, refresh_error, stream_limit, account, guide,
+        new_categories_hidden, guide_logos, poster_lookup, public_only, short_name, channels, refreshed_at, refresh_error, stream_limit, account, guide,
         films, series, posters, categories]
       properties:
         id:
@@ -6818,6 +7038,11 @@ components:
             Whether every request for the source may reach public addresses
             only (D121): none on the server's own networks. Always false for
             a folder.
+        short_name:
+          type: string
+          description: >-
+            What groups put before its channels' names (D186); empty for its
+            name.
         channels:
           type: integer
           description: The channels it lists now; 0 for a Jellyfin or a Plex source or a folder.
@@ -7474,6 +7699,13 @@ components:
           description: >-
             Keep every request for the source to public addresses (D121);
             ignored for a folder.
+        short_name:
+          type: string
+          maxLength: 20
+          description: >-
+            What groups put before its channels' names (D186); empty for its
+            name. `bad_short_name` if it is too long or holds control
+            characters.
         bring:
           type: string
           enum: [every, ticked]
@@ -7894,7 +8126,7 @@ components:
         A setting breaks a rule: `bad_name`, `bad_type`, `bad_url`,
         `bad_username`, `bad_password`, `bad_mac`, `bad_device`,
         `bad_user_agent`, `bad_max_connections`, `bad_refresh`,
-        `bad_numbers`, `bad_poster_lookup` or `bad_bring`; or the body is not the JSON the path takes
+        `bad_numbers`, `bad_poster_lookup`, `bad_short_name` or `bad_bring`; or the body is not the JSON the path takes
         (`bad_json`). The message never quotes the address, the login or
         the box's details.
       content:
@@ -7949,8 +8181,9 @@ components:
         The change cannot be made: a name (`bad_name`), a number
         (`bad_number`) or a visibility (`bad_visibility`) is not valid, no
         channels were given (`no_channels`), a name or number was given for
-        several channels (`one_at_a_time`), or the body is not the JSON the
-        path takes (`bad_json`).
+        several channels (`one_at_a_time`), names or failover cannot be as
+        given (`bad_settings`), or the body is not the JSON the path takes
+        (`bad_json`).
       content:
         application/json:
           schema:

@@ -123,6 +123,7 @@ func TestSupportBundle(t *testing.T) {
 			"Accounts: 1; with a login: 0; with a limit on streams: 0; with only some sources: 0\n",
 			"Lineups: 1, 0 of their own groups; accounts that see another than the household's: 0",
 			"Groups with a first number in the household's lineup: 0",
+			"Lineups and groups that change names: 0; that make copies of a channel one: 0",
 			"Channels that failed to start the last time they were played: 0 shown, 0 hidden until they play again",
 			"Rules: 0 in all lineups; 0 in the household's",
 			"Channels with backups in the household's lineup: 0",

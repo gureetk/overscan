@@ -177,7 +177,18 @@ const maxCandidates = 50
 func (d lineupData) Row(e store.LineupEntry) entryRow {
 	return entryRow{E: e, View: d.View, CSRF: d.CSRF, Groups: d.ByName, Home: d.homeGroup[fmt.Sprint(e.SourceID, "/", e.Category)],
 		Open: e.ID == d.Edit, InGroup: d.View.Group != nil, CanRepair: d.CanRepair, RepairDefault: d.RepairDefault, Now: d.Now,
-		LiveTranscode: d.LiveTranscode, TranscodeChoices: d.TranscodeChoices}
+		LiveTranscode: d.LiveTranscode, TranscodeChoices: d.TranscodeChoices, Settings: d.settings(e.GroupID)}
+}
+
+// settings returns what holds for a group of names and failover, its own or
+// its lineup's; 0 is for channels in no group (D186).
+func (d lineupData) settings(groupID int64) store.GroupSettings {
+	for _, g := range d.Groups {
+		if g.ID == groupID {
+			return g.Settings.Over(d.Current.Settings)
+		}
+	}
+	return d.Current.Settings
 }
 
 // GroupTranscodeOptions are what a group's select offers: as live TV says,
@@ -250,6 +261,10 @@ type entryRow struct {
 	Home    string              // the group of the entry's category, "" if none
 	Open    bool                // the entry is open in the panel
 	InGroup bool                // the view shows one group, or the channels in none
+
+	// Settings are what holds for the entry's group of names and failover:
+	// its own, or its lineup's (D186).
+	Settings store.GroupSettings
 
 	CanRepair     bool
 	RepairDefault bool
@@ -452,10 +467,36 @@ func (r entryRow) RepairChoice() string {
 // Visibility names the entry's visibility as the forms do.
 func (r entryRow) Visibility() string { return visibilityNames[r.E.Visibility] }
 
+// FailsOver reports whether the entry's group makes copies one channel
+// (D186).
+func (r entryRow) FailsOver() bool { return r.Settings.FailsOver() }
+
+// CopyText says of which channel the entry is a copy by its group's
+// failover (D186), "" if of none. RuleText says it of a merge rule's.
+func (r entryRow) CopyText() string {
+	switch e := r.E; {
+	case !r.FailsOver() || e.MergedInto == "":
+		return ""
+	case e.Visibility == store.Shown:
+		return "It is a copy of " + e.MergedInto + ", which plays it when its own stream cannot start. It shows because you set it to."
+	}
+	return "It is a copy of " + r.E.MergedInto + ", which plays it when its own stream cannot start, so its group hides it."
+}
+
 // RuleText says what the lineup's rules do to the entry (D107), leaving out
-// what the administrator's own edits undo; "" if nothing.
+// what the administrator's own edits undo, and what its group's names and
+// failover do (D186); "" if nothing.
 func (r entryRow) RuleText() string {
 	e := r.E
+	if r.FailsOver() {
+		if e.MergedInto != "" {
+			e.MergedInto, e.RuleHidden = "", false
+		}
+		e.RuleBackups = 0
+	}
+	if r.Settings.ChangesNames() {
+		e.RuleRenamed = false
+	}
 	var did []string
 	switch {
 	case e.Visibility != store.AsGroup:

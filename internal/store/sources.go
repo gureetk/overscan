@@ -69,7 +69,10 @@ type Source struct {
 	NewCategoriesHidden bool
 	// PublicOnly keeps the source's requests off the server's own networks
 	// (D121).
-	PublicOnly   bool
+	PublicOnly bool
+	// ShortName stands for the source before its channels' names, in the
+	// groups that put it there (D186); "" for its name.
+	ShortName    string
 	RefreshedAt  time.Time // zero if no refresh has ended
 	RefreshError string    // why the last refresh failed, "" if it worked
 	Address      AddressState
@@ -116,7 +119,7 @@ func (src Source) Settings() source.Settings {
 
 const sourceSelect = `
 	SELECT s.id, s.name, s.type, s.host, s.user_agent, s.enabled, s.max_connections, s.refresh_seconds,
-		s.numbers, s.catchup_zone, s.new_categories_hidden, s.guide_logos, s.poster_lookup, s.public_only, s.refreshed_at, s.refresh_error, ss.secret,
+		s.numbers, s.catchup_zone, s.new_categories_hidden, s.guide_logos, s.poster_lookup, s.public_only, s.short_name, s.refreshed_at, s.refresh_error, ss.secret,
 		(SELECT count(*) FROM channels c WHERE c.source_id = s.id AND c.missing_since IS NULL),
 		s.account_status, s.account_expires, s.account_connections, s.account_time_zone,
 		g.read_at, COALESCE(g.read_from, ''), COALESCE(g.read_error, ''), COALESCE(g.channels, 0),
@@ -132,7 +135,7 @@ func (s *Store) scanSource(row rowScanner) (Source, []byte, error) {
 	var refreshed, expires, guideRead sql.NullString
 	var sealed []byte
 	if err := row.Scan(&src.ID, &src.Name, &src.Type, &src.Host, &src.UserAgent, &src.Enabled, &src.MaxConnections,
-		&seconds, &src.Numbers, &src.CatchupZone, &src.NewCategoriesHidden, &src.GuideLogos, &src.PosterLookup, &src.PublicOnly, &refreshed, &src.RefreshError, &sealed, &src.Channels,
+		&seconds, &src.Numbers, &src.CatchupZone, &src.NewCategoriesHidden, &src.GuideLogos, &src.PosterLookup, &src.PublicOnly, &src.ShortName, &refreshed, &src.RefreshError, &sealed, &src.Channels,
 		&src.Account.Status, &expires, &src.Account.MaxConnections, &src.Account.TimeZone,
 		&guideRead, &src.Guide.ReadFrom, &src.Guide.Error, &src.Guide.Channels, &src.Guide.Programmes,
 		&src.Guide.Listed); err != nil {
@@ -340,11 +343,11 @@ func (s *Store) UpdateSource(ctx context.Context, id int64, settings source.Sett
 		return fail(err)
 	}
 	defer tx.Rollback()
-	var numbers, oldType string
+	var numbers, oldType, oldName string
 	var sealed []byte
 	err = tx.QueryRowContext(ctx, `
-		SELECT s.numbers, s.type, ss.secret FROM sources s LEFT JOIN source_secrets ss ON ss.source_id = s.id
-		WHERE s.id = ? AND s.type <> '`+source.TypeOwn+`'`, id).Scan(&numbers, &oldType, &sealed)
+		SELECT s.name, s.numbers, s.type, ss.secret FROM sources s LEFT JOIN source_secrets ss ON ss.source_id = s.id
+		WHERE s.id = ? AND s.type <> '`+source.TypeOwn+`'`, id).Scan(&oldName, &numbers, &oldType, &sealed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fail(ErrNotFound)
 	}
@@ -394,6 +397,11 @@ func (s *Store) UpdateSource(ctx context.Context, id int64, settings source.Sett
 	}
 	if numbers != settings.Numbers {
 		if err := numberEverywhere(ctx, tx, id); err != nil {
+			return fail(err)
+		}
+	} else if oldName != settings.Name {
+		// Groups can put its name before its channels' (D186).
+		if err := applyEveryLineup(ctx, tx); err != nil {
 			return fail(err)
 		}
 	}
@@ -489,12 +497,19 @@ func setAccount(ctx context.Context, db execer, sourceID int64, a SourceAccount)
 }
 
 // SetSourceEnabled turns a source on or off. Devices see no channel of a
-// source that is off, and it is not read.
+// source that is off, and it is not read. Where one was the copy of a
+// channel that showed, another source's shows instead (D113, D186).
 func (s *Store) SetSourceEnabled(ctx context.Context, id int64, enabled bool) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE sources SET enabled = ? WHERE id = ? AND type <> '"+source.TypeOwn+"'", enabled, id)
-	if err == nil {
-		err = mustAffect(res)
-	}
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE sources SET enabled = ? WHERE id = ? AND type <> '"+source.TypeOwn+"'", enabled, id)
+		if err != nil {
+			return err
+		}
+		if err := mustAffect(res); err != nil {
+			return err
+		}
+		return applyEveryLineup(ctx, tx)
+	})
 	if err != nil {
 		return fmt.Errorf("store: source %d: %w", id, err)
 	}
@@ -504,7 +519,8 @@ func (s *Store) SetSourceEnabled(ctx context.Context, id int64, enabled bool) er
 // DeleteSource removes a source with its address, categories and channels,
 // and the channels' lineup entries. The groups that Overscan made for its
 // categories go, unless the administrator has changed them, and so do the
-// rules that name it (D107).
+// rules that name it (D107) and its place in the order of sources (D137,
+// D186).
 func (s *Store) DeleteSource(ctx context.Context, id int64) error {
 	fail := func(err error) error { return fmt.Errorf("store: delete source %d: %w", id, err) }
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -521,6 +537,9 @@ func (s *Store) DeleteSource(ctx context.Context, id int64) error {
 		lineups, err = lineupIDs(ctx, tx)
 	}
 	for _, lineupID := range lineups {
+		if err == nil {
+			err = dropSourceOrder(ctx, tx, lineupID, id)
+		}
 		if err == nil {
 			err = dropSourceRules(ctx, tx, lineupID, id)
 		}

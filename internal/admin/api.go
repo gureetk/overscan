@@ -107,6 +107,8 @@ func (a *Admin) apiRoutes() []apiRoute {
 		{method: "POST", path: "lineup/groups/{id}/sort", fn: a.apiLineupRoute(a.apiSortGroup)},
 		{method: "POST", path: "lineup/groups/replace", fn: a.apiLineupRoute(a.apiReplaceGroupNames)},
 		{method: "PUT", path: "lineup/groups/{id}/categories", fn: a.apiLineupRoute(a.apiSetGroupCategories)},
+		{method: "POST", path: "lineup/groups/{id}/preview", fn: a.apiLineupRoute(a.apiPreviewSettings)},
+		{method: "POST", path: "lineup/preview", fn: a.apiLineupRoute(a.apiPreviewSettings)},
 		{method: "GET", path: "lineup/categories", fn: a.apiLineupRoute(a.apiLineupCategories)},
 		{method: "PUT", path: "lineup/categories/{id}", fn: a.apiLineupRoute(a.apiMoveCategory)},
 		{method: "GET", path: "lineup/channels", fn: a.apiLineupRoute(a.apiEntries)},

@@ -62,6 +62,9 @@ type features struct {
 	// from a pack by hand, for a channel and one of the household's own, and
 	// shared logos last (D185).
 	packPicks bool
+	// names is v1.5.0's, from its thirteenth pre-release on: names and
+	// failover for a lineup and a group, and a source's short name (D186).
+	names bool
 }
 
 func featuresOf(version string) features {
@@ -99,7 +102,7 @@ func featuresOf(version string) features {
 	}
 	return features{households: at(4), hub: at(5), playlists: from(1, 1), guides: from(1, 2), handGuides: since(2), logos: since(3),
 		placeholders: since(4), pictures: since(5), moves: since(6), transcoding: since13(1),
-		graphics: since13(2), films: since13(4), hls: since14(1), own: since15(1), ownBlocks: since15(4), packs: since15(11), packPicks: since15(12)}
+		graphics: since13(2), films: since13(4), hls: since14(1), own: since15(1), ownBlocks: since15(4), packs: since15(11), packPicks: since15(12), names: since15(13)}
 }
 
 // household holds what the setup made, by name, so that the probes can
@@ -308,6 +311,12 @@ func (h *household) setUp(a *admin, base string, since time.Time) error {
 			name string
 			run  func() error
 		}{"a logo pack", func() error { return h.setUpPacks(a) }})
+	}
+	if h.f.names {
+		steps = append(steps, struct {
+			name string
+			run  func() error
+		}{"names and failover", func() error { return h.setUpNames(a) }})
 	}
 	for _, s := range steps {
 		if err := s.run(); err != nil {
@@ -1117,6 +1126,40 @@ func (h *household) setUpPacks(a *admin) error {
 		{fmt.Sprintf("lineup/channels/%d", h.entries["Granite News"]), map[string]any{"logo": logo}},
 		{fmt.Sprintf("own-channels/%d", h.own), map[string]any{"logo": logo}},
 		{"settings", map[string]any{"logo_placeholders": true}},
+	} {
+		if err := a.call("PATCH", c.path, c.body, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setUpNames puts sources' short names before the names of the lineup
+// Mine's channels, and has its group Desk take a text out of them and play
+// the second source first where both have a channel (D186).
+func (h *household) setUpNames(a *admin) error {
+	in := "?lineup=" + strconv.FormatInt(h.mine, 10)
+	var groups struct {
+		Groups []idName `json:"groups"`
+	}
+	if err := a.call("GET", "lineup/groups"+in, nil, &groups); err != nil {
+		return err
+	}
+	var desk int64
+	for _, g := range groups.Groups {
+		if g.Name == "Desk" {
+			desk = g.ID
+		}
+	}
+	for _, c := range []struct {
+		path string
+		body map[string]any
+	}{
+		{fmt.Sprintf("sources/%d", h.sources["two"]), map[string]any{"short_name": "2ND"}},
+		{fmt.Sprintf("lineups/%d", h.mine), map[string]any{"names": map[string]any{"remove": []string{}, "prefix": true}}},
+		{fmt.Sprintf("lineup/groups/%d%s", desk, in), map[string]any{
+			"names":    map[string]any{"remove": []string{"News"}, "prefix": true},
+			"failover": map[string]any{"copies": "exact", "sources": []int64{h.sources["two"], h.sources["main"]}, "prefer": "best"}}},
 	} {
 		if err := a.call("PATCH", c.path, c.body, nil); err != nil {
 			return err

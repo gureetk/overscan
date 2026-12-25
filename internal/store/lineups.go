@@ -32,12 +32,15 @@ type LineupInfo struct {
 	Accounts []string // the names of the accounts that see it, by name
 	Shown    int      // the channels it shows
 	Rules    int      // its rules (D107), on or off
+	// Settings are its own, of its channels' names and failover, for its
+	// groups that have none (D186).
+	Settings GroupSettings
 }
 
 // Lineups returns every lineup, the first made first.
 func (s *Store) Lineups(ctx context.Context) ([]LineupInfo, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT l.id, l.name, l.created_at, l.own_groups,
+		SELECT l.id, l.name, l.created_at, l.own_groups, l.names, l.failover,
 			COALESCE((SELECT group_concat(name, char(31)) FROM (
 				SELECT a.name FROM accounts a WHERE a.lineup_id = l.id ORDER BY a.name COLLATE NOCASE)), ''),
 			(SELECT count(*)`+lineupEntryJoins+` WHERE e.lineup_id = l.id AND `+shownEntry+`),
@@ -51,8 +54,12 @@ func (s *Store) Lineups(ctx context.Context) ([]LineupInfo, error) {
 	for rows.Next() {
 		var l LineupInfo
 		var created, accounts string
-		if err := rows.Scan(&l.ID, &l.Name, &created, &l.OwnGroups, &accounts, &l.Shown, &l.Rules); err != nil {
+		var names, failover sql.NullString
+		if err := rows.Scan(&l.ID, &l.Name, &created, &l.OwnGroups, &names, &failover, &accounts, &l.Shown, &l.Rules); err != nil {
 			return nil, fmt.Errorf("store: lineups: %w", err)
+		}
+		if l.Settings, err = readGroupSettings(names, failover); err != nil {
+			return nil, fmt.Errorf("store: lineup %d: %w", l.ID, err)
 		}
 		if l.CreatedAt, err = parseTime(created); err != nil {
 			return nil, fmt.Errorf("store: lineups: %w", err)
@@ -114,7 +121,7 @@ func lineupNameError(err error) error {
 
 // CopyLineup makes a lineup named name as a copy of another: whether it
 // holds only what its groups take (D136), its groups, with their names,
-// marks, transcoding and the categories they hold, its entries, with their
+// marks, transcoding, settings (D186) and the categories they hold, its entries, with their
 // numbers, pins, names, groups, visibility and locks, and its rules, which
 // then run on it. It returns the new lineup's ID.
 func (s *Store) CopyLineup(ctx context.Context, from int64, name string) (int64, error) {
@@ -136,15 +143,16 @@ func (s *Store) CopyLineup(ctx context.Context, from int64, name string) (int64,
 			return ErrNotFound
 		}
 		if err := tx.QueryRowContext(ctx, `
-			INSERT INTO lineups (name, own_groups) SELECT ?, own_groups FROM lineups WHERE id = ? RETURNING id`,
+			INSERT INTO lineups (name, own_groups, names, failover)
+			SELECT ?, own_groups, names, failover FROM lineups WHERE id = ? RETURNING id`,
 			name, from).Scan(&id); err != nil {
 			return lineupNameError(err)
 		}
 		// A group's name is unique in its lineup, so the copy's groups are
 		// found by name.
 		for _, q := range []string{`
-			INSERT INTO lineup_groups (lineup_id, name, hidden, edited, locked, numbers_from, transcode)
-			SELECT ?1, name, hidden, edited, locked, numbers_from, transcode FROM lineup_groups WHERE lineup_id = ?2`, `
+			INSERT INTO lineup_groups (lineup_id, name, hidden, edited, locked, numbers_from, transcode, names, failover)
+			SELECT ?1, name, hidden, edited, locked, numbers_from, transcode, names, failover FROM lineup_groups WHERE lineup_id = ?2`, `
 			INSERT INTO lineup_categories (lineup_id, source_id, category, group_id)
 			SELECT ?1, m.source_id, m.category, n.id
 			FROM lineup_categories m
