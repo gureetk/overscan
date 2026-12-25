@@ -13,6 +13,7 @@ import (
 	"overscan.gureet.ca/internal/artwork"
 	"overscan.gureet.ca/internal/library"
 	"overscan.gureet.ca/internal/portal/output"
+	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
 )
 
@@ -43,14 +44,25 @@ func (s shelves) of(t store.TitleListing) (string, bool) {
 }
 
 // ready reads the library's state for a kind, starting the reads that are
-// due and waiting a while for a first one, and the shelves that the
-// account's players see. It returns false if there is nothing to list.
+// due and waiting a while for those of the account's sources, and the
+// shelves that the account's players see. It returns false if there is
+// nothing to list.
 func (o *Output) ready(ctx context.Context, acct store.Account, kind string) (shelves, bool, error) {
+	return o.shelves(ctx, acct, kind, func() (library.State, error) {
+		return o.library.WantNew(ctx, kind, o.waits.list, func(src store.Source) bool {
+			return src.Type != source.TypeStalker && acct.Sources.Uses(src.ID) // portals' titles are left out
+		})
+	})
+}
+
+// shelves returns the shelves of a kind that the account's players see, once
+// want finds something to browse.
+func (o *Output) shelves(ctx context.Context, acct store.Account, kind string, want func() (library.State, error)) (shelves, bool, error) {
 	out := shelves{list: []category{}, byName: map[string]string{}, portal: map[int64]bool{}}
 	if o.library == nil {
 		return out, false, nil
 	}
-	state, err := o.library.Want(ctx, kind, libraryWait)
+	state, err := want()
 	if err != nil || !state.Ready() {
 		return out, false, err
 	}
@@ -368,7 +380,7 @@ func (o *Output) titles(w http.ResponseWriter, r *http.Request, acct store.Accou
 // open returns a title that a player opened, of a kind, with its details,
 // and a series with its episodes, read from its source if Overscan has none
 // or they are old, as when a box opens it (D63), or what Overscan has if
-// the source takes longer than openWait. It returns store.ErrNotFound for
+// the source takes too long. It returns store.ErrNotFound for
 // a title that is not of the kind, that players do not see, that is locked
 // once the account has a PIN, or whose source the account does not use
 // (D114), without reading anything of it.
@@ -384,7 +396,11 @@ func (o *Output) open(ctx context.Context, acct store.Account, idText, kind stri
 	if t.Kind != kind || t.Locked && acct.PINHash != "" || !acct.Sources.Uses(t.SourceID) {
 		return library.Opened{}, store.ErrNotFound
 	}
-	readCtx, cancel := context.WithTimeout(ctx, openWait)
+	wait := o.waits.open
+	if t.Details == nil {
+		wait = o.waits.first
+	}
+	readCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	opened, err := o.library.Open(readCtx, id)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
@@ -404,7 +420,7 @@ func (o *Output) open(ctx context.Context, acct store.Account, idText, kind stri
 // categoryID returns the category_id of an opened title, "" if it has none
 // or it is on a shelf that the account's players do not see.
 func (o *Output) categoryID(ctx context.Context, acct store.Account, t store.Title) string {
-	s, _, err := o.ready(ctx, acct, t.Kind)
+	s, _, err := o.shelves(ctx, acct, t.Kind, func() (library.State, error) { return o.library.Want(ctx, t.Kind, 0) })
 	if err != nil {
 		return ""
 	}
