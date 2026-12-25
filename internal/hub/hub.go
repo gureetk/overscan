@@ -781,14 +781,16 @@ func newTurn(cancel context.CancelFunc, w http.ResponseWriter) *fileTurn {
 
 // end ends t: its context, and a write of its answer that waits for a
 // client that has stopped reading, as ffmpeg does with its request before
-// once it asks for another part of the file.
+// once it asks for another part of the file. The turn cannot finish between
+// the two: a request that returned then, with nothing written yet, would be
+// answered 200 with nothing in it, as if its stream had played to its end.
 func (t *fileTurn) end() {
-	t.cancel()
 	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cancel()
 	if t.rc != nil {
 		_ = t.rc.SetWriteDeadline(time.Now())
 	}
-	t.mu.Unlock()
 }
 
 // finish marks t over, once its request is done.
