@@ -55,6 +55,7 @@ type Admin struct {
 	// largest such file, which a test lowers.
 	uploads     string
 	uploadLimit int64
+	uploadStall time.Duration // uploadStall, unless a test shortens it
 }
 
 // New returns the admin, which keeps its administrator and sessions in st.
@@ -76,6 +77,7 @@ func New(st *store.Store, log *slog.Logger, version string) *Admin {
 		tmdbBase: tmdb.DefaultBase,
 
 		uploadLimit: maxUpload,
+		uploadStall: uploadStall,
 	}
 	err = fs.WalkDir(static, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

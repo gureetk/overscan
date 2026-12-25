@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // sendSourceForm sends a form of the Sources page as the page does, with
@@ -340,5 +342,93 @@ func TestUploadWithARelativeDataDir(t *testing.T) {
 	}
 	if tested := f.tested[0].URL; !filepath.IsAbs(tested) {
 		t.Errorf("the uploaded file's address %q is not an absolute path", tested)
+	}
+}
+
+// slowServer serves the admin as the server does, which gives each request's
+// body stall to arrive in.
+func slowServer(t *testing.T, ta *testAdmin, stall time.Duration) string {
+	t.Helper()
+	ta.uploadStall = stall
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(stall))
+		ta.handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// A file has the time that it takes to arrive, however long, but one that
+// stops or trickles is cut, and the page says so.
+func TestSlowUploads(t *testing.T) {
+	ta := newTestAdmin(t)
+	cookie, csrf, f := ta.withSources()
+	ta.UseUploads(t.TempDir())
+	const stall = 600 * time.Millisecond
+	addr := slowServer(t, ta, stall)
+
+	// send tests a playlist file of n pieces, with a pause after each, as
+	// the page does, and returns the answer.
+	send := func(n, size int, pause time.Duration, header bool) (int, string) {
+		t.Helper()
+		pr, pw := io.Pipe()
+		mw := multipart.NewWriter(pw)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			form := sourceFormValues(csrf, "name", "uploaded", "test", "1")
+			if header {
+				form.Del(csrfField)
+			}
+			for k := range form {
+				_ = mw.WriteField(k, form.Get(k))
+			}
+			fw, err := mw.CreateFormFile(playlistFiles.file, "list.m3u")
+			for i := 0; err == nil && i < n; i++ {
+				if _, err = fw.Write(bytes.Repeat([]byte(" "), size)); err == nil {
+					time.Sleep(pause)
+				}
+			}
+			if err == nil {
+				err = mw.Close()
+			}
+			_ = pw.CloseWithError(err)
+		}()
+		defer func() { _ = pr.Close(); <-done }()
+		req, err := http.NewRequest(http.MethodPost, addr+"/admin/sources", pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("HX-Request", "true")
+		if header {
+			req.Header.Set(csrfHeader, csrf)
+		}
+		req.AddCookie(cookie)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		text, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(text)
+	}
+
+	start := time.Now()
+	if code, text := send(20, 64<<10, 100*time.Millisecond, false); code != http.StatusOK || len(f.tested) != 1 {
+		t.Errorf("a file that took %v: %d %s", time.Since(start), code, text)
+	}
+	for name, c := range map[string]struct {
+		n, size int
+		pause   time.Duration
+	}{"stops": {2, 64 << 10, 4 * stall}, "trickles": {60, 100, stall / 10}} {
+		for _, header := range []bool{false, true} {
+			if code, text := send(c.n, c.size, c.pause, header); code != http.StatusBadRequest || !strings.Contains(text, "too slowly") {
+				t.Errorf("a file that %s, token in the header %v: %d %s", name, header, code, text)
+			}
+		}
 	}
 }
