@@ -17,10 +17,10 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # The tests take about twelve minutes, and a slow runner half as long
-    # again. Installing ffmpeg usually takes half a minute, but the
+    # The job takes about twenty minutes, and has taken thirty-four on a
+    # slow runner. Installing ffmpeg usually takes half a minute, but the
     # runner's packages have taken ten.
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -54,13 +54,13 @@ jobs:
           ffmpeg -hide_banner -version | head -n 1
 
       - name: Test
-        # The largest packages take six to seven minutes under the race
-        # detector, and a slow runner half as long again, which passes go
-        # test's own limit of ten minutes for a package. The tests run in
+        # The largest package takes twelve to sixteen minutes under the
+        # race detector, and has taken twenty on a slow runner, where go
+        # test's own limit is ten for a package. The tests run in
         # a different order each time, so that one that needs another to
         # have run first fails; go test prints the order's seed, and
         # -shuffle with it runs the same order again.
-        run: go test -race -shuffle=on -timeout 20m ./...
+        run: go test -race -shuffle=on -timeout 30m ./...
 
       - name: Licence headers
         run: tools/check-spdx.sh

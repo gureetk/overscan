@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,11 +123,23 @@ func rowNamed(t *testing.T, st *store.Store, kind, name string) store.TitleRow {
 	return store.TitleRow{}
 }
 
+// useClock gives a library that has read nothing yet a clock of the test's,
+// and returns the function that moves it on. What a lookup finds is added by
+// a read that the library starts by itself, which can still look at the
+// clock then.
+func useClock(l *Library) func(time.Duration) {
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
+	l.now = func() time.Time { return time.Unix(0, clock.Load()) }
+	return func(d time.Duration) { clock.Add(int64(d)) }
+}
+
 // TestTMDBFilms gives a folder's film that lacks a poster and a plot what
 // TMDB says of it, on its shelf once the background lookup is done, and
 // when it is opened; a film with its own leaves TMDB unasked (D88).
 func TestTMDBFilms(t *testing.T) {
 	l, st, _ := newFolderLibrary(t)
+	wait := useClock(l)
 	f, srv := newFakeTMDB(t)
 	withTMDBKey(t, l, st, srv)
 	ctx := context.Background()
@@ -168,8 +181,7 @@ func TestTMDBFilms(t *testing.T) {
 	if err := st.SetTMDBKey(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	later := time.Now().Add(OwnTTL + time.Minute)
-	l.now = func() time.Time { return later }
+	wait(OwnTTL + time.Minute)
 	if _, err := l.Want(ctx, store.KindMovie, 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +232,7 @@ func TestTMDBSeries(t *testing.T) {
 // asked for again a week later, not each time the series is opened.
 func TestTMDBNewEpisodes(t *testing.T) {
 	l, st, dir := newFolderLibrary(t)
+	wait := useClock(l)
 	f, srv := newFakeTMDB(t)
 	withTMDBKey(t, l, st, srv)
 	ctx := context.Background()
@@ -233,12 +246,10 @@ func TestTMDBNewEpisodes(t *testing.T) {
 	}
 	waitFor(t, func() bool { return rowNamed(t, st, store.KindSeries, "Coastline").Poster != "" })
 	id := rowNamed(t, st, store.KindSeries, "Coastline").ID
-	now := time.Now()
-	l.now = func() time.Time { return now }
 	// open opens the series after a while, and returns its episodes' plots.
 	open := func(later time.Duration) []string {
 		t.Helper()
-		now = now.Add(later)
+		wait(later)
 		l.ReadFoldersAgain(ctx)
 		if _, err := l.Want(ctx, store.KindSeries, 5*time.Second); err != nil {
 			t.Fatal(err)
