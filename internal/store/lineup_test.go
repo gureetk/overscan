@@ -507,3 +507,53 @@ func TestLineupEntriesQuery(t *testing.T) {
 		t.Errorf("unknown entry: %v", err)
 	}
 }
+
+// Once a channel has the highest number that there is, those that go after
+// the highest take the lowest free number.
+func TestNumbersPastTheHighest(t *testing.T) {
+	s, src, at := lineupSetup(t)
+	ctx := context.Background()
+	other := addSources(t, s, testSource("one", 1, NumbersPlaylist))["one"]
+	apply(t, s, src, at, grouped("a", "b"))
+	if err := s.PinEntryNumber(ctx, DefaultLineupID, entryOf(t, s, "a").ID, MaxNumber); err != nil {
+		t.Fatal(err)
+	}
+	// Of the other source, x takes 1, and y and z cannot have 2 and 3.
+	apply(t, s, src, at.Add(time.Hour), grouped("a", "b", "c"))
+	for i := range 2 {
+		apply(t, s, other, at.Add(time.Duration(i+1)*time.Hour), grouped("x", "y", "z"))
+		if got, want := lineupNumbers(t, s), map[string]int{"a": MaxNumber, "b": 2, "c": 3, "x": 1, "y": 4, "z": 5}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("after refresh %d: %v, want %v", i+1, got, want)
+		}
+	}
+
+	// w, which has no number yet, takes b's: b takes the lowest free one.
+	apply(t, s, other, at.Add(3*time.Hour), grouped("w", "y", "z"))
+	apply(t, s, other, at.Add(4*time.Hour), grouped("x", "y", "z"))
+	w := entryOf(t, s, "w")
+	if w.Number != 0 {
+		t.Fatalf("w %+v", w)
+	}
+	if err := s.PinEntryNumber(ctx, DefaultLineupID, w.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := lineupNumbers(t, s), map[string]int{"a": MaxNumber, "b": 6, "c": 3, "w": 2, "x": 1, "y": 4, "z": 5}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after w took b's number: %v, want %v", got, want)
+	}
+}
+
+// A number past the highest, which older versions gave, is given again at the
+// next refresh.
+func TestNumberTooHighIsGivenAgain(t *testing.T) {
+	s, src, at := lineupSetup(t)
+	apply(t, s, src, at, grouped("a", "b", "c"))
+	for name, number := range map[string]int{"a": MaxNumber, "c": MaxNumber + 1} {
+		if _, err := s.db.Exec("UPDATE lineup_entries SET number = ?, pinned = ? WHERE id = ?", number, name == "a", entryOf(t, s, name).ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(t, s, src, at.Add(time.Hour), grouped("a", "b", "c", "d"))
+	if got, want := lineupNumbers(t, s), map[string]int{"a": MaxNumber, "b": 2, "c": 3, "d": 4}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

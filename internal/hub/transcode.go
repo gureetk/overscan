@@ -90,7 +90,9 @@ func (h *Hub) serveTranscoded(w http.ResponseWriter, r *http.Request, s *session
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	reading, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reading, http.MethodGet, address, nil)
 	if err != nil {
 		h.log.Error("cannot ask a title's source to transcode it", append(about, "error", fetchError(err))...)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -111,7 +113,10 @@ func (h *Hub) serveTranscoded(w http.ResponseWriter, r *http.Request, s *session
 		}
 		return
 	}
-	defer resp.Body.Close()
+	// A source that goes silent gives its place back, as one that sends a
+	// film's file does.
+	body, idled := newIdleBody(resp.Body, cancel)
+	defer body.Close()
 	// However the stream ends, the server stops making it; asking it
 	// spares it the few seconds it waits for the request to come back.
 	defer h.stopTranscode(s, device, playSession)
@@ -124,7 +129,7 @@ func (h *Hub) serveTranscoded(w http.ResponseWriter, r *http.Request, s *session
 	buf := make([]byte, copyBufferBytes)
 	var sent int64
 	for {
-		n, rerr := resp.Body.Read(buf)
+		n, rerr := body.Read(buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
 				return // the player went away
@@ -137,7 +142,10 @@ func (h *Hub) serveTranscoded(w http.ResponseWriter, r *http.Request, s *session
 			return
 		}
 		if rerr != nil {
-			if ctx.Err() == nil {
+			if idled() {
+				h.log.Info("a title's source sent nothing of its transcode for a while, so the hub ended the request; the player can ask again from where it got to",
+					append(about, "after", h.now().Sub(started).Round(100*time.Millisecond), "bytes", sent, "silent_for", fileIdleTimeout)...)
+			} else if ctx.Err() == nil {
 				h.log.Info("a title's source broke off its transcode; the player can ask again from where it got to",
 					append(about, "after", h.now().Sub(started).Round(100*time.Millisecond), "bytes", sent,
 						"error", fetchError(rerr))...)

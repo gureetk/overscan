@@ -1131,15 +1131,11 @@ func (l *Library) readFolderDetails(ctx context.Context, settings source.Setting
 		episodes[i] = store.LibraryEpisode{Key: e.Key, Season: e.Season, Number: e.Number, Name: e.Name,
 			Container: e.Container, Plot: e.Plot, Picture: e.Picture, Duration: int(e.Runtime / time.Second)}
 	}
-	var numbers []int
 	needs := d.Poster == "" || d.Plot == ""
-	for _, s := range d.Seasons {
-		numbers = append(numbers, s.Number)
-	}
 	for _, e := range episodes {
 		needs = needs || e.Plot == "" || e.Picture == ""
 	}
-	if row, ok := l.openTMDB(ctx, t, show.Name, show.Year, show.TMDBID, needs, numbers); ok {
+	if row, ok := l.openTMDB(ctx, t, show.Name, show.Year, show.TMDBID, needs, episodes); ok {
 		fillDetails(&d, row.Details)
 		fillEpisodes(episodes, row.Episodes)
 	}
@@ -1148,10 +1144,10 @@ func (l *Library) readFolderDetails(ctx context.Context, settings source.Setting
 
 // openTMDB returns what TMDB says of a folder's title that a device opened,
 // asking TMDB first when the folder lacks something and TMDB has not been
-// asked lately, and for a series' episodes of its seasons once TMDB found
-// it. ok is false without TMDB's key, or when TMDB has no match. A failed
+// asked lately, and then for the seasons of its episodes, if it is a series
+// that TMDB found (seasonsDue). ok is false without TMDB's key, or when TMDB has no match. A failed
 // request leaves the title as its folder has it, and the log says why.
-func (l *Library) openTMDB(ctx context.Context, t store.Title, name string, year int, id int64, needs bool, seasons []int) (store.TMDBTitle, bool) {
+func (l *Library) openTMDB(ctx context.Context, t store.Title, name string, year int, id int64, needs bool, episodes []store.LibraryEpisode) (store.TMDBTitle, bool) {
 	c, err := l.tmdbClient(ctx)
 	if err != nil || c == nil {
 		return store.TMDBTitle{}, false
@@ -1171,16 +1167,16 @@ func (l *Library) openTMDB(ctx context.Context, t store.Title, name string, year
 			return fail(err)
 		}
 		if found.ID == row.ID {
-			found.Episodes = row.Episodes
+			found.Episodes, found.AskedSeasons = row.Episodes, row.AskedSeasons
 		}
 		row, asked, changed = found, true, true
 	}
-	if t.Kind == store.KindSeries && row.ID != 0 && len(row.Episodes) == 0 && needs && len(seasons) > 0 {
-		eps, err := l.tmdbEpisodes(ctx, c, row.ID, seasons)
-		if err != nil && len(eps) == 0 {
-			return fail(err)
+	if t.Kind == store.KindSeries && row.ID != 0 {
+		told, err := l.askSeasons(ctx, c, &row, l.seasonsDue(row, episodes))
+		if err != nil {
+			fail(err)
 		}
-		row.Episodes, changed = eps, true
+		changed = changed || told
 	}
 	if changed {
 		if err := l.store.SetTMDBTitle(ctx, t.SourceID, t.Kind, t.Key, row); err != nil {

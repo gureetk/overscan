@@ -205,9 +205,13 @@ func (a *API) play(w http.ResponseWriter, r *http.Request, d store.Device) {
 		return
 	}
 	// Only its streams from the sources that the account uses (D114).
-	entry, ok := acct.Sources.For(entry)
-	if !ok {
+	entry, err = acct.Sources.For(entry)
+	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errNotFound)
+		return
+	}
+	if err != nil {
+		a.internalError(w, "look up channel", err)
 		return
 	}
 	if entry.Locked && acct.PINHash != "" && !a.pinOK(w, r, d, acct, req.PIN) {

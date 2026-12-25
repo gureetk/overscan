@@ -13,7 +13,8 @@ import (
 	"strings"
 )
 
-// MaxLineLen is the longest line Parse accepts, in bytes.
+// MaxLineLen is the longest line that Parse reads, in bytes, with its end.
+// Longer ones hold a picture written out in place of its address, as a rule.
 const MaxLineLen = 64 << 10
 
 // ErrNotPlaylist is returned for input that does not start with #EXTM3U,
@@ -23,6 +24,9 @@ var ErrNotPlaylist = errors.New("m3u: not an extended M3U playlist")
 // Header holds the attributes of the #EXTM3U line, such as url-tvg.
 type Header struct {
 	Attrs map[string]string
+	// TooLong is the number of entries left out because their #EXTINF line
+	// or their address is longer than MaxLineLen.
+	TooLong int
 }
 
 // Entry is one stream of a playlist.
@@ -41,19 +45,25 @@ type Entry struct {
 }
 
 // Parse reads a playlist from r and calls fn for each entry, in order. A
-// stream address without an #EXTINF line before it is skipped. Parse stops
-// at the first error fn returns, and returns it.
+// stream address without an #EXTINF line before it is skipped, and so is an
+// entry with a line longer than MaxLineLen. Parse stops at the first error
+// fn returns, and returns it.
 func Parse(r io.Reader, fn func(Entry) error) (Header, error) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64<<10), MaxLineLen)
-
+	lines := bufio.NewReaderSize(r, MaxLineLen)
 	var header Header
 	var pending *Entry
 	n := 0
 	sawHeader := false
-	for sc.Scan() {
+	for {
+		text, tooLong, err := readLine(lines)
+		if err != nil && err != io.EOF {
+			return header, fmt.Errorf("m3u: %w", err)
+		}
+		if err == io.EOF && text == "" {
+			break
+		}
 		n++
-		line := strings.TrimSpace(sc.Text())
+		line := strings.TrimSpace(text)
 		if n == 1 {
 			line = strings.TrimPrefix(line, "\ufeff")
 		}
@@ -64,8 +74,22 @@ func Parse(r io.Reader, fn func(Entry) error) (Header, error) {
 			if !hasTag(line, "#EXTM3U") {
 				return Header{}, ErrNotPlaylist
 			}
+			if tooLong {
+				line = "#EXTM3U"
+			}
 			_, header.Attrs = parseAttrs(line[len("#EXTM3U"):])
 			sawHeader = true
+			continue
+		}
+		if tooLong {
+			switch {
+			case hasTag(line, "#EXTINF:"):
+				header.TooLong++
+				pending = nil
+			case !strings.HasPrefix(line, "#") && pending != nil:
+				header.TooLong++
+				pending = nil
+			}
 			continue
 		}
 		switch {
@@ -89,16 +113,22 @@ func Parse(r io.Reader, fn func(Entry) error) (Header, error) {
 			pending = nil
 		}
 	}
-	if err := sc.Err(); err != nil {
-		if errors.Is(err, bufio.ErrTooLong) {
-			return header, fmt.Errorf("m3u: line %d is longer than %d bytes", n+1, MaxLineLen)
-		}
-		return header, fmt.Errorf("m3u: %w", err)
-	}
 	if !sawHeader {
 		return Header{}, ErrNotPlaylist
 	}
 	return header, nil
+}
+
+// readLine returns the next line, with its end. Of one that is longer than
+// r's buffer it returns the start, and passes over the rest.
+func readLine(r *bufio.Reader) (line string, tooLong bool, err error) {
+	b, err := r.ReadSlice('\n')
+	line = string(b)
+	for err == bufio.ErrBufferFull {
+		tooLong = true
+		_, err = r.ReadSlice('\n')
+	}
+	return line, tooLong, err
 }
 
 // hasTag reports whether line starts with tag, ignoring case.

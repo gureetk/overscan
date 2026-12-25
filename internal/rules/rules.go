@@ -404,12 +404,24 @@ func hasWord(name, word string) bool {
 // the name it has so far.
 type Renamer func(name string) string
 
-// CompileRename returns a checked rename rule's renamer.
+// CompileRename returns a checked rename rule's renamer. A name that it
+// makes has at most maxText characters, as one that a person gives, so that
+// rules which each make a name longer cannot make it longer without end.
 func CompileRename(r Rule) (Renamer, error) {
 	if r.Name != "" {
 		return func(string) string { return r.Name }, nil
 	}
-	return replacer(r.Replace, r.With)
+	rename, err := replacer(r.Replace, r.With)
+	if err != nil {
+		return nil, err
+	}
+	return func(name string) string {
+		out := rename(name)
+		if out == name || utf8.RuneCountInString(out) <= maxText {
+			return out
+		}
+		return strings.TrimSpace(string([]rune(out)[:maxText]))
+	}, nil
 }
 
 // CompileGuide returns what gives a checked guide rule the name of the

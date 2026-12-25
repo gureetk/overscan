@@ -55,7 +55,7 @@ for arch in amd64 arm64; do
 	install -m 0644 deploy/systemd/overscan-gpu.conf "$pkg/usr/share/overscan/gpu.conf"
 	install -m 0644 README.md LICENSE "$pkg/usr/share/doc/overscan/"
 	cp -r "$dir/licenses" "$pkg/usr/share/doc/overscan/licenses"
-	install -m 0755 deploy/debian/postinst deploy/debian/prerm deploy/debian/postrm "$pkg/DEBIAN/"
+	install -m 0755 deploy/debian/preinst deploy/debian/postinst deploy/debian/prerm deploy/debian/postrm "$pkg/DEBIAN/"
 	cat >"$pkg/DEBIAN/control" <<CONTROL
 Package: overscan
 Version: $deb_version

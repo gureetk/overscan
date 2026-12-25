@@ -230,8 +230,13 @@ func (a *API) createLink(w http.ResponseWriter, r *http.Request, d store.Device)
 		return
 	}
 	// Only its streams from the sources that the account uses (D114).
-	if entry, ok = acct.Sources.For(entry); !ok {
+	entry, err = acct.Sources.For(entry)
+	if errors.Is(err, store.ErrNotFound) {
 		reply("", "nothing_to_play")
+		return
+	}
+	if err != nil {
+		a.internalError(w, "look up channel", err)
 		return
 	}
 	if a.hub.RoomForChannel(r.Context(), entry, d.ID) != nil {
