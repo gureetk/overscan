@@ -259,8 +259,8 @@ const MaxCategoriesListed = 1000
 
 // SourceCategories returns the categories of a kind that the reads of a
 // source listed, in the order of the last read that listed each, those
-// whose name holds text (whatever its case) if text is not "", at most
-// MaxCategoriesListed, and how many match in all.
+// whose name holds text (whatever its case and accents) if text is not "",
+// at most MaxCategoriesListed, and how many match in all.
 func (s *Store) SourceCategories(ctx context.Context, sourceID int64, kind, text string) ([]SourceCategory, int, error) {
 	fail := func(err error) ([]SourceCategory, int, error) {
 		return nil, 0, fmt.Errorf("store: categories of source %d: %w", sourceID, err)
@@ -305,8 +305,8 @@ func categoryText(sourceID int64, kind, text string) (string, []any) {
 	where := "source_id = ? AND kind = ?"
 	args := []any{sourceID, kind}
 	if text = strings.TrimSpace(text); text != "" {
-		where += ` AND instr(lower(name), lower(?)) > 0`
-		args = append(args, text)
+		where += ` AND fold_name(name) LIKE ? ESCAPE '\'`
+		args = append(args, likeText(text))
 	}
 	return where, args
 }

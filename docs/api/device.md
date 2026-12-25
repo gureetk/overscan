@@ -239,7 +239,7 @@ The window is as for `GET guide`, but `to` is 24 hours after `from` if the query
 
 ### `GET /api/device/v1/search?q=`
 
-What matches `q`, at most 64 characters, ignoring case: the channels of the box's lineup whose name holds it, or whose number it is, by number, at most 50; the programmes whose title holds it that are on now or start in the next 24 hours, the earliest first, at most 30; and the films and the series whose name holds it, by name, at most 30 of each, as a shelf lists them (below):
+What matches `q`, at most 64 characters, ignoring case and accents: the channels of the box's lineup whose name holds it, or whose number it is, by number, at most 50; the programmes whose title holds it that are on now or start in the next 24 hours, the earliest first, at most 30; and the films and the series whose name holds it, by name, at most 30 of each, as a shelf lists them (below):
 
 ```json
 {

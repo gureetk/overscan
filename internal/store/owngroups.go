@@ -120,8 +120,8 @@ func (s *Store) LineupCategories(ctx context.Context, lineupID int64, text strin
 		WHERE ch.source_id = sc.source_id AND ch.kind = sc.kind AND ch.only_ticked = 1))`
 	args := []any{lineupID}
 	if text = strings.TrimSpace(text); text != "" {
-		where += ` AND instr(lower(sc.name), lower(?)) > 0`
-		args = append(args, text)
+		where += ` AND fold_name(sc.name) LIKE ? ESCAPE '\'`
+		args = append(args, likeText(text))
 	}
 	from := `
 		FROM source_categories sc JOIN sources src ON src.id = sc.source_id

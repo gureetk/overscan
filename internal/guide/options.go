@@ -429,11 +429,11 @@ func (x *optionIndex) suggest(c SuggestFor, limit int) []Option {
 }
 
 // search returns the options whose names or guide IDs hold text, whatever
-// its case: those whose name is the text first, then those whose name
-// starts with it, then the others, each in the options' order; at most
-// limit of them.
+// its case and accents: those whose name is the text first, then those
+// whose name starts with it, then the others, each in the options' order; at
+// most limit of them.
 func (x *optionIndex) search(text string, limit int) []Option {
-	text = strings.ToLower(strings.TrimSpace(text))
+	text = store.Fold(strings.TrimSpace(text))
 	if text == "" {
 		return nil
 	}
@@ -445,7 +445,7 @@ func (x *optionIndex) search(text string, limit int) []Option {
 	for i, o := range x.options {
 		rank := 4
 		for _, name := range o.Names {
-			n := strings.ToLower(name)
+			n := store.Fold(name)
 			switch {
 			case n == text:
 				rank = min(rank, 0)
@@ -455,7 +455,7 @@ func (x *optionIndex) search(text string, limit int) []Option {
 				rank = min(rank, 2)
 			}
 		}
-		if rank == 4 && strings.Contains(strings.ToLower(o.XMLTVID), text) {
+		if rank == 4 && strings.Contains(store.Fold(o.XMLTVID), text) {
 			rank = 3
 		}
 		if rank < 4 {

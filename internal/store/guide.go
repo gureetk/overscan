@@ -240,15 +240,15 @@ func (w *GuideWriter) flush(ctx context.Context) error {
 	}
 	err := w.s.inTx(ctx, func(tx *sql.Tx) error {
 		insert, err := tx.PrepareContext(ctx, `
-			INSERT INTO programmes (source_id, generation, channel_id, start, stop, title, subtitle, description, category)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			INSERT INTO programmes (source_id, generation, channel_id, start, stop, title, folded, subtitle, description, category)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer insert.Close()
 		for _, p := range w.batch {
 			if _, err := insert.ExecContext(ctx, w.sourceID, w.generation, p.ChannelID, p.Start.Unix(), p.Stop.Unix(),
-				p.Title, p.SubTitle, p.Description, p.Category); err != nil {
+				p.Title, foldedColumn(p.Title), p.SubTitle, p.Description, p.Category); err != nil {
 				return err
 			}
 		}
@@ -305,8 +305,8 @@ func (w *GuideWriter) Commit(ctx context.Context, at time.Time, from string) err
 // programmes the new generation then has.
 func (w *GuideWriter) carryPast(ctx context.Context, now time.Time) (int, int, error) {
 	_, err := w.s.db.ExecContext(ctx, `
-		INSERT INTO programmes (source_id, generation, channel_id, start, stop, title, subtitle, description, category)
-		SELECT o.source_id, ?, o.channel_id, o.start, o.stop, o.title, o.subtitle, o.description, o.category
+		INSERT INTO programmes (source_id, generation, channel_id, start, stop, title, folded, subtitle, description, category)
+		SELECT o.source_id, ?, o.channel_id, o.start, o.stop, o.title, o.folded, o.subtitle, o.description, o.category
 		FROM programmes o JOIN channels c ON c.id = o.channel_id
 		WHERE o.source_id = ? AND o.generation = ? AND o.stop <= ? AND c.missing_since IS NULL
 			AND o.stop > ? - max(?, c.archive_days * 86400)
