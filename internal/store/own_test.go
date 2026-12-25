@@ -322,12 +322,6 @@ func ownEntry(t *testing.T, s *Store, id int64) int64 {
 	return 0
 }
 
-// An own channel plays only what is listed by library sources that are on:
-// what a source that is turned off lists stays picked, plays again once it
-// is on, and is not offered to pick meanwhile. A title that its source no
-// longer lists locks nothing.
-// CheckOwnPicks refuses what SetOwnPicks refuses, with the same words, and
-// writes nothing.
 // TestOwnChannelIsSavedWhole has the catalog refuse a change while an own
 // channel is made, changed and removed, and checks that the own channels and
 // the catalog are as they were each time.
@@ -378,6 +372,8 @@ func TestOwnChannelIsSavedWhole(t *testing.T) {
 	}
 }
 
+// CheckOwnPicks refuses what SetOwnPicks refuses, with the same words, and
+// writes nothing.
 func TestCheckOwnPicksAgreesWithSetOwnPicks(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
@@ -423,6 +419,10 @@ func TestCheckOwnPicksAgreesWithSetOwnPicks(t *testing.T) {
 	}
 }
 
+// An own channel plays only what is listed by library sources that are on:
+// what a source that is turned off lists stays picked, plays again once it
+// is on, and is not offered to pick meanwhile. A title that its source no
+// longer lists locks nothing.
 func TestOwnChannelKeepsToSourcesThatAreOn(t *testing.T) {
 	s := openTest(t, newPath(t))
 	ctx := context.Background()
