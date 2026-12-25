@@ -22,7 +22,9 @@ type transcoder struct {
 	mu      sync.Mutex
 	asked   []url.Values
 	stopped []url.Values
-	refuse  int // answer this status instead, if set
+	refuse  int  // answer this status instead, if set
+	silent  bool // send a packet, and then nothing
+	ended   int  // requests for a transcode that ended
 }
 
 func newTranscoder(t *testing.T) (*transcoder, *httptest.Server) {
@@ -30,7 +32,7 @@ func newTranscoder(t *testing.T) (*transcoder, *httptest.Server) {
 	tr := &transcoder{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tr.mu.Lock()
-		refuse := tr.refuse
+		refuse, silent := tr.refuse, tr.silent
 		switch {
 		case r.Method == http.MethodDelete && r.URL.Path == "/jf/Videos/ActiveEncodings":
 			tr.stopped = append(tr.stopped, r.URL.Query())
@@ -48,6 +50,11 @@ func newTranscoder(t *testing.T) (*transcoder, *httptest.Server) {
 			http.Error(w, "no", refuse)
 			return
 		}
+		defer func() {
+			tr.mu.Lock()
+			tr.ended++
+			tr.mu.Unlock()
+		}()
 		w.Header().Set("Content-Type", "video/mp2t")
 		rc := http.NewResponseController(w)
 		packet := append([]byte{0x47}, make([]byte, 187)...)
@@ -56,6 +63,10 @@ func newTranscoder(t *testing.T) (*transcoder, *httptest.Server) {
 				return
 			}
 			_ = rc.Flush()
+			if silent {
+				<-r.Context().Done()
+				return
+			}
 			select {
 			case <-r.Context().Done():
 				return
@@ -184,6 +195,45 @@ func TestTranscodedFilmWaitsForItsPlace(t *testing.T) {
 	}
 	if asked, _ := tr.requests(); len(asked) != len(before) {
 		t.Errorf("the source's server was asked for %d transcodes, want %d", len(asked), len(before))
+	}
+}
+
+// A source's server that stops sending in the middle of a transcode is
+// waited for as long as one that sends a file, so that it does not keep the
+// source's place.
+func TestSilentTranscode(t *testing.T) {
+	idle := fileIdleTimeout
+	fileIdleTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { fileIdleTimeout = idle })
+	h := converting(t, 1, "aac")
+	tr, srv := newTranscoder(t)
+	tr.silent = true
+	h.film.TranscodeURL = srv.URL + "/jf/Videos/abc/stream.ts?ApiKey=k3y"
+	pb, err := h.hub.Prepare(context.Background(), 7, h.film, noH264, nil)
+	if err != nil || !pb.Transcoded {
+		t.Fatalf("Prepare = %+v, %v", pb, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.front.URL+pb.Path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if b, _ := io.ReadAll(resp.Body); len(b) != 188 || ctx.Err() != nil {
+		t.Fatalf("%d bytes, %v", len(b), ctx.Err())
+	}
+	waitFor(t, "the source's request to end", func() bool {
+		tr.mu.Lock()
+		defer tr.mu.Unlock()
+		return tr.ended == 1
+	})
+	if logs := h.logs.String(); !strings.Contains(logs, `msg="a title's source sent nothing of its transcode for a while`) {
+		t.Errorf("logs: %s", logs)
 	}
 }
 

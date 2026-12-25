@@ -224,14 +224,9 @@ func (h *Hub) openFile(ctx context.Context, s *session, rangeAsked, ifRange stri
 		cancel()
 		return nil, nil, err
 	}
-	var idled atomic.Bool
-	timer := time.AfterFunc(fileIdleTimeout, func() {
-		idled.Store(true)
-		cancel()
-	})
-	timer.Stop()
-	resp.Body = &idleBody{ReadCloser: resp.Body, timer: timer, cancel: cancel}
-	return resp, idled.Load, nil
+	body, idled := newIdleBody(resp.Body, cancel)
+	resp.Body = body
+	return resp, idled, nil
 }
 
 // idleBody is an answer's body whose reads may wait for the source for
@@ -240,6 +235,18 @@ type idleBody struct {
 	io.ReadCloser
 	timer  *time.Timer
 	cancel context.CancelFunc
+}
+
+// newIdleBody returns the body of an answer whose request cancel ends, and
+// what reports whether the source sent nothing for too long.
+func newIdleBody(rc io.ReadCloser, cancel context.CancelFunc) (*idleBody, func() bool) {
+	idled := new(atomic.Bool)
+	timer := time.AfterFunc(fileIdleTimeout, func() {
+		idled.Store(true)
+		cancel()
+	})
+	timer.Stop()
+	return &idleBody{ReadCloser: rc, timer: timer, cancel: cancel}, idled.Load
 }
 
 func (b *idleBody) Read(p []byte) (int, error) {

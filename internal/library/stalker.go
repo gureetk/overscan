@@ -207,7 +207,7 @@ func (l *Library) readPortalPage(cat store.PortalCategory, p int) error {
 				for _, it := range page.Items {
 					items = append(items, portalItem(module, it))
 				}
-				err = l.store.ApplyPortalPage(ctx, cat.ID, p, items, page.Total, l.now())
+				err = l.store.ApplyPortalPage(ctx, cat.ID, p, items, portalTotal(page, p), l.now())
 			}
 		}
 	}
@@ -222,6 +222,19 @@ func (l *Library) readPortalPage(cat store.PortalCategory, p int) error {
 		"titles", len(page.Items), "total", page.Total, "skipped", page.Skipped,
 		"took", l.now().Sub(start).Round(time.Millisecond))
 	return nil
+}
+
+// portalTotal returns how many items a portal's list has, by its page p. A
+// portal that does not say has as many as end on a page that is not full,
+// and store.PortalMore where the page is.
+func portalTotal(page stalker.Page, p int) int {
+	switch {
+	case page.Total > 0:
+		return page.Total
+	case page.Listed >= store.PortalPageSize:
+		return store.PortalMore
+	}
+	return (p-1)*store.PortalPageSize + page.Listed
 }
 
 // portalItem returns an item of a page of a portal's module as the store
