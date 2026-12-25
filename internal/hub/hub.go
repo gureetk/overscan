@@ -799,6 +799,19 @@ func (t *fileTurn) finish() {
 	close(t.done)
 }
 
+// freeAtEnd ends a write to w that waits for a player that has stopped
+// reading once s ends, until the function that it returns is called. It is
+// for a request that takes no turn of s's: a player of HLS makes several at
+// a time.
+func freeAtEnd(s *session, w http.ResponseWriter) (done func()) {
+	t := newTurn(func() {}, w)
+	stop := context.AfterFunc(s.ctx, t.end)
+	return func() {
+		stop()
+		t.finish()
+	}
+}
+
 // buffer returns the buffer that s plays from: its own timeshift buffer
 // (D92), its shared tuner's (D93), or nil.
 func (s *session) buffer() *shift {
