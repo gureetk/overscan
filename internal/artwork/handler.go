@@ -22,8 +22,10 @@ import (
 // entry that devices see, while key is still its logo's (LogoPath); and
 // /artwork/poster/{title}/{key}, /artwork/thumb/{title}/{key} (a poster,
 // small), /artwork/backdrop/{title}/{key} and /artwork/still/{episode}/{key},
-// the pictures of films, series and episodes that devices see (TitlePath). Pictures are no secret, and boxes
-// and Stalker clients load them as plain images, so this needs no session.
+// the pictures of films, series and episodes that devices see (TitlePath).
+// Pictures are no secret, and boxes and Stalker clients load them as plain
+// images, so this needs no session. A picture that cannot be had is
+// answered with a status that says whether to ask again (answer).
 func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 	mux := routes.NewMux()
 	serve := func(w http.ResponseWriter, r *http.Request, kind Kind, lookup func(id int64) ([]string, store.ArtSource, error)) {
@@ -99,18 +101,18 @@ func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 					log.Error("cannot record a picture that does not load", "kind", kind.Name, "id", id, "error", err)
 				}
 			}
-			http.NotFound(w, r)
+			none(w, answer(err))
 			return
 		}
 		f, err := os.Open(file)
 		if err != nil {
-			http.NotFound(w, r)
+			none(w, http.StatusServiceUnavailable)
 			return
 		}
 		defer f.Close()
 		info, err := f.Stat()
 		if err != nil {
-			http.NotFound(w, r)
+			none(w, http.StatusServiceUnavailable)
 			return
 		}
 		h := w.Header()
@@ -153,6 +155,16 @@ func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 	})
 	mux.HandleFunc("/artwork/", http.NotFound)
 	return mux
+}
+
+// none answers a request for a picture that cannot be had.
+func none(w http.ResponseWriter, status int) {
+	text := "no picture"
+	if status == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retrySoon/time.Second)))
+		text = "no picture yet"
+	}
+	http.Error(w, text, status)
 }
 
 // ProviderPictures reports whether the posters that a source of a type gives

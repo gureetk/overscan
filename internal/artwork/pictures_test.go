@@ -96,8 +96,8 @@ func TestProviderPictures(t *testing.T) {
 	}{
 		{PosterKind, "Alpha", "/flaky.png", http.StatusNotFound},
 		{PosterKind, "Bravo", "/good.png", http.StatusOK},
-		{ThumbKind, "Charlie", "/page.png", http.StatusNotFound},
-		{PosterKind, "Delta", "/busy.png", http.StatusNotFound},
+		{ThumbKind, "Charlie", "/page.png", http.StatusForbidden},
+		{PosterKind, "Delta", "/busy.png", http.StatusServiceUnavailable},
 	} {
 		if got := get(tc.kind, tc.name, tc.path); got != tc.want {
 			t.Errorf("%s: %d", tc.name, got)
