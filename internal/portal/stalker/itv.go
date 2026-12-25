@@ -19,6 +19,19 @@ import (
 // pageSize is how many items a page of a Stalker list holds.
 const pageSize = 14
 
+// maxPage is the highest page that is looked for: more than any list has,
+// and few enough that no count of items overflows.
+const maxPage = 1_000_000
+
+// pageOf returns the page of a list that a request asks for, from 1.
+func pageOf(r *http.Request) int {
+	p, err := strconv.Atoi(r.Form.Get("p"))
+	if err != nil {
+		return 1
+	}
+	return min(max(p, 1), maxPage)
+}
+
 // genre is an itv genre: a group of channels in the lineup.
 type genre struct {
 	ID       string `json:"id"`
@@ -146,11 +159,7 @@ func (a *API) getOrderedList(w http.ResponseWriter, r *http.Request, d store.Dev
 		})
 	}
 
-	p, err := strconv.Atoi(r.Form.Get("p"))
-	if err != nil || p < 1 {
-		p = 1
-	}
-	start := min((p-1)*pageSize, len(channels))
+	start := min((pageOf(r)-1)*pageSize, len(channels))
 	end := min(start+pageSize, len(channels))
 	out := page{TotalItems: len(channels), MaxPageItems: pageSize, Data: make([]itvChannel, 0, end-start)}
 	for _, c := range channels[start:end] {

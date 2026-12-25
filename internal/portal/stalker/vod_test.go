@@ -279,6 +279,9 @@ func TestFilmLists(t *testing.T) {
 	if page2.TotalItems != 16 || itemNames(page2.Data) != "Distant Shore, Broken Meadow" {
 		t.Errorf("second page: %d %q", page2.TotalItems, itemNames(page2.Data))
 	}
+	if past := h.titles("type=vod&action=get_ordered_list&category=*&p=9223372036854775807", macA, token); past.TotalItems != 16 || len(past.Data) != 0 {
+		t.Errorf("the highest page that there can be: %+v", past)
+	}
 	if past := h.titles("type=vod&action=get_ordered_list&category=*&p=3", macA, token); past.TotalItems != 16 || len(past.Data) != 0 {
 		t.Errorf("third page %+v", past)
 	}
@@ -360,6 +363,10 @@ func TestSeriesSeasons(t *testing.T) {
 	}
 
 	// A season whose episodes share a number goes by their places.
+	h.js(h.call("type=series&action=get_ordered_list&movie_id="+coastline.ID+"&p=9223372036854775807", macA, token), &seasons)
+	if seasons.TotalItems == 0 || len(seasons.Data) != 0 {
+		t.Errorf("the highest page of seasons that there can be: %+v", seasons)
+	}
 	h.js(h.call("type=series&action=get_ordered_list&movie_id="+list.Data[1].ID, macA, token), &seasons)
 	if len(seasons.Data) != 1 || !reflect.DeepEqual(seasons.Data[0].Series, []int{1, 2}) || seasons.Data[0].Name != "Season 1" {
 		t.Errorf("harbour lights %+v", seasons)

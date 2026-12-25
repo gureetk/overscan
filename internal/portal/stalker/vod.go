@@ -136,10 +136,7 @@ func locks(acct store.Account) bool { return acct.PINHash != "" }
 // library keeps no favourite films or series, so fav=1 lists nothing.
 func (a *API) getTitles(w http.ResponseWriter, r *http.Request, d store.Device, kind string) {
 	ctx := r.Context()
-	p, err := strconv.Atoi(r.Form.Get("p"))
-	if err != nil || p < 1 {
-		p = 1
-	}
+	p := pageOf(r)
 	acct, err := a.store.Account(ctx, d.AccountID)
 	if err != nil {
 		a.internalError(w, "look up account", err)
