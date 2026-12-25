@@ -48,7 +48,7 @@ type Sidecar struct {
 // Subtitles returns the subtitle files for the video at a film's or an
 // episode's key in the folder at dir, in order of their names.
 func Subtitles(dir, key string) ([]Sidecar, error) {
-	if !fs.ValidPath(key) || !videoExtensions[extension(key)] {
+	if !fs.ValidPath(key) || !isVideo(extension(key)) {
 		return nil, ErrNoTitle
 	}
 	f, err := Open(dir)
@@ -68,7 +68,7 @@ func Subtitles(dir, key string) ([]Sidecar, error) {
 	}
 	alone := true
 	for _, e := range entries {
-		if !e.IsDir() && videoExtensions[extension(e.Name())] && e.Name() != file && !isExtra(base(e.Name())) {
+		if !e.IsDir() && isVideo(extension(e.Name())) && e.Name() != file && !isExtra(base(e.Name())) {
 			alone = false
 		}
 	}

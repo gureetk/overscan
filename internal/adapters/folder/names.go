@@ -16,11 +16,22 @@ import (
 // such as "Title (2020)/Title (2020).mkv" for a film and
 // "Show/Season 01/Show S01E02.mkv" for an episode.
 
-// videoExtensions are the extensions of the files that Overscan lists.
-var videoExtensions = map[string]bool{
-	"mkv": true, "mp4": true, "m4v": true, "avi": true, "mov": true, "wmv": true, "mpg": true, "mpeg": true,
-	"ts": true, "m2ts": true, "mts": true, "webm": true, "flv": true, "ogv": true, "3gp": true, "divx": true,
+// videoTypes are the extensions of the files that Overscan lists, and their
+// content types. They are not the system's, which can lack most of them, and
+// which take a .ts file for a translation.
+var videoTypes = map[string]string{
+	"mkv": "video/x-matroska", "webm": "video/webm",
+	"mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/quicktime", "3gp": "video/3gpp",
+	"ts": "video/mp2t", "m2ts": "video/mp2t", "mts": "video/mp2t", "mpg": "video/mpeg", "mpeg": "video/mpeg",
+	"avi": "video/x-msvideo", "divx": "video/x-msvideo", "wmv": "video/x-ms-wmv", "flv": "video/x-flv", "ogv": "video/ogg",
 }
+
+// isVideo reports whether Overscan lists files of an extension.
+func isVideo(ext string) bool { return videoTypes[ext] != "" }
+
+// VideoType returns the content type of a video that Overscan lists, by its
+// extension.
+func VideoType(name string) string { return videoTypes[extension(name)] }
 
 // pictureExtensions are those of the pictures beside them.
 var pictureExtensions = []string{"jpg", "jpeg", "png"}

@@ -6,10 +6,8 @@ import (
 	"context"
 	"errors"
 	"io"
-	"mime"
 	"net"
 	"net/http"
-	"path"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -507,16 +505,8 @@ func (h *Hub) serveVideo(ctx context.Context, w http.ResponseWriter, r *http.Req
 	}
 	h.log.Debug("a player asked for a file", s.what(), s.channel, "source", src, "device", s.deviceID,
 		"range", r.Header.Get("Range"))
-	w.Header().Set("Content-Type", fileType(s.file))
+	w.Header().Set("Content-Type", folder.VideoType(s.file)) // OpenVideo opens no other files
 	http.ServeContent(&videoWriter{ResponseWriter: w, ctx: ctx, s: s}, r, "", info.ModTime(), f)
-}
-
-// fileType returns the content type of a video by its extension.
-func fileType(name string) string {
-	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
-		return t
-	}
-	return "application/octet-stream"
 }
 
 // videoWriter counts what a video's answer sends, and stops it once its
