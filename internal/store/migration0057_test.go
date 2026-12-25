@@ -17,7 +17,7 @@ import (
 func oldOwnChannel(t *testing.T, s *Store, at time.Time) map[string]int64 {
 	t.Helper()
 	var titles map[string]int64
-	withFoldedNames(t, s, func() { titles, _, _, _ = ownLibrary(t, s) })
+	withLaterColumns(t, s, func() { titles, _, _, _ = ownLibrary(t, s) })
 	for _, q := range []struct {
 		sql  string
 		args []any

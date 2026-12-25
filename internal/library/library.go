@@ -880,14 +880,15 @@ func (l *Library) readMovie(ctx context.Context, c *xtream.Client, t store.Title
 	d := store.TitleDetails{
 		TitleSummary: store.TitleSummary{Plot: m.Plot, Genre: m.Genre, Cast: m.Cast, Director: m.Director,
 			Backdrop: m.Backdrop, Runtime: int(m.Duration / time.Minute)},
-		Poster:    m.Poster,
-		Country:   m.Country,
-		Released:  m.Released,
-		AgeRating: m.AgeRating,
-		Year:      m.Year,
-		Rating:    m.Rating,
-		Duration:  int(m.Duration / time.Second),
-		TMDBID:    m.TMDBID,
+		Poster:      m.Poster,
+		OtherPoster: m.OtherPoster,
+		Country:     m.Country,
+		Released:    m.Released,
+		AgeRating:   m.AgeRating,
+		Year:        m.Year,
+		Rating:      m.Rating,
+		Duration:    int(m.Duration / time.Second),
+		TMDBID:      m.TMDBID,
 	}
 	return l.store.SetMovieDetails(ctx, t.ID, d, m.Container, l.now())
 }
@@ -900,10 +901,11 @@ func (l *Library) readSeries(ctx context.Context, c *xtream.Client, t store.Titl
 	d := store.TitleDetails{
 		TitleSummary: store.TitleSummary{Plot: s.Plot, Genre: s.Genre, Cast: s.Cast, Director: s.Director,
 			Backdrop: s.Backdrop},
-		Poster:   s.Poster,
-		Released: s.Released,
-		Year:     s.Year,
-		Rating:   s.Rating,
+		Poster:      s.Poster,
+		OtherPoster: s.OtherPoster,
+		Released:    s.Released,
+		Year:        s.Year,
+		Rating:      s.Rating,
 	}
 	for _, season := range s.Seasons {
 		d.Seasons = append(d.Seasons, store.SeasonDetails{Number: season.Number, Name: season.Name,

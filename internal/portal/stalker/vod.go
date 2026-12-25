@@ -302,7 +302,7 @@ func listedItem(r *http.Request, t store.TitleListing, category string) vodItem 
 		Name:          t.Name,
 		Cmd:           titleCmd(t.ID),
 		CategoryID:    category,
-		ScreenshotURI: pictureURL(r, artwork.PosterKind, t.ID, first(d.Poster, t.Poster)),
+		ScreenshotURI: pictureURL(r, artwork.PosterKind, t.ID, t.Poster),
 		Description:   first(d.Plot, t.Summary.Plot),
 		Actors:        first(d.Cast, t.Summary.Cast),
 		Director:      first(d.Director, t.Summary.Director),

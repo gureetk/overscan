@@ -61,12 +61,13 @@ func (s *Store) SetTMDBKey(ctx context.Context, key string) error {
 			return fmt.Errorf("store: remove TMDB's key: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE titles SET poster = '' WHERE poster LIKE ? || '%'
-				AND source_id IN (SELECT id FROM sources WHERE type = ?)`, tmdbImages, source.TypeFolder); err != nil {
+			UPDATE titles SET poster = CASE WHEN poster LIKE ?1 || '%' THEN '' ELSE poster END, poster_found = ''
+				WHERE (poster LIKE ?1 || '%' OR poster_found LIKE ?1 || '%')
+					AND source_id IN (SELECT id FROM sources WHERE type = ?2)`, tmdbImages, source.TypeFolder); err != nil {
 			return fmt.Errorf("store: remove TMDB's key: %w", err)
 		}
 		// Providers' titles show their own pictures again (D143).
-		if err := s.clearPictureFills(ctx, tx); err != nil {
+		if err := clearPictureFills(ctx, tx); err != nil {
 			return err
 		}
 		return tx.Commit()

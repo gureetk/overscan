@@ -45,7 +45,7 @@ func TestMigration0056OwnChannels(t *testing.T) {
 	}, at); err != nil {
 		t.Fatal(err)
 	}
-	withFoldedNames(t, old, func() {
+	withLaterColumns(t, old, func() {
 		if _, err := old.ApplyLibrary(ctx, den, KindMovie, []LibraryCategory{{Key: "lib1", Name: "Films"}}, []LibraryTitle{
 			{Key: "f1", Category: "lib1", Name: "Quiet Harbour", Container: "mkv"},
 		}, at); err != nil {

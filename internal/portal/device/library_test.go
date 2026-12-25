@@ -263,7 +263,7 @@ func TestOpenAndPlayFilm(t *testing.T) {
 	}
 	if t1.Kind != store.KindMovie || t1.Name != "The Long Field" || !t1.Details || t1.Plot != "A long field." ||
 		t1.Genre != "Drama" || t1.Country != "Nowhere" || t1.Runtime != 100 || t1.Shelf != "Drama" ||
-		!strings.HasPrefix(t1.Poster, fmt.Sprintf("/artwork/poster/%d/", film.ID)) || t1.Poster == film.Poster ||
+		!strings.HasPrefix(t1.Poster, fmt.Sprintf("/artwork/poster/%d/", film.ID)) || t1.Poster != film.Poster ||
 		!strings.HasPrefix(t1.Backdrop, "/artwork/backdrop/") || t1.Progress != nil {
 		t.Errorf("film %+v", t1)
 	}
