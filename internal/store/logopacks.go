@@ -112,7 +112,10 @@ type LogoPack struct {
 	// ByID, ByName and ByNameAlone count the channels that found a logo in
 	// it, by how.
 	ByID, ByName, ByNameAlone int
-	Places                    []PackCountry // by code
+	// Picks counts the channels whose logo was chosen by hand from it: a
+	// channel in each lineup, and each of the household's own.
+	Picks  int
+	Places []PackCountry // by code
 }
 
 // Matched counts the channels that found a logo in the pack.
@@ -204,6 +207,16 @@ func (s *Store) logoPacks(ctx context.Context, where string, args ...any) ([]Log
 	if err != nil {
 		return fail(err)
 	}
+	err = packPicks(ctx, s.db, func(address string, channels int) {
+		if pic, ok := ParsePackPicture(address); ok {
+			if i, ok := at[pic.PackID]; ok {
+				out[i].Picks += channels
+			}
+		}
+	})
+	if err != nil {
+		return fail(err)
+	}
 	return out, nil
 }
 
@@ -246,7 +259,8 @@ func (s *Store) AddLogoPack(ctx context.Context, name string, f LogoPackFile, no
 }
 
 // ReplaceLogoPack gives a pack another file. The countries ticked for it
-// stay ticked.
+// stay ticked. The next match gives the logos chosen by hand from it their
+// addresses in the new file (MovePackPicks).
 func (s *Store) ReplaceLogoPack(ctx context.Context, id int64, f LogoPackFile, now time.Time) error {
 	return s.changePack(ctx, id, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
@@ -372,12 +386,17 @@ func (s *Store) MoveLogoPack(ctx context.Context, id int64, position int) error 
 }
 
 // DeleteLogoPack removes a pack, whose logos no channel shows from then on.
-// The packs after it move up. Its file is the caller's to remove.
-func (s *Store) DeleteLogoPack(ctx context.Context, id int64) error {
+// The channels whose logo was chosen by hand from it find theirs by
+// themselves again. The packs after it move up. Its file is the caller's to
+// remove.
+func (s *Store) DeleteLogoPack(ctx context.Context, id int64, now time.Time) error {
 	return s.changePack(ctx, id, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, "DELETE FROM logo_packs WHERE id = ?", id)
 		if err == nil {
 			err = mustAffect(res)
+		}
+		if err == nil {
+			err = s.dropPackPicks(ctx, tx, id, now)
 		}
 		if err != nil {
 			return err
@@ -455,7 +474,7 @@ func (s *Store) LogoCandidates(ctx context.Context, yield func(LogoCandidate)) e
 type LogoMatch struct {
 	ChannelID int64
 	PackID    int64
-	Address   string // of the picture (logopack.Address)
+	Address   string // of the picture (PackPicture.Address)
 	How       string // LogoByID, LogoByName or LogoByNameAlone
 }
 
@@ -526,18 +545,20 @@ type LogoUse struct {
 }
 
 // LogoUse counts where the logos of the channels that devices see come
-// from, a channel once for each lineup that shows it.
+// from, a channel once for each lineup that shows it. The logos of the
+// household's own channels were set by hand.
 func (s *Store) LogoUse(ctx context.Context) (LogoUse, error) {
 	use := LogoUse{From: map[string]int{}, Pack: map[int64]int{}}
 	err := eachRow(ctx, s.db, `
 		WITH shown AS (
-			SELECT e.logo AS by_hand, e.rule_logo AS rule, c.logo AS own, c.id AS channel_id, `+entryLogo+` AS logo`+lineupEntryJoins+`
+			SELECT e.logo AS by_hand, e.rule_logo AS rule, c.logo AS own, c.id AS channel_id, s.type = '`+source.TypeOwn+`' AS household,
+				`+entryLogo+` AS logo`+lineupEntryJoins+`
 			WHERE `+shownEntry+`
 		), placed AS (
-			SELECT CASE WHEN logo = '' THEN '`+LogoFromNothing+`' WHEN by_hand IS NOT NULL THEN '`+LogoFromHand+`'
+			SELECT CASE WHEN logo = '' THEN '`+LogoFromNothing+`' WHEN by_hand IS NOT NULL OR household AND logo = own THEN '`+LogoFromHand+`'
 					WHEN rule IS NOT NULL THEN '`+LogoFromRule+`' WHEN pm.address = logo THEN '`+LogoFromPack+`'
 					WHEN logo = own THEN '`+LogoFromSource+`' ELSE '`+LogoFromGuide+`' END AS origin,
-				CASE WHEN pm.address = logo THEN pm.pack_id END AS pack_id
+				`+packIDSQL("logo")+` AS pack_id
 			FROM shown LEFT JOIN channel_logo_matches pm ON pm.channel_id = shown.channel_id
 		)
 		SELECT origin, COALESCE(pack_id, 0), count(*) FROM placed GROUP BY 1, 2`, nil, func(rows *sql.Rows) error {

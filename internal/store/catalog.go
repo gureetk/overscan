@@ -852,7 +852,7 @@ const lockedEntry = `(e.locked = 1 OR COALESCE(g.locked, 0) = 1 OR c.adult = 1 A
 // D141 says, "" if none.
 const (
 	entryName = `COALESCE(e.name, e.rule_name, c.name)`
-	entryLogo = `COALESCE(e.logo, e.rule_logo, ` + autoLogoSQL + `, '')`
+	entryLogo = `COALESCE(e.logo, e.rule_logo, ` + anyLogoSQL + `, '')`
 )
 
 // shownEntry is true of an entry that devices see: numbered, not hidden on

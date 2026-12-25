@@ -24,15 +24,31 @@ import (
 // source's, its guide's or a logo pack's, and the packs, ZIP files of logos
 // that the administrator uploads.
 
-// LogoPacks matches the channels with the logo packs; what logopack.Keeper
-// does.
+// LogoPacks matches the channels with the logo packs, and finds the logos to
+// choose by hand from them; what logopack.Keeper does.
 type LogoPacks interface {
 	// Match matches the channels with the packs now.
 	Match(ctx context.Context) error
+	// Suggest returns the logos whose names are close to each channel's, by
+	// its ID, and Search those whose names hold a text, those of a country
+	// first, and whether there are more.
+	Suggest(ctx context.Context, channels []store.LogoCandidate, limit int) (map[int64][]logopack.Choice, error)
+	Search(ctx context.Context, text, place string, limit int) ([]logopack.Choice, bool, error)
+	// Choice returns the logo at an address, or logopack.ErrGone, and Find
+	// the addresses of those of the pack of a name, by their paths there.
+	Choice(ctx context.Context, address string) (logopack.Choice, error)
+	Find(ctx context.Context, pack string, paths []string) (map[string]string, error)
 }
 
-// UseLogoPacks gives the admin what matches the channels with the packs.
-func (a *Admin) UseLogoPacks(p LogoPacks) { a.packs = p }
+// LogoPictures gives the files of logos, scaled as devices are given them;
+// what artwork.Cache does.
+type LogoPictures interface {
+	Logo(ctx context.Context, address, userAgent string) (file, contentType string, err error)
+}
+
+// UseLogoPacks gives the admin what matches the channels with the packs, and
+// what shows the packs' logos.
+func (a *Admin) UseLogoPacks(p LogoPacks, pictures LogoPictures) { a.packs, a.pictures = p, pictures }
 
 // packPath returns the path of a pack's file, which the store keeps as its
 // place in the folder of packs.
@@ -103,6 +119,16 @@ func (a *Admin) setLogoSource(ctx context.Context, v string) error {
 	}
 	a.log.Info("which logos come first set in the admin", "first", v)
 	a.matchPacks(ctx) // the logos to check are others now
+	return nil
+}
+
+// setLogoPlaceholders sets whether a provider's logo that many of its channels
+// share is taken for a placeholder (D179).
+func (a *Admin) setLogoPlaceholders(ctx context.Context, on bool) error {
+	if err := a.store.SetLogoPlaceholders(ctx, on); err != nil {
+		return err
+	}
+	a.log.Info("shared logos as placeholders set in the admin", "on", on)
 	return nil
 }
 
@@ -200,7 +226,7 @@ func (a *Admin) changePack(ctx context.Context, id int64, c packChange) (store.L
 func (a *Admin) deletePack(ctx context.Context, id int64) (string, error) {
 	p, err := a.store.LogoPack(ctx, id)
 	if err == nil {
-		err = a.store.DeleteLogoPack(ctx, id)
+		err = a.store.DeleteLogoPack(ctx, id, a.now())
 	}
 	if err != nil {
 		return "", packError(err)
@@ -247,6 +273,7 @@ type apiPackMatches struct {
 	ByID        int `json:"by_guide_id"`
 	ByName      int `json:"by_name_and_country"`
 	ByNameAlone int `json:"by_name_alone"`
+	ByHand      int `json:"by_hand"`
 }
 
 type apiPackCountry struct {
@@ -260,7 +287,7 @@ type apiPackCountry struct {
 func (a *Admin) packBody(p store.LogoPack) apiPack {
 	out := apiPack{ID: p.ID, Name: p.Name, File: path.Base(p.File), FileGone: a.packGone(p), Bytes: p.Bytes, Enabled: p.Enabled,
 		Position: p.Position, AddedAt: p.AddedAt, Pictures: p.Pictures, LeftOut: apiPackLeftOut{p.SVG, p.Large, p.Unread},
-		Matches: apiPackMatches{p.ByID, p.ByName, p.ByNameAlone}, Countries: []apiPackCountry{}}
+		Matches: apiPackMatches{p.ByID, p.ByName, p.ByNameAlone, p.Picks}, Countries: []apiPackCountry{}}
 	if !p.ReplacedAt.IsZero() {
 		out.ReplacedAt = &p.ReplacedAt
 	}
@@ -523,20 +550,30 @@ func (r packRow) DeleteQuestion() string {
 	case 0:
 		return q + " No channel shows a logo from it now."
 	case 1:
-		return q + " 1 channel shows a logo from it now, and will take the next logo that it has, or show its name."
+		q += " 1 channel shows a logo from it now, and will take the next logo that it has, or show its name."
+	default:
+		q += fmt.Sprintf(" %s channels show a logo from it now, and will take the next logo that they have, or show their names.", count(r.Shown))
 	}
-	return q + fmt.Sprintf(" %s channels show a logo from it now, and will take the next logo that they have, or show their names.", count(r.Shown))
+	if r.Picks > 0 {
+		q += fmt.Sprintf(" You chose %s of them by hand.", count(min(r.Picks, r.Shown)))
+	}
+	return q
 }
 
 // logosData is what the page shows.
 type logosData struct {
-	Choice  string
-	Use     store.LogoUse
-	Guides  []logoGuide
-	Packs   []packRow
-	Form    packForm
-	Editing *packRow // the pack whose own page this is, nil for the list
-	Full    bool
+	Choice string
+	// Placeholders says that a provider's logo that many of its channels
+	// share comes last, and Shared how many channels have such a logo.
+	Placeholders bool
+	Shared       int
+	Use          store.LogoUse
+	Lineups      int // how many there are, whose channels Use counts together
+	Guides       []logoGuide
+	Packs        []packRow
+	Form         packForm
+	Editing      *packRow // the pack whose own page this is, nil for the list
+	Full         bool
 }
 
 // Choices are the choices of which logos come first.
@@ -563,7 +600,19 @@ func (d logosData) UseLine() string {
 			parts = append(parts, count(p.n)+" "+p.what)
 		}
 	}
-	return fmt.Sprintf("%s %s in your lineups: %s.", count(total), plural(total, "channel"), andList(parts))
+	in := "your lineups"
+	if d.Lineups > 1 {
+		in = fmt.Sprintf("your %d lineups together", d.Lineups)
+	}
+	return fmt.Sprintf("%s %s in %s: %s.", count(total), plural(total, "channel"), in, andList(parts))
+}
+
+// SharedLine says how many channels have a logo that many share.
+func (d logosData) SharedLine() string {
+	if d.Shared == 0 {
+		return fmt.Sprintf("No provider of yours gives %d channels the same logo now.", store.SharedPicture)
+	}
+	return fmt.Sprintf("%s of your providers' channels have such a logo now.", count(d.Shared))
 }
 
 // UnusedGuides reports whether a guide's logos are not used, for the hint
@@ -578,9 +627,20 @@ func (a *Admin) logosData(ctx context.Context) (logosData, error) {
 	if d.Choice, err = a.store.LogoSource(ctx); err != nil {
 		return d, err
 	}
+	if d.Placeholders, err = a.store.LogoPlaceholders(ctx); err != nil {
+		return d, err
+	}
+	if d.Shared, err = a.store.SharedLogos(ctx); err != nil {
+		return d, err
+	}
 	if d.Use, err = a.store.LogoUse(ctx); err != nil {
 		return d, err
 	}
+	lineups, err := a.store.Lineups(ctx)
+	if err != nil {
+		return d, err
+	}
+	d.Lineups = len(lineups)
 	srcs, err := a.store.Sources(ctx)
 	if err != nil {
 		return d, err
@@ -689,12 +749,19 @@ func (a *Admin) logosDone(w http.ResponseWriter, r *http.Request, s store.AdminS
 	}
 }
 
-// logoSourceForm sets which logos come first.
+// logoSourceForm sets which logos come first, and whether shared ones come
+// last.
 func (a *Admin) logoSourceForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	v := r.PostFormValue("first")
-	err := a.setLogoSource(r.Context(), v)
-	if checkLogoSource(v) != nil {
+	err := checkLogoSource(v)
+	if err != nil {
 		err = badEdit(http.StatusBadRequest, "bad_logo_source", "Choose which logos come first.")
+	}
+	if err == nil {
+		err = a.setLogoPlaceholders(r.Context(), r.PostFormValue("placeholders") != "")
+	}
+	if err == nil {
+		err = a.setLogoSource(r.Context(), v)
 	}
 	a.logosDone(w, r, s, err, "Saved. "+firstText[v], packForm{})
 }
@@ -776,6 +843,7 @@ func (a *Admin) savePackForm(w http.ResponseWriter, r *http.Request, s store.Adm
 		return
 	}
 	form := packForm{ID: p.ID, Name: strings.TrimSpace(r.PostFormValue("name"))}
+	picks := p.Picks
 	var err error
 	form.Upload, _, err = a.formUpload(r, packFiles)
 	if err == nil {
@@ -785,6 +853,9 @@ func (a *Admin) savePackForm(w http.ResponseWriter, r *http.Request, s store.Adm
 	done := "Saved " + p.Name + "."
 	if form.Upload != nil {
 		done = fmt.Sprintf("Replaced %s: it holds %s %s now, and has one for %s of your channels.", p.Name, count(p.Pictures), plural(p.Pictures, "logo"), count(p.Matched()))
+		if lost := picks - p.Picks; lost > 0 {
+			done += fmt.Sprintf(" It lacks the logos that you chose by hand for %s %s, which will find their logos by themselves again.", count(lost), plural(lost, "channel"))
+		}
 	}
 	a.logosDone(w, r, s, err, done, form)
 }
@@ -804,6 +875,9 @@ func (a *Admin) packAction(w http.ResponseWriter, r *http.Request, s store.Admin
 		c.Enabled, done = &yes, "Turned "+p.Name+" on."
 	case "off":
 		c.Enabled, done = &no, "Turned "+p.Name+" off: its channels take the next logo that they have."
+		if p.Picks > 0 {
+			done += " The logos that you chose from it by hand stay."
+		}
 	case "up":
 		to := max(p.Position-1, 1)
 		c.Position, done = &to, "Moved "+p.Name+" up."

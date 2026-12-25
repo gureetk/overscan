@@ -270,31 +270,43 @@ type entryRow struct {
 	Guide      *store.ChannelGuide
 	Programmes []store.Programme
 	// Logo is, for the entry open in the panel, where its logo comes from
-	// (D141).
-	Logo *store.EntryLogoInfo
+	// (D141), and Packs whether a logo pack has any to choose from (D179).
+	Logo  *store.EntryLogoInfo
+	Packs bool
 }
 
 // LogoPath is where Overscan serves the entry's logo, "" if it has none.
 func (r entryRow) LogoPath() string { return artwork.LogoPath(r.E.ID, r.E.Logo) }
 
 // LogoChoice is how the entry's logo is set, as the edit form names it:
-// "auto", "none" or "address".
+// "auto", "none", "address" or, for a pack's, "pack".
 func (r entryRow) LogoChoice() string {
 	switch {
 	case r.E.LogoByHand == nil:
 		return "auto"
 	case *r.E.LogoByHand == "":
 		return "none"
+	case store.IsPackPicture(*r.E.LogoByHand):
+		return "pack"
 	}
 	return "address"
 }
 
 // LogoAddress is the address of the logo set by hand, "" if none is.
 func (r entryRow) LogoAddress() string {
-	if r.E.LogoByHand == nil {
+	if r.LogoChoice() != "address" {
 		return ""
 	}
 	return *r.E.LogoByHand
+}
+
+// ChooseLogoURL is the page that chooses the entry's logo from the packs,
+// which leads back to this panel; "" if there are none to choose from.
+func (r entryRow) ChooseLogoURL() string {
+	if !r.Packs {
+		return ""
+	}
+	return entryLogoURL(r.E.ID) + "?" + url.Values{"back": {string(r.View.EditURL(r.E.ID))}}.Encode()
 }
 
 // LogoText says where the entry's logo comes from.
@@ -309,12 +321,21 @@ func (r entryRow) LogoText() string {
 	}
 	switch l.From {
 	case store.LogoFromHand:
+		if at, ok := store.ParsePackPicture(l.Address); ok {
+			return "Chosen by hand from the logo pack " + l.Pack + ": " + at.Path + "."
+		}
 		return "Set by hand, from its address."
 	case store.LogoFromNone:
 		return "None, set by hand: devices show its name."
 	case store.LogoFromRule:
 		return "From a rule."
 	case store.LogoFromSource:
+		if at, ok := store.ParsePackPicture(l.Address); ok { // of the household's own
+			return "Chosen by hand from the logo pack " + l.Pack + ": " + at.Path + "."
+		}
+		if l.Shared {
+			return "From its source, though many of its channels share it: no guide or logo pack has one."
+		}
 		return "From its source."
 	case store.LogoFromGuide:
 		return "From the guide " + l.Guide + fails + "."
@@ -623,6 +644,9 @@ func (a *Admin) openEntry(ctx context.Context, d *lineupData) error {
 		return err
 	}
 	row.Logo = &logo
+	if row.Packs, err = a.packsOn(ctx); err != nil {
+		return err
+	}
 	if row.Programmes, err = firstTwo(a.store.EntryProgrammes(ctx, lineup, e.ID, d.Now, d.Now.Add(programmesAhead))); err != nil &&
 		!errors.Is(err, store.ErrNotFound) {
 		return err
@@ -787,7 +811,7 @@ func (a *Admin) saveEntry(w http.ResponseWriter, r *http.Request, s store.AdminS
 		ch.Number = &reset
 	}
 	switch r.PostFormValue("logo_choice") {
-	case "": // a form without the logo leaves it as it is
+	case "", "pack": // a form without the logo leaves it as it is, and so does the choice of the pack's that it has
 	case "auto":
 		ch.LogoSet = e.LogoByHand != nil
 	case "none":

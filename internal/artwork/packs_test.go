@@ -68,7 +68,7 @@ func TestPackLogos(t *testing.T) {
 	}
 	var ms []store.LogoMatch
 	for name, c := range lineup() {
-		ms = append(ms, store.LogoMatch{ChannelID: c.ChannelID, PackID: pack, How: store.LogoByName, Address: logopack.Address(pack, logopack.Picture{Path: name})})
+		ms = append(ms, store.LogoMatch{ChannelID: c.ChannelID, PackID: pack, How: store.LogoByName, Address: store.PackPicture{PackID: pack, Path: name}.Address()})
 	}
 	if _, err := st.SetLogoMatches(ctx, ms, nil); err != nil {
 		t.Fatal(err)
@@ -91,7 +91,8 @@ func TestPackLogos(t *testing.T) {
 	}
 	c := New(t.TempDir(), quiet(), "test")
 	c.UsePacks(func(address string) ([]byte, error) {
-		_, _, at, _ := logopack.ParseAddress(address)
+		pic, _ := store.ParsePackPicture(address)
+		at := pic.Path
 		if at == "away.png" {
 			return nil, errors.New("the logo pack cannot be read")
 		}

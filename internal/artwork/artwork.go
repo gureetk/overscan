@@ -39,6 +39,7 @@ import (
 	"overscan.gureet.ca/internal/logopack"
 	"overscan.gureet.ca/internal/netguard"
 	"overscan.gureet.ca/internal/redirects"
+	"overscan.gureet.ca/internal/store"
 )
 
 // Limits.
@@ -368,7 +369,7 @@ func scale(data []byte, kind Kind) ([]byte, error) {
 // get fetches an image, at most maxFetchBytes of it, from a public address
 // only if publicOnly (D121), or reads it from its logo pack.
 func (c *Cache) get(address, userAgent string, publicOnly bool) ([]byte, error) {
-	if logopack.IsAddress(address) {
+	if store.IsPackPicture(address) {
 		if c.packs == nil {
 			return nil, ErrUnusable
 		}

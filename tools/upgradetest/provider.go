@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"image"
 	"image/color"
@@ -26,7 +27,8 @@ type fakeChannel struct {
 	guide            string // tvg-id; empty for none
 	number           int    // tvg-chno; 0 for none
 	radio            bool
-	noLogo           bool // without tvg-logo
+	noLogo           bool   // without tvg-logo
+	sharedLogo       string // the name of its logo, "" for its own
 }
 
 // mainChannels is the playlist of the source "main", which the
@@ -197,7 +199,7 @@ func (p *provider) playlist(w http.ResponseWriter, channels []fakeChannel) {
 	for _, c := range channels {
 		attrs := fmt.Sprintf(`tvg-id="%s" tvg-name="%s" group-title="%s"`, c.guide, c.name, c.group)
 		if !c.noLogo {
-			attrs += fmt.Sprintf(` tvg-logo="%s/logo/%s.png"`, p.url, c.key)
+			attrs += fmt.Sprintf(` tvg-logo="%s/logo/%s.png"`, p.url, cmp.Or(c.sharedLogo, c.key))
 		}
 		if c.number != 0 {
 			attrs += fmt.Sprintf(` tvg-chno="%d"`, c.number)

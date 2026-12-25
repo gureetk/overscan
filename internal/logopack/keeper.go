@@ -38,6 +38,9 @@ type Keeper struct {
 	open   *Pack
 	opened string // its file
 	close  *time.Timer
+
+	choicesMu sync.Mutex // of the pictures to choose from (choose.go)
+	choices   *choices
 }
 
 // NewKeeper returns a keeper of the packs whose files are in dir.
@@ -80,10 +83,15 @@ func (k *Keeper) Run(ctx context.Context) {
 
 // Match matches the channels with the packs now. A pack earlier in their
 // order comes first, and one that is off, or whose file is gone, has
-// nothing.
+// nothing. The logos chosen by hand follow their pictures into a pack's new
+// file.
 func (k *Keeper) Match(ctx context.Context) error {
 	k.matching.Lock()
 	defer k.matching.Unlock()
+	k.forgetChoices()
+	if err := k.keepPicks(ctx); err != nil {
+		return err
+	}
 	packs, err := k.store.LogoPacks(ctx)
 	if err != nil {
 		return err
@@ -153,7 +161,7 @@ func (k *Keeper) match(ctx context.Context, packs []store.LogoPack) ([]store.Log
 		rest := left[:0]
 		for _, c := range left {
 			if i, how := x.match(c, ticked); how != "" {
-				matches = append(matches, store.LogoMatch{ChannelID: c.id, PackID: p.ID, Address: Address(p.ID, x.pictures[i]), How: how})
+				matches = append(matches, store.LogoMatch{ChannelID: c.id, PackID: p.ID, Address: address(p.ID, x.pictures[i]), How: how})
 				continue
 			}
 			for _, place := range x.fits(c, ticked) {
@@ -181,20 +189,31 @@ func withoutPath(err error) error {
 	return err
 }
 
-// Picture reads the picture that an address names, as Address wrote it.
-// ErrGone says that its pack does not hold it any more, and so for a pack
-// that was removed.
+// Picture reads the picture that an address names. ErrGone says that its
+// pack does not hold it any more, and so for a pack that was removed.
 func (k *Keeper) Picture(ctx context.Context, address string) ([]byte, error) {
-	id, crc, at, ok := ParseAddress(address)
+	at, ok := store.ParsePackPicture(address)
 	if !ok {
 		return nil, ErrGone
 	}
+	var data []byte
+	err := k.withPack(ctx, at.PackID, func(p *Pack) error {
+		var err error
+		data, err = p.Read(at.Path, at.CRC)
+		return err
+	})
+	return data, err
+}
+
+// withPack runs fn on a pack, which stays open for a while. ErrGone says
+// that there is no such pack.
+func (k *Keeper) withPack(ctx context.Context, id int64, fn func(p *Pack) error) error {
 	name, file, err := k.store.LogoPackPath(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, ErrGone
+		return ErrGone
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -202,14 +221,14 @@ func (k *Keeper) Picture(ctx context.Context, address string) ([]byte, error) {
 		k.shutLocked()
 		pack, err := Open(k.path(file))
 		if err != nil {
-			return nil, fmt.Errorf("the logo pack %s cannot be read: %w", name, withoutPath(err))
+			return fmt.Errorf("the logo pack %s cannot be read: %w", name, withoutPath(err))
 		}
 		k.open, k.opened = pack, file
 		k.close = time.AfterFunc(openFor, k.shut)
 	} else {
 		k.close.Reset(openFor)
 	}
-	return k.open.Read(at, crc)
+	return fn(k.open)
 }
 
 // shut closes the pack that is open, if one is.

@@ -65,6 +65,7 @@
   --bad-soft: rgba(196, 43, 28, 0.09);
   --live: #e5352b;
   --thumb: #ffffff;
+  --logo: #6f737b; /* behind a channel's logo, which may be white or black */
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
   --radius: 14px;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -779,12 +780,22 @@ table.list { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .option-list .option-text .note { display: block; }
 .option-list form { margin: 0; }
 .logo-field .logo-now { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
-.logo-field .logo-preview { flex: none; width: 7.5rem; height: 3rem; object-fit: contain; border-radius: 6px; background: var(--chip); }
+.logo-field .logo-preview { flex: none; width: 7.5rem; height: 3rem; object-fit: contain; padding: 0.25rem; border-radius: 6px; background: var(--logo); }
 .logo-field input[name="logo"] { margin-top: 0.5rem; }
+.logo-field .hint + .button { margin-top: 0.5rem; }
+/* Logos to choose from the packs (D179). */
+.option-list .logo-preview { flex: none; width: 7.5rem; height: 3rem; object-fit: contain; padding: 0.25rem; border-radius: 6px; background: var(--logo); }
+.choose-logo { margin: 0.5rem 0 1rem; }
+.logo-channels .logo-now { display: flex; align-items: center; gap: 0.5rem 0.75rem; }
+.logo-channels .logo-preview { flex: none; width: 5.625rem; height: 2.25rem; object-fit: contain; padding: 0.25rem; border-radius: 6px; background: var(--logo); }
 .channel-panel .its-guide { padding: 1rem 1.25rem 1.25rem; border-top: 1px solid var(--line); }
 .channel-panel .its-guide h3 { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; }
 .channel-panel .its-guide .now-next { margin-bottom: 0.75rem; }
 @media (max-width: 47.5rem) {
+  /* On a phone, a logo to choose keeps its picture beside its name. */
+  .option-list > li:has(> .logo-preview) { flex-wrap: nowrap; gap: 0.75rem; }
+  .option-list > li > .logo-preview { width: 4.5rem; height: 2.25rem; }
+  .option-list > li > .logo-preview + .option-text { flex: 1 1 0; }
   /* On a phone, each channel is a block: the channel, then its guide and
      what is on, with its buttons last. */
   table.list.guide-channels thead { display: none; }

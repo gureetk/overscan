@@ -194,7 +194,7 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 		a.UseOwnChannels(svc.Own)
 	}
 	if svc.Packs != nil {
-		a.UseLogoPacks(svc.Packs)
+		a.UseLogoPacks(svc.Packs, art)
 	}
 	a.UseSupport(svc.Support)
 	adm := a.Handler()

@@ -312,17 +312,25 @@ func (s *Store) ownPicks(ctx context.Context, id, block int64) ([]OwnPick, error
 	return out, rows.Err()
 }
 
+// ownLogoFits reports whether an own channel's logo can have an address: one
+// of the web, or that of a picture in a logo pack (D179).
+func ownLogoFits(address string) bool {
+	if _, ok := ParsePackPicture(address); ok {
+		return len(address) <= MaxOwnLogo
+	}
+	return len(address) <= MaxOwnLogo && (strings.HasPrefix(address, "http://") || strings.HasPrefix(address, "https://"))
+}
+
 // checkOwn checks what the administrator gives an own channel: a name of
-// up to MaxOwnName characters, a logo's address that is http or https, a
-// number, a frame rate, and a profile that this server knows and that
+// up to MaxOwnName characters, a logo's address that fits, a number, a frame rate, and a profile that this server knows and that
 // transcodes, since a channel's stream is always made anew (D158).
 func checkOwn(ctx context.Context, q querier, c OwnChannel) error {
 	bad := func(text string) error { return &PickError{Text: text} }
 	switch {
 	case strings.TrimSpace(c.Name) == "" || len([]rune(c.Name)) > MaxOwnName:
 		return bad(fmt.Sprintf("A channel's name is 1 to %d characters.", MaxOwnName))
-	case c.Logo != "" && (len(c.Logo) > MaxOwnLogo || !(strings.HasPrefix(c.Logo, "http://") || strings.HasPrefix(c.Logo, "https://"))):
-		return bad("A channel's logo is an http or https address, or none.")
+	case c.Logo != "" && !ownLogoFits(c.Logo):
+		return bad("A channel's logo is an http or https address, or one of a logo pack's, or none.")
 	case c.Number < 0 || c.Number > MaxOwnNumber:
 		return bad(fmt.Sprintf("A channel's number is 0 to %d, 0 for none.", MaxOwnNumber))
 	case c.Rate != OwnRate24 && c.Rate != OwnRate25 && c.Rate != OwnRate30:

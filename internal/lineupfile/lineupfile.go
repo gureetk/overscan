@@ -35,13 +35,13 @@ import (
 // Overscan reads. A file of a later version is refused, so that nothing in
 // it is dropped without a word. Version 2 adds a lineup's own_groups, a
 // group's numbers_from, and a merge rule's sources and prefer: best;
-// version 3 a channel's logo set by hand (D141), and version 4 a group's
-// transcode (D147). A file is written as the
-// earliest version that holds what it has, so that an Overscan that reads
-// only that version imports it too.
+// version 3 a channel's logo set by hand (D141), version 4 a group's
+// transcode (D147), and version 5 a channel's logo chosen from a logo pack
+// (D179). A file is written as the earliest version that holds what it has,
+// so that an Overscan that reads only that version imports it too.
 const (
 	Kind    = "overscan-lineups"
-	Version = 4
+	Version = 5
 )
 
 // NoLogo is a channel's logo, set by hand, of a channel that has none.
@@ -131,8 +131,21 @@ type Channel struct {
 	Locked bool  `yaml:"locked,omitempty"`
 	// Logo is its logo set by hand, an address, or NoLogo for none; ""
 	// for the one that its rules, source and guide give it (version 3).
-	Logo    string `yaml:"logo,omitempty"`
-	Backups []Ref  `yaml:"backups,omitempty"`
+	Logo string `yaml:"logo,omitempty"`
+	// PackLogo is its logo chosen by hand from a logo pack, nil for none
+	// (version 5).
+	PackLogo *PackLogo `yaml:"pack_logo,omitempty"`
+	Backups  []Ref     `yaml:"backups,omitempty"`
+}
+
+// PackLogo finds a picture in a logo pack (D179): the pack, by name, and
+// where the pack holds it.
+type PackLogo struct {
+	Pack    string `yaml:"pack"`
+	Picture string `yaml:"picture"`
+	// Address is the picture's address on the server that imports the
+	// file, "" if it has none. The file does not hold it.
+	Address string `yaml:"-"`
 }
 
 // Error is what is wrong with a file, which its writer can put right.
@@ -145,6 +158,13 @@ func bad(format string, args ...any) error { return &Error{fmt.Sprintf(format, a
 // Needs returns the version of the file format that f needs: the latest
 // version that added something that it holds, else 1.
 func (f File) Needs() int {
+	for _, l := range f.Lineups {
+		for _, c := range l.Channels {
+			if c.PackLogo != nil {
+				return 5
+			}
+		}
+	}
 	for _, l := range f.Lineups {
 		for _, g := range l.Groups {
 			if g.Transcode != "" {
@@ -272,6 +292,8 @@ func Parse(data []byte) (f File, err error) {
 			what = "a channel's logo"
 		case 4:
 			what = "a group's transcode"
+		case 5:
+			what = "a channel's pack_logo"
 		}
 		return File{}, bad("The file says version %d, but holds %s, which version %d of lineup files added: change its version to %d.",
 			f.Version, what, need, need)
@@ -445,6 +467,14 @@ func (l Lineup) check() error {
 		if c.Logo != "" && c.Logo != NoLogo {
 			if u, err := url.Parse(c.Logo); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(c.Logo) > maxLogo {
 				return bad("the channel %s: a logo is an address that starts with http:// or https://, or %s.", c.Ref, NoLogo)
+			}
+		}
+		if p := c.PackLogo; p != nil {
+			switch {
+			case c.Logo != "":
+				return bad("the channel %s has both a logo and a pack_logo.", c.Ref)
+			case p.Pack == "" || p.Picture == "" || len(p.Pack) > maxKey || len(p.Picture) > maxKey:
+				return bad("the channel %s: a pack_logo has a pack, its name, and a picture, where the pack holds it.", c.Ref)
 			}
 		}
 		if len(c.Title) > maxKey {

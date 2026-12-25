@@ -46,11 +46,12 @@ type Admin struct {
 	support  Support // what the support bundle needs from outside the admin
 	// tmdbBase is TMDB's address, which a test changes (D88).
 	tmdbBase string
-	recorder Recorder    // records programmes; nil if this server cannot (D89)
-	folders  Folders     // reads the folder sources again, and looks pictures up on TMDB; nil for none (D88, D143)
-	lists    Lists       // reads a source's films or series again; nil for none (D135)
-	own      OwnChannels // keeps the household's own channels laid out; nil for none (D158)
-	packs    LogoPacks   // matches channels with the logo packs; nil if this server cannot (D178)
+	recorder Recorder     // records programmes; nil if this server cannot (D89)
+	folders  Folders      // reads the folder sources again, and looks pictures up on TMDB; nil for none (D88, D143)
+	lists    Lists        // reads a source's films or series again; nil for none (D135)
+	own      OwnChannels  // keeps the household's own channels laid out; nil for none (D158)
+	packs    LogoPacks    // matches channels with the logo packs; nil if this server cannot (D178)
+	pictures LogoPictures // the packs' logos, to choose from (D179); nil with packs
 	// uploads is the data directory, in whose folders uploaded files are
 	// kept (D156, D159); "" if the forms take none. uploadLimit is the
 	// largest such file, which a test lowers.
@@ -155,6 +156,12 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/guides/{id}/{action}", a.page(a.guideAction))
 	mux.Handle("POST /admin/guides/sources/{id}/{action}", a.page(a.sourceGuideAction))
 	mux.Handle("GET /admin/logos", a.page(a.logosPage))
+	mux.Handle("GET /admin/logos/channels", a.page(a.logoChannelsPage))
+	mux.Handle("GET /admin/logos/channels/{id}", a.page(a.logoChoicePage))
+	mux.Handle("POST /admin/logos/channels/{id}", a.page(a.chooseLogoForm))
+	mux.Handle("GET /admin/logos/own/{id}", a.page(a.ownLogoPage))
+	mux.Handle("POST /admin/logos/own/{id}", a.page(a.chooseOwnLogoForm))
+	mux.Handle("GET /admin/logos/picture", a.page(a.packPicture))
 	mux.Handle("POST /admin/logos/source", a.page(a.logoSourceForm))
 	mux.Handle("POST /admin/logos/packs", a.pageWithin(a.uploadForm(), a.addPackForm))
 	mux.Handle("GET /admin/logos/packs/{id}", a.page(a.packPage))
@@ -257,7 +264,7 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "logos", "move", "categories", "group-categories", "capture", "health", "settings", "transcoding",
+var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "capture", "health", "settings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.

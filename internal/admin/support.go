@@ -337,7 +337,8 @@ func (a *Admin) bundleLogos(ctx context.Context, now time.Time) (string, error) 
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "First: %s\n", d.Choice)
+	fmt.Fprintf(&b, "First: %s; a logo that many of a provider's channels share comes last: %v\n", d.Choice, d.Placeholders)
+	fmt.Fprintf(&b, "Channels with such a logo: %s\n", count(d.Shared))
 	fmt.Fprintf(&b, "Channels that show one: %s of their provider's, %s of a guide's, %s of a pack's, %s by a rule, %s by hand; without one: %s\n",
 		count(d.Use.From[store.LogoFromSource]), count(d.Use.From[store.LogoFromGuide]), count(d.Use.From[store.LogoFromPack]),
 		count(d.Use.From[store.LogoFromRule]), count(d.Use.From[store.LogoFromHand]), count(d.Use.From[store.LogoFromNothing]))
@@ -351,7 +352,7 @@ func (a *Admin) bundleLogos(ctx context.Context, now time.Time) (string, error) 
 		fmt.Fprintf(tw, "  Position\t%d of %d\n", p.Position, p.Count)
 		fmt.Fprintf(tw, "  File\t%s, gone: %v\n", upload{Size: p.Bytes}.SizeText(), p.Gone)
 		fmt.Fprintf(tw, "  Holds\t%s logos; left out: %s SVG, %s too large, %s unreadable\n", count(p.Pictures), count(p.SVG), count(p.Large), count(p.Unread))
-		fmt.Fprintf(tw, "  Has logos for\t%s channels by guide ID, %s by name and country, %s by name alone\n", count(p.ByID), count(p.ByName), count(p.ByNameAlone))
+		fmt.Fprintf(tw, "  Has logos for\t%s channels by guide ID, %s by name and country, %s by name alone; chosen by hand for %s\n", count(p.ByID), count(p.ByName), count(p.ByNameAlone), count(p.Picks))
 		fmt.Fprintf(tw, "  Shows on\t%s channels\n", count(p.Shown))
 		fmt.Fprintf(tw, "  Countries\t%d: %s\n", len(p.Places), p.TickedLine())
 		if err := tw.Flush(); err != nil {

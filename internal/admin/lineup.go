@@ -181,8 +181,8 @@ type entryChange struct {
 	Repair    *bool
 	RepairSet bool
 	// Logo is its logo set by hand (D141), when LogoSet: an address, ""
-	// for no logo at all, or, nil, as its rules, its source and its guide
-	// give it.
+	// for no logo at all, or, nil, as its rules, its source, its guide and
+	// the packs give it.
 	Logo    *string
 	LogoSet bool
 	// Transcode is what is transcoded of its channel (D147), when
@@ -194,8 +194,13 @@ type entryChange struct {
 // maxLogo bounds a logo's address, as a rule's.
 const maxLogo = 2048
 
-// checkLogo checks a logo's address set by hand.
-func checkLogo(logo string) error {
+// checkLogo checks a logo's address set by hand: one of the web, or that of
+// a logo in a pack, which must have it (D179).
+func (a *Admin) checkLogo(ctx context.Context, logo string) error {
+	if store.IsPackPicture(logo) {
+		_, err := a.packLogo(ctx, logo)
+		return err
+	}
 	u, err := url.Parse(logo)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(logo) > maxLogo {
 		return badEdit(http.StatusBadRequest, "bad_logo", "A logo's address starts with http:// or https://.")
@@ -218,7 +223,7 @@ func (a *Admin) changeEntries(ctx context.Context, ids []int64, ch entryChange) 
 	}
 	if ch.LogoSet && ch.Logo != nil && *ch.Logo != "" {
 		logo := strings.TrimSpace(*ch.Logo)
-		if err := checkLogo(logo); err != nil {
+		if err := a.checkLogo(ctx, logo); err != nil {
 			return err
 		}
 		ch.Logo = &logo
@@ -384,8 +389,9 @@ type apiEntry struct {
 	// Health is what Overscan has seen of its channel's stream (D138).
 	Health apiHealth `json:"health"`
 	// Logo is where Overscan serves its logo, null if it has none, and
-	// LogoByHand the logo set by hand: an address, "" for none, or null
-	// for the one that its rules, source and guide give it (D141).
+	// LogoByHand the logo set by hand: an address, which can be that of a
+	// logo in a pack (D179), "" for none, or null for the one that its
+	// rules, source, guide and packs give it (D141).
 	Logo       *string `json:"logo"`
 	LogoByHand *string `json:"logo_by_hand"`
 }
@@ -718,7 +724,7 @@ func readEntryChange(w http.ResponseWriter, r *http.Request, withIDs bool) ([]in
 		case k == "logo" && !withIDs:
 			var logo *string
 			if json.Unmarshal(v, &logo) != nil {
-				return bad(`logo is a logo's address, "" for no logo, or null for the one that its rules, source and guide give it.`)
+				return bad(`logo is a logo's address, that of a pack's logo, "" for no logo, or null for the one that it finds by itself.`)
 			}
 			ch.Logo, ch.LogoSet = logo, true
 		case k == "number" && !withIDs:

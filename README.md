@@ -113,7 +113,7 @@ order and around the clock, with a guide a week ahead, as one stream that one
 transcode makes for every screen on it, only while someone watches
 ([docs/channels.md](docs/channels.md)). They also take logo packs, ZIP files of
 logos that you upload, for channels whose sources and guides have none, or in
-place of theirs.
+place of theirs, and any channel's logo can be chosen from them by hand.
 
 Much of what the third to ninth milestones added has been tested against test
 servers and in a desktop browser, but not yet on a MAG box or with real

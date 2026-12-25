@@ -107,13 +107,13 @@ func TestLogoPacks(t *testing.T) {
 		t.Errorf("the countries with none ticked: %+v", p.Places)
 	}
 
-	if err := s.DeleteLogoPack(ctx, one); err != nil || names() != "Zwei Three" {
+	if err := s.DeleteLogoPack(ctx, one, at); err != nil || names() != "Zwei Three" {
 		t.Errorf("after one was removed: %q, %v", names(), err)
 	}
 	for name, err := range map[string]error{
 		"read":     func() error { _, err := s.LogoPack(ctx, one); return err }(),
 		"found":    func() error { _, _, err := s.LogoPackPath(ctx, one); return err }(),
-		"removed":  s.DeleteLogoPack(ctx, one),
+		"removed":  s.DeleteLogoPack(ctx, one, at),
 		"renamed":  s.RenameLogoPack(ctx, one, "Gone"),
 		"moved":    s.MoveLogoPack(ctx, one, 1),
 		"replaced": s.ReplaceLogoPack(ctx, one, LogoPackFile{File: "x"}, at),
@@ -319,7 +319,7 @@ func TestLogoOrder(t *testing.T) {
 	if changed, err := s.SetLogoMatches(ctx, packed[:1], nil); err != nil || !changed || entryNamed(t, s, "pack").Logo != "" {
 		t.Errorf("a match that is gone: %v, %v, %q", changed, err, entryNamed(t, s, "pack").Logo)
 	}
-	if err := s.DeleteLogoPack(ctx, pack); err != nil {
+	if err := s.DeleteLogoPack(ctx, pack, at); err != nil {
 		t.Fatal(err)
 	}
 	if got := entryNamed(t, s, "own guide pack").Logo; got != "" {

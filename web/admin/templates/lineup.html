@@ -435,11 +435,17 @@
       {{- end}}
       <div class="segmented">
         <label><input type="radio" name="logo_choice" value="auto"{{if eq $logo "auto"}} checked{{end}}><span>Automatic</span></label>
+        {{- if eq $logo "pack"}}
+        <label><input type="radio" name="logo_choice" value="pack" checked><span>A pack's</span></label>
+        {{- end}}
         <label><input type="radio" name="logo_choice" value="address"{{if eq $logo "address"}} checked{{end}}><span>An address</span></label>
         <label><input type="radio" name="logo_choice" value="none"{{if eq $logo "none"}} checked{{end}}><span>None</span></label>
       </div>
       <input name="logo" maxlength="2048" value="{{.LogoAddress}}" placeholder="https://logos.example/channel.png" aria-label="The logo's address" spellcheck="false" autocomplete="off">
       <p class="hint">Automatic: a rule's, else its source's, its guide's or a logo pack's, in the order chosen on <a href="/admin/logos">Logos</a>. An address is used only with <em>An address</em> chosen.</p>
+      {{- with .ChooseLogoURL}}
+      <a class="button small" href="{{.}}">Choose from a pack</a>
+      {{- end}}
     </fieldset>
     <div class="field">
       <label for="f-group">Group</label>

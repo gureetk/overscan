@@ -26,8 +26,12 @@ import (
 const settingTMDBPictures = "tmdb_pictures"
 
 // SharedPicture is how many of a source's films, or of its series, have
-// the same poster for it to count as a placeholder.
+// the same poster for it to count as a placeholder, and how many of its
+// channels the same logo (D179).
 const SharedPicture = 10
+
+// sharedPictureText is SharedPicture in a query.
+const sharedPictureText = "10"
 
 // titlePosterSQL is a title t's poster as devices see it: TMDB's, where
 // it replaces the source's, else the source's.

@@ -200,26 +200,7 @@ func (a *admin) call(method, path string, body, out any) error {
 // uploadPack uploads a logo pack on the Logos page, as a browser does, and
 // returns its ID. first is which logos come first from then on.
 func (a *admin) uploadPack(name, first string, data []byte) (int64, error) {
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	for _, f := range [][2]string{{"csrf", a.csrf}, {"name", name}, {"first", first}} {
-		_ = mw.WriteField(f[0], f[1])
-	}
-	f, err := mw.CreateFormFile("pack_file", "made-up.zip")
-	if err != nil {
-		return 0, err
-	}
-	_, _ = f.Write(data)
-	if err := mw.Close(); err != nil {
-		return 0, err
-	}
-	req, err := http.NewRequest("POST", a.base+"/admin/logos/packs", &body)
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("Origin", a.base)
-	if err := do(a.http, req, nil, nil); err != nil {
+	if err := a.sendPack("/admin/logos/packs", data, map[string]string{"name": name, "first": first}); err != nil {
 		return 0, err
 	}
 	var list struct {
@@ -234,6 +215,49 @@ func (a *admin) uploadPack(name, first string, data []byte) (int64, error) {
 		}
 	}
 	return 0, fmt.Errorf("the logo pack %s is not listed", name)
+}
+
+// sendPack sends a logo pack's file with a form of the Logos page, as a
+// browser does: a new pack's, or a pack's for a new file.
+func (a *admin) sendPack(path string, data []byte, fields map[string]string) error {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("csrf", a.csrf)
+	for name, value := range fields {
+		_ = mw.WriteField(name, value)
+	}
+	f, err := mw.CreateFormFile("pack_file", "made-up.zip")
+	if err != nil {
+		return err
+	}
+	_, _ = f.Write(data)
+	if err := mw.Close(); err != nil {
+		return err
+	}
+	req, err := http.NewRequest("POST", a.base+path, &body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", a.base)
+	return do(a.http, req, nil, nil)
+}
+
+// packLogo returns the address of the logo of the packs whose picture is
+// at path, to choose it for a channel by hand.
+func (a *admin) packLogo(find, path string) (string, error) {
+	var found struct {
+		Logos []struct{ Picture, Logo string }
+	}
+	if err := a.call("GET", "logo-packs/logos?find="+url.QueryEscape(find), nil, &found); err != nil {
+		return "", err
+	}
+	for _, l := range found.Logos {
+		if l.Picture == path {
+			return l.Logo, nil
+		}
+	}
+	return "", fmt.Errorf("a search for %q does not find %s: %+v", find, path, found.Logos)
 }
 
 // makePack makes a logo pack of made-up pictures of these names, and says

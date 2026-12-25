@@ -118,12 +118,44 @@ func TestVersion4(t *testing.T) {
 	}
 }
 
+// TestPackLogos writes and reads a channel's logo from a pack, which is of
+// version 5 (D179).
+func TestPackLogos(t *testing.T) {
+	f := File{Lineups: []Lineup{{Name: "Kids", Channels: []Channel{
+		{Ref: Ref{"main", "a"}, PackLogo: &PackLogo{Pack: "UK: logos", Picture: "uk/granite one #1.png", Address: "pack:1/00000001/a.png"}},
+		{Ref: Ref{"main", "b"}, Logo: NoLogo}}}}}
+	out, err := Marshal(f, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := string(out); !strings.Contains(text, "version: 5\n") || strings.Contains(text, "00000001") {
+		t.Errorf("the file:\n%s", out)
+	}
+	got, err := Parse(out)
+	if err != nil {
+		t.Fatalf("%v in\n%s", err, out)
+	}
+	if p := got.Lineups[0].Channels[0].PackLogo; p == nil || *p != (PackLogo{Pack: "UK: logos", Picture: "uk/granite one #1.png"}) {
+		t.Errorf("read back %+v", p)
+	}
+}
+
 func TestParseRefuses(t *testing.T) {
 	head := "kind: overscan-lineups\nversion: 1\n"
 	for name, c := range map[string]struct{ text, says string }{
 		"empty":      {"", "empty"},
 		"not a file": {"lineups: []\n", "not a file of Overscan's lineups"},
-		"later":      {"kind: overscan-lineups\nversion: 5\nlineups: []\n", "Upgrade Overscan"},
+		"later":      {"kind: overscan-lineups\nversion: 6\nlineups: []\n", "Upgrade Overscan"},
+		"a pack's logo in version 4": {"kind: overscan-lineups\nversion: 4\nlineups:\n  - name: Kids\n    channels:\n      - {source: main, key: a, pack_logo: {pack: UK, picture: a.png}}\n",
+			"change its version to 5"},
+		"a pack's logo without its pack": {"kind: overscan-lineups\nversion: 5\nlineups:\n  - name: Kids\n    channels:\n      - {source: main, key: a, pack_logo: {picture: a.png}}\n",
+			"a pack_logo has a pack"},
+		"two logos": {"kind: overscan-lineups\nversion: 5\nlineups:\n  - name: Kids\n    channels:\n      - {source: main, key: a, logo: none, pack_logo: {pack: UK, picture: a.png}}\n",
+			"both a logo and a pack_logo"},
+		"an address in a pack's logo": {"kind: overscan-lineups\nversion: 5\nlineups:\n  - name: Kids\n    channels:\n      - {source: main, key: a, pack_logo: {pack: UK, picture: a.png, address: x}}\n",
+			"address"},
+		"a pack's logo as an address": {"kind: overscan-lineups\nversion: 5\nlineups:\n  - name: Kids\n    channels:\n      - {source: main, key: a, logo: \"pack:1/00000001/a.png\"}\n",
+			"starts with http"},
 		"a transcode in version 3": {"kind: overscan-lineups\nversion: 3\nlineups:\n  - name: Kids\n    groups:\n      - {name: News, transcode: never}\n",
 			"change its version to 4"},
 		"a bad transcode": {"kind: overscan-lineups\nversion: 4\nlineups:\n  - name: Kids\n    groups:\n      - {name: News, transcode: \"Not A Name\"}\n",

@@ -24,8 +24,10 @@ import (
 // logo of each channel that it has one for, and no wrong one of the names
 // that are nearly the same; the choice of which logos come first, a logo
 // set by hand and a pack turned off are followed; and the matches come
-// back after a restart. That an upgrade changes no logo is the rest of this
-// tool's work.
+// back after a restart. A logo chosen from the pack by hand (D179) follows
+// its picture into the pack's new file and goes with the pack, and a logo
+// that ten channels share gives way to the pack's once shared logos come
+// last. That an upgrade changes no logo is the rest of this tool's work.
 func TestLogoPacksDoneWhen(t *testing.T) {
 	w := startWalk(t)
 	p, a := w.p, w.a
@@ -53,6 +55,9 @@ func TestLogoPacksDoneWhen(t *testing.T) {
 			c.group = "Variety"
 		}
 		p.add("three", c)
+	}
+	for i := 1; i <= 10; i++ {
+		p.add("three", fakeChannel{key: "quarry" + strconv.Itoa(i), name: "UK: Quarry " + strconv.Itoa(i), group: "Variety", sharedLogo: "stand-in"})
 	}
 	var three idName
 	call("POST", "sources", map[string]any{"name": "three", "type": "m3u", "url": p.url + "/three.m3u", "max_connections": 2}, &three)
@@ -217,13 +222,14 @@ func TestLogoPacksDoneWhen(t *testing.T) {
 	// Without a pack, channels show their provider's logos.
 	want := map[string]string{"Granite News": provider, "Copper News": provider, "Summit News": provider,
 		"UK: Meridian One HD": "", "US: Meridian One": "", "CA: Meridian One": "", "Meridian One": "", "UK: Meridian One +1": "",
-		"UK: Meridian Sport 2": "", "Ferry TV": ""}
+		"UK: Meridian Sport 2": "", "Ferry TV": "", "UK: Quarry 1": provider, "UK: Quarry 3": provider}
 	check("without a pack", want)
 
 	// A pack that comes last fills only what is missing or does not load.
-	id, err := a.uploadPack("Made up", "provider", pack("united-kingdom/meridian-one-uk.png", "united-states/meridian-one-us.png",
+	pictures := []string{"united-kingdom/meridian-one-uk.png", "united-states/meridian-one-us.png",
 		"united-kingdom/meridian-sport-uk.png", "united-kingdom/meridian-uk.png", "FerryTelevision.uk.png", "united-kingdom/tidal-weather-uk.png",
-		"united-kingdom/granite-news-uk.png", "united-kingdom/copper-news-uk.png"))
+		"united-kingdom/granite-news-uk.png", "united-kingdom/copper-news-uk.png", "united-kingdom/quarry-3-uk.png"}
+	id, err := a.uploadPack("Made up", "provider", pack(pictures...))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +245,11 @@ func TestLogoPacksDoneWhen(t *testing.T) {
 	call("PATCH", path, map[string]any{"countries": []string{"gb"}}, nil)
 	want["Meridian One"] = "united-kingdom/meridian-one-uk.png"
 	check("with a country ticked", want)
+
+	// A logo that ten channels share comes last, once it may.
+	call("PATCH", "settings", map[string]any{"logo_placeholders": true}, nil)
+	want["UK: Quarry 3"] = "united-kingdom/quarry-3-uk.png"
+	check("with shared logos last", want)
 	call("PATCH", "settings", map[string]any{"logo_source": "pack"}, nil)
 	want["Granite News"] = "united-kingdom/granite-news-uk.png"
 	want["Copper News"] = "united-kingdom/copper-news-uk.png"
@@ -250,6 +261,23 @@ func TestLogoPacksDoneWhen(t *testing.T) {
 	call("PATCH", fmt.Sprintf("lineup/channels/%d", copper.ID), map[string]any{"logo": p.url + "/logo/by-hand.png"}, nil)
 	want["Copper News"] = provider
 	check("with one by hand", want)
+
+	// A logo chosen from the pack by hand, for a channel that has none; and
+	// the pack's new file, where the picture has another name.
+	logo, err := a.packLogo("meridian uk", "united-kingdom/meridian-uk.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	canada := entriesBySource(t, a, "")[sourced{"three", "CA: Meridian One"}]
+	call("PATCH", fmt.Sprintf("lineup/channels/%d", canada.ID), map[string]any{"logo": logo}, nil)
+	want["CA: Meridian One"] = "united-kingdom/meridian-uk.png"
+	check("with one of the pack by hand", want)
+	pictures[3] = "marks/meridian-mark.png"
+	if err := a.sendPack(fmt.Sprintf("/admin/logos/packs/%d", id), pack(pictures...), map[string]string{"name": "Made up"}); err != nil {
+		t.Fatal(err)
+	}
+	want["CA: Meridian One"] = "marks/meridian-mark.png"
+	check("with the pack's new file", want)
 	w.srv.stop()
 	if w.srv, err = start(t.Context(), w.bin, w.cfg, w.base, w.log); err != nil {
 		t.Fatal(err)
@@ -257,14 +285,18 @@ func TestLogoPacksDoneWhen(t *testing.T) {
 	call("POST", fmt.Sprintf("sources/%d/refresh", three.ID), nil, nil)
 	check("after a restart", want)
 
-	// Off, the pack gives nothing.
+	// Off, the pack gives nothing but what was chosen by hand; gone, not
+	// even that.
 	call("PATCH", path, map[string]any{"enabled": false}, nil)
 	for name, shows := range want {
-		if strings.HasSuffix(shows, ".png") {
+		if strings.HasSuffix(shows, ".png") && name != "CA: Meridian One" {
 			want[name] = ""
 		}
 	}
-	want["Granite News"] = provider
+	want["Granite News"], want["UK: Quarry 3"] = provider, provider
 	delete(want, "UK: Tidal Weather") // its own does not load
 	check("with the pack off", want)
+	call("DELETE", path, nil, nil)
+	want["CA: Meridian One"] = ""
+	check("without the pack again", want)
 }

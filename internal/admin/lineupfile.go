@@ -68,6 +68,9 @@ func (a *Admin) importLineups(ctx context.Context, data []byte) ([]store.LineupI
 	if err != nil {
 		return nil, err
 	}
+	if err := a.findPackLogos(ctx, f); err != nil {
+		return nil, err
+	}
 	got, err := a.store.ImportLineups(ctx, f)
 	if errors.Is(err, store.ErrTooManyLineups) {
 		return nil, badEdit(http.StatusConflict, "too_many_lineups",
@@ -84,6 +87,36 @@ func (a *Admin) importLineups(ctx context.Context, data []byte) ([]store.LineupI
 	return got, nil
 }
 
+// findPackLogos gives the logos that a file's channels take from packs their
+// addresses here, where a pack of that name has them (D179).
+func (a *Admin) findPackLogos(ctx context.Context, f lineupfile.File) error {
+	wanted := map[string][]*lineupfile.PackLogo{}
+	for _, l := range f.Lineups {
+		for _, c := range l.Channels {
+			if c.PackLogo != nil {
+				wanted[c.PackLogo.Pack] = append(wanted[c.PackLogo.Pack], c.PackLogo)
+			}
+		}
+	}
+	if a.packs == nil {
+		return nil
+	}
+	for pack, logos := range wanted {
+		paths := make([]string, len(logos))
+		for i, l := range logos {
+			paths[i] = l.Picture
+		}
+		found, err := a.packs.Find(ctx, pack, paths)
+		if err != nil {
+			return err
+		}
+		for _, l := range logos {
+			l.Address = found[l.Picture]
+		}
+	}
+	return nil
+}
+
 // importNotice says what an import did, in a sentence or three.
 func importNotice(got []store.LineupImport) string {
 	names := make([]string, len(got))
@@ -95,6 +128,7 @@ func importNotice(got []store.LineupImport) string {
 		left.Backups += l.LeftOut.Backups
 		left.Rules += l.LeftOut.Rules
 		left.Transcodes += l.LeftOut.Transcodes
+		left.Logos += l.LeftOut.Logos
 	}
 	them := "them"
 	if len(got) == 1 {
@@ -124,6 +158,10 @@ func importNotice(got []store.LineupImport) string {
 	if left.Transcodes > 0 {
 		text += " " + count(left.Transcodes) + " " + plural(left.Transcodes, "group") + " named a profile that this server lacks, and " +
 			map[bool]string{true: "is", false: "are"}[left.Transcodes == 1] + " transcoded as needed: make the profile on the Transcoding page, and choose it again."
+	}
+	if left.Logos > 0 {
+		text += " " + count(left.Logos) + " " + plural(left.Logos, "channel") + " had a logo from a logo pack that this server lacks, or that lacks it, and " +
+			map[bool]string{true: "finds its logo by itself", false: "find their logos by themselves"}[left.Logos == 1] + "."
 	}
 	return text
 }
@@ -196,6 +234,9 @@ type apiLeftOut struct {
 	// Transcodes counts the groups whose transcode names a profile that
 	// this server lacks (D147).
 	Transcodes int `json:"transcodes"`
+	// Logos counts the channels whose logo is of a pack that this server
+	// lacks, or that lacks it (D179).
+	Logos int `json:"logos"`
 }
 
 func (a *Admin) apiImportLineups(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {
@@ -216,7 +257,7 @@ func (a *Admin) apiImportLineups(w http.ResponseWriter, r *http.Request, _ store
 	out := make([]apiLineupImport, len(got))
 	for i, l := range got {
 		out[i] = apiLineupImport{ID: l.ID, Name: l.Name, Groups: l.Groups, Channels: l.Channels, Rules: l.Rules,
-			LeftOut: apiLeftOut{l.LeftOut.Categories, l.LeftOut.Channels, l.LeftOut.Backups, l.LeftOut.Rules, l.LeftOut.Transcodes}}
+			LeftOut: apiLeftOut{l.LeftOut.Categories, l.LeftOut.Channels, l.LeftOut.Backups, l.LeftOut.Rules, l.LeftOut.Transcodes, l.LeftOut.Logos}}
 	}
 	writeJSON(w, http.StatusCreated, struct {
 		Lineups []apiLineupImport `json:"lineups"`

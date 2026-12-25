@@ -174,10 +174,10 @@ func TestKeeper(t *testing.T) {
 	}
 	match("without a pack's file", map[string]string{"UK: Alpha": "x/alpha-uk.png"})
 
-	if err := st.DeleteLogoPack(ctx, two); err != nil {
+	if err := st.DeleteLogoPack(ctx, two, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Picture(ctx, Address(two, Picture{Path: "alpha-uk.png"})); !errors.Is(err, ErrGone) {
+	if _, err := k.Picture(ctx, address(two, Picture{Path: "alpha-uk.png"})); !errors.Is(err, ErrGone) {
 		t.Errorf("a picture of a pack that was removed: %v", err)
 	}
 	if _, err := k.Picture(ctx, "http://logos.example/a.png"); !errors.Is(err, ErrGone) {
@@ -226,10 +226,10 @@ func TestKeeperRun(t *testing.T) {
 	k.Changed()
 	wait()
 	a, b := entry1(t, st, "UK: Alpha"), entry1(t, st, "UK: Bravo")
-	if pa, _, _, _ := ParseAddress(a); pa != one {
+	if pa, _ := store.ParsePackPicture(a); pa.PackID != one {
 		t.Errorf("Alpha's logo %s", a)
 	}
-	if pb, _, _, _ := ParseAddress(b); pb != two {
+	if pb, _ := store.ParsePackPicture(b); pb.PackID != two {
 		t.Errorf("Bravo's logo %s", b)
 	}
 	var reads sync.WaitGroup
