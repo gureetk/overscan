@@ -27,7 +27,7 @@ func probeServer(t *testing.T) (*Server, string, *bytes.Buffer) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	st := testStore(t)
-	return New(cfg, log, "test", Services{Store: st, Hub: hub.New(st, log, "test", nil), AdminToken: testAdminToken}), filepath.Join(cfg.DataDir, "probe"), &logs
+	return New(cfg, log, "test", Services{Store: st, Hub: hub.New(st, log, "test", nil)}), filepath.Join(cfg.DataDir, "probe"), &logs
 }
 
 func get(s *Server, path string) *httptest.ResponseRecorder {

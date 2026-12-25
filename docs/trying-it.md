@@ -11,7 +11,7 @@ listen: ":8080"
 data_dir: /home/you/overscan-data
 ```
 
-`deploy/overscan.example.yaml` in the archive explains every setting. Overscan creates the data folder, readable only by the user that runs it, since it holds the admin token, the list of devices and `secret.key`, the key that encrypts the source addresses in the database (D46); the default, `/var/lib/overscan`, is for the service. If you back up the folder, keep the key apart from the database. Then start the server:
+`deploy/overscan.example.yaml` in the archive explains every setting. Overscan creates the data folder, readable only by the user that runs it, since it holds the list of devices and `secret.key`, the key that encrypts the source addresses in the database (D46); the default, `/var/lib/overscan`, is for the service. If you back up the folder, keep the key apart from the database. Then start the server:
 
     ./overscan -config overscan.yaml
 
@@ -117,12 +117,6 @@ This is for an app with a Stalker portal option, which talks to the server's API
 ## 5. Players: a playlist and a guide, or a login
 
 Players such as Kodi, VLC or TiviMate can read an account's playlist and guide, once *Accounts* → *Outputs for players* is on, and the account's own *Playlist and guide*. Players that sign in to an Xtream server, such as TiviMate or OTT Navigator, can sign in with an account's login instead, once it has one and its *Players sign in with its login* is on; they get the films and series too. [`outputs.md`](outputs.md) says how, and what the player gets. The outputs answer players on the server's own networks only, until you say otherwise.
-
-The debug playlist, for the administrator alone, is still there:
-
-    ./overscan -config overscan.yaml debug playlist
-
-prints an address. Open it in VLC (*Media → Open Network Stream*) to get the household lineup as a playlist; each entry plays through the server. The address holds the admin token, so keep it to yourself.
 
 ## 6. Checking a channel
 

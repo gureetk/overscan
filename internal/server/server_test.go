@@ -21,9 +21,6 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// testAdminToken is the admin token of test servers.
-const testAdminToken = "0123456789abcdef0123456789abcdef"
-
 func newServer(t *testing.T, cfg config.Config) *Server {
 	t.Helper()
 	s, _ := newServerWithStore(t, cfg, nil)
@@ -36,7 +33,7 @@ func newServerWithStore(t *testing.T, cfg config.Config, sources map[int64]hub.S
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := testStore(t)
-	return New(cfg, log, "test", Services{Store: st, Hub: hub.New(st, log, "test", sources), AdminToken: testAdminToken}), st
+	return New(cfg, log, "test", Services{Store: st, Hub: hub.New(st, log, "test", sources)}), st
 }
 
 // testStore opens a database in a temporary directory.

@@ -83,7 +83,7 @@ Run Overscan's commands as its user. Debian containers may not have `sudo`; `run
 
     runuser -u overscan -- overscan devices list
     runuser -u overscan -- overscan devices approve -label "Living room" 123456
-    runuser -u overscan -- overscan debug playlist
+    runuser -u overscan -- overscan debug channel 101
 
 `overscan help` lists the commands, and `overscan help devices`, or any command with `-h`, says more about one.
 

@@ -220,7 +220,7 @@ type PlayerReport struct {
 // reports what it gets. A channel whose address ends in .m3u8 is played
 // through the relay too, which the box does not do.
 func Player(ctx context.Context, h *hub.Hub, entry store.PlayableEntry, d time.Duration) PlayerReport {
-	link := h.Link(0, entry)
+	link := h.Link(hub.CheckDevice, entry)
 	r := PlayerReport{Link: path.Ext(link)}
 	link = strings.TrimSuffix(link, ".m3u8")
 	if !strings.HasSuffix(link, ".ts") {

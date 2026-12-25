@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"overscan.gureet.ca/internal/admin"
 	"overscan.gureet.ca/internal/store"
 )
 
@@ -155,28 +154,14 @@ func TestUnknownCommand(t *testing.T) {
 	}
 }
 
-func TestDebugPlaylistCommand(t *testing.T) {
-	dataDir := t.TempDir()
-	path := configFile(t, "listen: \"192.0.2.10:8080\"\ndata_dir: \""+dataDir+"\"\n")
-	run1 := func(args ...string) (int, string, string) {
+func TestDebugWithoutACheck(t *testing.T) {
+	path := configFile(t, "")
+	for _, args := range [][]string{{"debug"}, {"debug", "playlist"}} {
 		var stdout, stderr bytes.Buffer
 		code := run(context.Background(), append([]string{"-config", path}, args...), nil, &stdout, &stderr, noEnv)
-		return code, stdout.String(), stderr.String()
-	}
-
-	if code, _, errOut := run1("debug", "playlist"); code != 1 || !strings.Contains(errOut, "no admin token") {
-		t.Errorf("before the server ran: exit %d, %q", code, errOut)
-	}
-	token, err := admin.Token(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, out, errOut := run1("debug", "playlist")
-	if want := "http://192.0.2.10:8080/debug/lineup.m3u?token=" + token + "\n"; code != 0 || out != want {
-		t.Errorf("exit %d, %q %q; want %q", code, out, errOut, want)
-	}
-	if code, _, _ := run1("debug"); code != 2 {
-		t.Errorf("no subcommand: exit %d", code)
+		if code != 2 || !strings.Contains(stderr.String(), "overscan debug channel") {
+			t.Errorf("%q: exit %d, %q", args, code, stderr.String())
+		}
 	}
 }
 

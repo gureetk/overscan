@@ -169,8 +169,6 @@ func (a *Admin) streamRowsOf(ctx context.Context, devices []store.Device, lineup
 	for i, s := range streams {
 		rows[i] = streamRow{Stream: s, Device: "a removed device", Account: accountNames[s.AccountID], Now: now}
 		switch {
-		case s.DeviceID == 0:
-			rows[i].Device = "the debug playlist" // which plays as no device
 		case s.Player != "":
 			// A player that an output serves, as the account (D103).
 			rows[i].Device, rows[i].Model = s.Player, "A player"

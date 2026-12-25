@@ -74,8 +74,6 @@ type Server struct {
 type Services struct {
 	Store *store.Store
 	Hub   *hub.Hub
-	// AdminToken guards the debug playlist.
-	AdminToken string
 	// Sources reads sources for the admin; without it, the admin cannot
 	// test or read them.
 	Sources admin.Sources
@@ -152,8 +150,6 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 		xo.UseLibrary(svc.Library)
 	}
 	xo.Register(mux)
-	mux.HandleFunc("GET /debug/lineup.m3u", s.handleDebugLineup)
-	mux.HandleFunc("GET /debug/play/{entry}", s.handleDebugPlay)
 	// Requests through a trusted reverse proxy are known by the client
 	// that it names (D119). The configuration is checked as it loads.
 	proxies, err := clientaddr.Parse(cfg.TrustedProxies)
