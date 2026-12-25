@@ -460,7 +460,9 @@ func liveCategories(channels []CatalogChannel) []listedCategory {
 // MissingGrace, gives its number up to a listed channel that wants it, unless
 // the number is pinned; its entry keeps its edits, without a number, and gets
 // one again when the channel comes back. A channel that wants no number, or
-// cannot have the one it wants, goes after the highest number in the lineup.
+// cannot have the one it wants, goes after the highest number in the lineup,
+// or takes the lowest free one once the highest that a channel can have is
+// taken.
 // Renumbering never moves a pinned number.
 
 // renumberOffset moves the entries being numbered again out of the way, so
@@ -470,9 +472,26 @@ const renumberOffset = 1_000_000
 // MaxNumber is the highest number a channel can have.
 const MaxNumber = renumberOffset - 1
 
+// freeNumber returns the first number from from on that is not taken, or the
+// lowest that is not if those up to MaxNumber all are.
+func freeNumber(from int, taken func(int) bool) (int, error) {
+	for n := from; n <= MaxNumber; n++ {
+		if !taken(n) {
+			return n, nil
+		}
+	}
+	for n := 1; n < from; n++ {
+		if !taken(n) {
+			return n, nil
+		}
+	}
+	return 0, errors.New("every channel number is taken")
+}
+
 // numberChannels numbers the listed channels of a source in a lineup, in the
 // order of the playlist. Without renumber, it numbers only the channels that
-// have no entry yet, or an entry without a number. With renumber, it numbers
+// have no entry yet, or an entry without a number, or one with a number past
+// MaxNumber, which older versions could give. With renumber, it numbers
 // every listed channel again whose number is not pinned, keeping its entry,
 // and takes the numbers of the source's missing channels that are not pinned.
 //
@@ -568,11 +587,11 @@ func numberChannels(ctx context.Context, tx *sql.Tx, lineupID, sourceID int64, r
 		LEFT JOIN lineup_groups ng ON ng.id = COALESCE(e.group_id, e.rule_group_id, m.group_id)
 		WHERE c.source_id = ? AND c.missing_since IS NULL AND c.moved_to IS NULL AND COALESCE(e.pinned, 0) = 0
 			AND COALESCE(e.rule_pinned, 0) = 0
-			AND (? OR e.id IS NULL OR e.number IS NULL)
+			AND (? OR e.id IS NULL OR e.number IS NULL OR e.number > ?)
 			AND (? = 0 OR m.group_id IS NOT NULL OR e.group_id IS NOT NULL)
 			AND (e.id IS NULL OR ng.numbers_from IS NULL)
 		ORDER BY c.position`,
-		lineupID, lineupID, sourceID, renumber, own)
+		lineupID, lineupID, sourceID, renumber, MaxNumber, own)
 	if err != nil {
 		return err
 	}
@@ -621,14 +640,13 @@ func numberChannels(ctx context.Context, tx *sql.Tx, lineupID, sourceID int64, r
 		if assigned[i] != 0 {
 			continue
 		}
-		for {
-			if _, taken := held[next]; !taken {
-				break
-			}
-			next++
+		n, err := freeNumber(next, func(n int) bool { _, taken := held[n]; return taken })
+		if err != nil {
+			return err
 		}
-		assigned[i] = next
-		held[next] = holder{entryID: cands[i].entryID}
+		assigned[i] = n
+		held[n] = holder{entryID: cands[i].entryID}
+		next = n + 1
 	}
 
 	// An entry that gives its number up keeps its edits.
