@@ -84,6 +84,27 @@ func dirNames(t *testing.T, dir string) []string {
 	return names
 }
 
+// A path from the working directory names the file there, of the database
+// and of its copy alike.
+func TestRelativePaths(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	ctx := context.Background()
+	s, err := Open(ctx, FileName, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version, err := Backup(ctx, FileName, "copy.db"); err != nil || version != len(migrations) {
+		t.Errorf("a backup of schema %d, %v", version, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Error(err)
+	}
+	if got := dirNames(t, dir); !slices.Equal(got, []string{"copy.db", FileName}) {
+		t.Errorf("the folder holds %v", got)
+	}
+}
+
 // The data folder may have any name: a database opens there, with its
 // journal as private as itself, and is backed up there.
 func TestFoldersWithAnyName(t *testing.T) {
