@@ -72,6 +72,10 @@ func (h *harness) loops(address string, refresh time.Duration) int64 {
 func TestGuideBetweenRefreshes(t *testing.T) {
 	h := newHarness(t)
 	h.r.guide.Interval = time.Second
+	// The time of a read is kept in whole seconds, so one that a second's
+	// end falls into is due again at once here, which the loop takes for a
+	// failure.
+	h.r.guide.Retry = time.Second
 	g := &guideSource{}
 	h.loops(g.serve(t), 24*time.Hour)
 	waitFor(t, "three reads of the guide", func() bool { return g.guides.Load() >= 3 })
