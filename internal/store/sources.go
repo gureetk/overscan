@@ -351,18 +351,11 @@ func (s *Store) UpdateSource(ctx context.Context, id int64, settings source.Sett
 	if err != nil {
 		return err
 	}
-	check := settings
-	if keep && settings.Type != source.TypeStalker {
-		// The saved address and login, checked when they were saved.
-		check.URL, check.Username, check.Password = "/kept", "", ""
-		switch check.Type {
-		case source.TypeXtream, source.TypeJellyfin:
-			check.URL, check.Username, check.Password = "http://kept.invalid", "kept", "kept"
-		case source.TypePlex:
-			check.URL, check.Password = "http://kept.invalid", "kept"
-		}
+	check := settings.Check
+	if keep && settings.Type != source.TypeStalker { // whose saved ones settings now holds
+		check = settings.CheckKept
 	}
-	if err := check.Check(); err != nil {
+	if err := check(); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `

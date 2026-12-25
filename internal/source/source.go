@@ -225,10 +225,19 @@ func (s Settings) CheckMove(saved Settings) error {
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // Check reports the first setting that breaks a rule, as an *Error.
-func (s Settings) Check() error {
-	bad := func(field, format string, args ...any) error {
-		return &Error{Field: field, Text: fmt.Sprintf(format, args...)}
-	}
+func (s Settings) Check() error { return s.check(true) }
+
+// CheckKept is Check for a source that keeps the address and the login that
+// it has, which settings then does not hold: they were checked when they
+// were saved.
+func (s Settings) CheckKept() error { return s.check(false) }
+
+func bad(field, format string, args ...any) error {
+	return &Error{Field: field, Text: fmt.Sprintf(format, args...)}
+}
+
+// check checks the settings, with the address and the login or without.
+func (s Settings) check(login bool) error {
 	switch {
 	case !namePattern.MatchString(s.Name):
 		return bad("name", "A source's name is 1 to 32 lower-case letters, digits, hyphens or underscores, starting with a letter or digit.")
@@ -237,6 +246,32 @@ func (s Settings) Check() error {
 		return bad("type", "The type %q is not supported; use m3u, xtream, jellyfin, plex, folder or stalker.", s.Type)
 	case s.Type != TypeStalker && s.Device != (Device{}):
 		return bad("mac", "Only a Stalker portal has a MAC address and a box's details.")
+	}
+	if login {
+		if err := s.checkLogin(); err != nil {
+			return err
+		}
+	}
+	switch {
+	case s.Refresh < MinRefresh || s.Refresh > MaxRefresh:
+		return bad("refresh", "A source is read again every %v at the most often, and every %v at the least.", MinRefresh, MaxRefresh)
+	case s.MaxConnections < 0 || s.MaxConnections > MaxConnections:
+		return bad("max_connections", "The streams at once run from 0, for no limit, to %d.", MaxConnections)
+	case len(s.UserAgent) > maxUserAgent || !utf8.ValidString(s.UserAgent) || hasControl(s.UserAgent):
+		return bad("user_agent", "A user agent is at most %d bytes of text, without control characters.", maxUserAgent)
+	case s.Numbers != NumbersPlaylist && s.Numbers != NumbersProvider:
+		return bad("numbers", "Numbers come from the playlist's order (playlist) or from the playlist's own numbers (provider).")
+	case s.CatchupZone != "" && s.Type != TypeXtream && s.Type != TypeM3U:
+		return bad("catchup_zone", "Only an Xtream server or a playlist has a time zone for its catch-up.")
+	case s.CatchupZone != "" && !ValidZone(s.CatchupZone):
+		return bad("catchup_zone", "A time zone is a name such as UTC or Europe/London, or empty for the server's own.")
+	}
+	return nil
+}
+
+// checkLogin checks where the source is and how Overscan logs in there.
+func (s Settings) checkLogin() error {
+	switch {
 	case s.Type == TypeM3U && !validURL(s.URL):
 		return bad("url", "The address must be an http or https address, or the absolute path of a file.")
 	case s.Type == TypeM3U && (s.Username != "" || s.Password != ""):
@@ -274,18 +309,6 @@ func (s Settings) Check() error {
 		return bad("username", "Enter the login that goes with the password.")
 	case s.Type == TypeStalker && s.Username != "" && (!validLogin(s.Username) || s.Password != "" && !validLogin(s.Password)):
 		return bad("username", "A login and its password are at most %d bytes of text each, without control characters.", maxLogin)
-	case s.Refresh < MinRefresh || s.Refresh > MaxRefresh:
-		return bad("refresh", "A source is read again every %v at the most often, and every %v at the least.", MinRefresh, MaxRefresh)
-	case s.MaxConnections < 0 || s.MaxConnections > MaxConnections:
-		return bad("max_connections", "The streams at once run from 0, for no limit, to %d.", MaxConnections)
-	case len(s.UserAgent) > maxUserAgent || !utf8.ValidString(s.UserAgent) || hasControl(s.UserAgent):
-		return bad("user_agent", "A user agent is at most %d bytes of text, without control characters.", maxUserAgent)
-	case s.Numbers != NumbersPlaylist && s.Numbers != NumbersProvider:
-		return bad("numbers", "Numbers come from the playlist's order (playlist) or from the playlist's own numbers (provider).")
-	case s.CatchupZone != "" && s.Type != TypeXtream && s.Type != TypeM3U:
-		return bad("catchup_zone", "Only an Xtream server or a playlist has a time zone for its catch-up.")
-	case s.CatchupZone != "" && !ValidZone(s.CatchupZone):
-		return bad("catchup_zone", "A time zone is a name such as UTC or Europe/London, or empty for the server's own.")
 	}
 	return nil
 }

@@ -391,20 +391,6 @@ func (a *Admin) apiRemoveTranscodeProfile(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// transcodeProfileChoices names the profiles that a setting can name, for an
-// error.
-func (a *Admin) transcodeProfileChoices(ctx context.Context) string {
-	ps, err := a.allTranscodeProfiles(ctx)
-	if err != nil {
-		return profileNames()
-	}
-	names := make([]string, len(ps))
-	for i, p := range ps {
-		names[i] = p.Name
-	}
-	return strings.Join(names, ", ")
-}
-
 // liveTranscodeText says what live TV's own setting does, for its form.
 func liveTranscodeText(t store.Transcode, describe func(string) string) string {
 	switch {

@@ -64,9 +64,9 @@ func (a *API) getProfile(w http.ResponseWriter, r *http.Request, d store.Device)
 	writeJS(w, p)
 }
 
-// doAuth answers stb/do_auth. Accounts have no logins yet (they arrive with
-// the hub stage), so there is nothing to check the login and password
-// against, and the device's approval stands.
+// doAuth answers stb/do_auth, whatever login a client sends: a device is let
+// in by the administrator's approval of its MAC address, and the logins of
+// accounts are for players (D102).
 func (a *API) doAuth(w http.ResponseWriter, _ *http.Request, _ store.Device) {
 	writeJS(w, true)
 }

@@ -98,7 +98,7 @@ These are Overscan's choices where the sections above leave room. They are not o
 - **Blocked devices:** can handshake and read a profile with `blocked` set to `"1"`. Every other call gets 401.
 - **Devices whose account has ended** (D95): refused as blocked ones are, but `account_info / get_main_info` still answers, so that a client can show the end date, which the profile carries too.
 - **`stb / get_profile`:** `id`, `blocked`, `watchdog_timeout` (`"120"`) and, if the account expires, `expire_billing_date` as `yyyy-MM-dd HH:mm:ss` in UTC. The hardware identity parameters (`sn`, `device_id`, `signature` and so on) are not checked yet. `stb_type`, or else the model in `X-User-Agent`, is recorded as the device's model.
-- **`stb / do_auth`:** answers `true`. Accounts have no logins yet, so there is nothing to check.
+- **`stb / do_auth`:** answers `true`, whatever login the client sends. A device is let in by the administrator's approval of its MAC address; the logins of accounts are for players (D102).
 - **`account_info / get_main_info`:** `end_date` in the same form when the account expires, otherwise an empty object.
 - **`watchdog / get_events`:** `{"data":{"msgs":0}}`, always. The shape of an event that carries a message is not known from an allowed source, so the administrator's messages (D96) reach only Overscan's own page.
 - **`itv / get_genres`:** `All` with ID `*` first, then the groups of the device's lineup in the order of their first channel. Groups with the same name from different sources are one genre.
