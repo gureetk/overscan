@@ -410,7 +410,6 @@ func TestGuidesProgrammes(t *testing.T) {
 	}
 }
 
-// TestGuideReadAbort checks that a failed read keeps the guide as it was.
 // Two reads of a guide in one second are told apart, as a source's are.
 func TestGuideReadTwiceInASecond(t *testing.T) {
 	s := openTest(t, newPath(t))
@@ -429,6 +428,7 @@ func TestGuideReadTwiceInASecond(t *testing.T) {
 	}
 }
 
+// TestGuideReadAbort checks that a failed read keeps the guide as it was.
 func TestGuideReadAbort(t *testing.T) {
 	s, src, _ := lineupSetup(t)
 	ctx := context.Background()
