@@ -166,7 +166,8 @@ func (c *Client) keep(items []channelJSON) ([]Channel, int, error) {
 	return out, skipped, nil
 }
 
-// pageJSON is a page of a list (section 1).
+// pageJSON is a page of a list (section 1). TotalItems is 0 where the
+// portal leaves it out.
 type pageJSON[T any] struct {
 	TotalItems   number  `json:"total_items"`
 	MaxPageItems number  `json:"max_page_items"`
@@ -174,9 +175,11 @@ type pageJSON[T any] struct {
 }
 
 // orderedChannels reads the channels a page at a time, by number, with a
-// pause between pages.
+// pause between pages, until it has as many as the portal says there are, or
+// a page brings none that the pages before did not.
 func (c *Client) orderedChannels(ctx context.Context) ([]Channel, int, error) {
 	var items []channelJSON
+	seen := map[text]bool{}
 	for p := 1; ; p++ {
 		var page pageJSON[channelJSON]
 		err := c.call(ctx, "itv", "get_ordered_list", url.Values{"genre": {"*"}, "p": {strconv.Itoa(p)},
@@ -184,8 +187,15 @@ func (c *Client) orderedChannels(ctx context.Context) ([]Channel, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
+		before := len(seen)
+		for _, it := range page.Data {
+			seen[it.ID] = true
+		}
+		if len(seen) == before {
+			break
+		}
 		items = append(items, page.Data...)
-		if len(page.Data) == 0 || int64(len(items)) >= int64(page.TotalItems) || len(items) > MaxChannels {
+		if page.TotalItems > 0 && int64(len(items)) >= int64(page.TotalItems) || len(items) > MaxChannels {
 			break
 		}
 		select {
