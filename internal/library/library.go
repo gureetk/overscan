@@ -112,6 +112,16 @@ type Library struct {
 	// pictures, under way, by source and kind (D143).
 	pictureRuns map[listKey]bool
 
+	// lookups are the lookups of posters in the background, by source, and
+	// openedAt is when a device last opened a title of a source that had to
+	// be read (D183).
+	lookups  map[int64]*lookup
+	openedAt map[int64]time.Time
+	pictures Pictures // nil if there are no lookups
+	watched  func(sourceID int64) bool
+	// Overridden by tests.
+	lookupPause, lookupQuiet, lookupsEvery time.Duration
+
 	// Overridden by tests.
 	maxListBytes int64
 }
@@ -150,17 +160,27 @@ func New(st *store.Store, log *slog.Logger, version string) *Library {
 		tmdbRuns:  map[listKey]bool{},
 
 		pictureRuns: map[listKey]bool{},
+
+		lookups:      map[int64]*lookup{},
+		openedAt:     map[int64]time.Time{},
+		lookupPause:  lookupPause,
+		lookupQuiet:  lookupQuiet,
+		lookupsEvery: lookupsEvery,
 	}
 }
 
-// Run looks at providers' pictures every PicturesEvery (D143) until ctx is
-// done, then stops the reads under way and waits for them, so that none
-// outlives the store.
+// Run looks at providers' pictures every PicturesEvery (D143), and looks
+// posters up where that is turned on (D183), until ctx is done, then stops
+// the reads under way and waits for them, so that none outlives the store.
 func (l *Library) Run(ctx context.Context) {
 	tick := time.NewTicker(PicturesEvery)
 	defer tick.Stop()
+	lookups := time.NewTicker(l.lookupsEvery)
+	defer lookups.Stop()
 	for {
 		select {
+		case <-lookups.C:
+			l.startLookups()
 		case <-ctx.Done():
 			l.stop()
 			l.running.Wait()
@@ -290,18 +310,10 @@ func (l *Library) want(ctx context.Context, kind string, uses func(store.Source)
 	if err != nil {
 		return State{}, nil, err
 	}
-	now := l.now()
 	var waits []*pending
 	loading := false
 	for _, src := range sources {
-		r := reads[src.ID]
-		ttl := ListTTL
-		if src.Type == source.TypeJellyfin || src.Type == source.TypePlex || src.Type == source.TypeFolder {
-			ttl = OwnTTL
-		}
-		due := r.ReadAt.IsZero() || now.Sub(r.ReadAt) >= ttl
-		failedLately := r.Error != "" && now.Sub(r.TriedAt) < retryAfter
-		if p := l.startListSince(src, kind, due && !failedLately, seen[listKey{src.ID, kind}]); p != nil {
+		if p := l.startListSince(src, kind, l.listDue(src, reads[src.ID]), seen[listKey{src.ID, kind}]); p != nil {
 			loading = true
 			if uses(src) {
 				waits = append(waits, p)
@@ -309,6 +321,19 @@ func (l *Library) want(ctx context.Context, kind string, uses func(store.Source)
 		}
 	}
 	return l.summarise(sources, reads, loading), waits, nil
+}
+
+// listDue reports whether a source's list is to be read, by its last read:
+// never, or long enough ago, unless the last read failed lately.
+func (l *Library) listDue(src store.Source, r store.LibraryRead) bool {
+	ttl := ListTTL
+	if src.Type == source.TypeJellyfin || src.Type == source.TypePlex || src.Type == source.TypeFolder {
+		ttl = OwnTTL
+	}
+	now := l.now()
+	due := r.ReadAt.IsZero() || now.Sub(r.ReadAt) >= ttl
+	failedLately := r.Error != "" && now.Sub(r.TriedAt) < retryAfter
+	return due && !failedLately
 }
 
 // state returns the state without starting reads.
@@ -787,6 +812,9 @@ func (l *Library) Open(ctx context.Context, id int64) (Opened, error) {
 	}
 	o := Opened{Title: t}
 	if t.Details == nil || l.now().Sub(t.DetailsAt) >= ttl {
+		l.mu.Lock()
+		l.openedAt[t.SourceID] = l.now()
+		l.mu.Unlock()
 		p := l.startDetails(t)
 		select {
 		case <-p.done:

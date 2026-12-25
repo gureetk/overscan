@@ -181,6 +181,7 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 	if svc.Library != nil {
 		a.UseFolders(svc.Library)
 		a.UseLists(svc.Library)
+		a.UseLookups(svc.Library)
 	}
 	if cfg.DataDir != "" {
 		// Files uploaded on the Sources and Guides pages (D156, D159).

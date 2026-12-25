@@ -281,6 +281,15 @@ func (c *Cache) Get(ctx context.Context, kind Kind, address, userAgent string) (
 	return c.GetWith(ctx, kind, address, func() ([]byte, error) { return c.get(address, userAgent, false) })
 }
 
+// Load fetches the poster at address, unless it is kept, at the size that
+// players get, which the smaller ones are made of. loads reports whether it
+// is a picture that devices can be given; settled is false if that could not
+// be told now.
+func (c *Cache) Load(ctx context.Context, address, userAgent string, publicOnly bool) (loads, settled bool) {
+	_, _, err := c.GetWith(ctx, LargePosterKind, address, func() ([]byte, error) { return c.get(address, userAgent, publicOnly) })
+	return err == nil, err == nil || Settled(err)
+}
+
 // GetWith is Get for a picture that read gives, such as one in a folder of
 // films, rather than one that Overscan fetches; address names it, and
 // changes when it does. read runs outside ctx, and after it failed not again

@@ -361,6 +361,9 @@ func TestConnectionLimit(t *testing.T) {
 	if h.hub.Available(src, 2) || !h.hub.Available(src, 1) {
 		t.Error("availability does not follow the limit")
 	}
+	if !h.hub.InUse(src) || h.hub.InUse(src+1) {
+		t.Error("the source that plays is not in use, or another is")
+	}
 
 	// Another device is refused while the first one plays.
 	resp := get(t, h.link(2, "live/2"))
@@ -389,6 +392,9 @@ func TestReconnectWaitsForItsPlace(t *testing.T) {
 	link := h.link(1, "live/1")
 	h.play(link).Body.Close()
 	h.waitIdle()
+	if h.hub.InUse(h.entries["live/1"].SourceID) {
+		t.Error("the source is in use while nothing plays")
+	}
 
 	other := h.play(h.link(2, "live/2"))
 	defer other.Body.Close()

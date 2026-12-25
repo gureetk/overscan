@@ -276,6 +276,7 @@ type apiSource struct {
 	CatchupZone         string  `json:"catchup_zone"`
 	NewCategoriesHidden bool    `json:"new_categories_hidden"`
 	GuideLogos          string  `json:"guide_logos"`
+	PosterLookup        bool    `json:"poster_lookup"`
 	PublicOnly          bool    `json:"public_only"`
 	Channels            int     `json:"channels"`
 	RefreshedAt         *string `json:"refreshed_at"`
@@ -289,6 +290,9 @@ type apiSource struct {
 	// source's films and series did (D63); nil for M3U sources.
 	Films  *apiLibraryRead `json:"films"`
 	Series *apiLibraryRead `json:"series"`
+	// Posters is how far the lookup of its posters is (D183); nil while it
+	// is off.
+	Posters *apiPosters `json:"posters"`
 	// Categories says what the source brings of each kind of category that
 	// it has, by kind: live, movies and series (D135); none for a folder.
 	Categories map[string]apiBrings `json:"categories"`
@@ -357,10 +361,12 @@ var addressNames = map[store.AddressState]string{
 	store.AddressSaved: "saved", store.AddressMissing: "missing", store.AddressLocked: "locked",
 }
 
-func sourceBody(s store.Source, reads libraryReads, brings map[int64][]bringSummary) apiSource {
+func sourceBody(s store.Source, reads libraryReads, brings map[int64][]bringSummary, posters map[int64]*posterLookup) apiSource {
 	out := apiSource{ID: s.ID, Name: s.Name, Type: s.Type, Host: s.Host, Address: addressNames[s.Address], Enabled: s.Enabled,
 		MaxConnections: s.MaxConnections, RefreshSeconds: int64(s.Refresh / time.Second), UserAgent: s.UserAgent,
 		Numbers: s.Numbers, CatchupZone: s.CatchupZone, NewCategoriesHidden: s.NewCategoriesHidden, GuideLogos: s.GuideLogos,
+		PosterLookup: s.PosterLookup,
+		Posters:      postersBody(posters[s.ID]),
 		PublicOnly:   s.PublicOnly,
 		Channels:     s.Channels,
 		RefreshError: s.RefreshError,
@@ -417,9 +423,13 @@ func (a *Admin) apiSources(w http.ResponseWriter, r *http.Request, _ store.Admin
 	if a.editAnswer(w, err) {
 		return
 	}
+	posters, err := a.posterLookups(r.Context(), srcs)
+	if a.editAnswer(w, err) {
+		return
+	}
 	out := make([]apiSource, len(srcs))
 	for i, s := range srcs {
-		out[i] = sourceBody(s, reads, brings)
+		out[i] = sourceBody(s, reads, brings, posters)
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Sources []apiSource `json:"sources"`
@@ -440,7 +450,11 @@ func (a *Admin) writeSource(w http.ResponseWriter, r *http.Request, status int, 
 	if a.editAnswer(w, err) {
 		return
 	}
-	writeJSON(w, status, sourceBody(src, reads, brings))
+	posters, err := a.posterLookups(r.Context(), []store.Source{src})
+	if a.editAnswer(w, err) {
+		return
+	}
+	writeJSON(w, status, sourceBody(src, reads, brings, posters))
 }
 
 // apiSourceChange is the body of a request that adds or changes a source.
@@ -459,6 +473,7 @@ type apiSourceChange struct {
 	Enabled             *bool   `json:"enabled"`
 	NewCategoriesHidden *bool   `json:"new_categories_hidden"`
 	GuideLogos          *string `json:"guide_logos"`
+	PosterLookup        *bool   `json:"poster_lookup"`
 	PublicOnly          *bool   `json:"public_only"`
 	// Bring is what a new source brings: "every" category, as before, or
 	// only those "ticked" once its first read lists them (D135). A source
@@ -571,6 +586,9 @@ func (a *Admin) apiAddSource(w http.ResponseWriter, r *http.Request, _ store.Adm
 	if err == nil && body.GuideLogos != nil {
 		err = a.setSourceGuideLogos(ctx, id, *body.GuideLogos)
 	}
+	if err == nil && body.PosterLookup != nil {
+		err = a.setPosterLookup(ctx, id, *body.PosterLookup)
+	}
 	if a.editAnswer(w, err) {
 		return
 	}
@@ -621,6 +639,9 @@ func (a *Admin) apiChangeSource(w http.ResponseWriter, r *http.Request, _ store.
 		return
 	}
 	if body.GuideLogos != nil && a.editAnswer(w, a.setSourceGuideLogos(ctx, id, *body.GuideLogos)) {
+		return
+	}
+	if body.PosterLookup != nil && a.editAnswer(w, a.setPosterLookup(ctx, id, *body.PosterLookup)) {
 		return
 	}
 	a.writeSource(w, r, http.StatusOK, id)
@@ -983,6 +1004,9 @@ type sourceRow struct {
 	// Brings is what it brings of each kind of category that it has
 	// (D135); none for a folder.
 	Brings []bringSummary
+	// Posters is how far the lookup of its posters is (D183); nil while it
+	// is off.
+	Posters *posterLookup
 }
 
 // FilmsLine says what the reads of the source's films did.
@@ -1178,6 +1202,10 @@ func (a *Admin) showSources(w http.ResponseWriter, r *http.Request, s store.Admi
 	if err == nil {
 		brings, err = a.sourceBrings(r.Context(), srcs)
 	}
+	var posters map[int64]*posterLookup
+	if err == nil {
+		posters, err = a.posterLookups(r.Context(), srcs)
+	}
 	if err != nil {
 		a.log.Error("cannot show the sources", "error", err)
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
@@ -1185,7 +1213,8 @@ func (a *Admin) showSources(w http.ResponseWriter, r *http.Request, s store.Admi
 	}
 	for _, src := range srcs {
 		data.Sources = append(data.Sources, sourceRow{Source: src, Now: data.Now,
-			Films: reads[src.ID][store.KindMovie], Series: reads[src.ID][store.KindSeries], Brings: brings[src.ID]})
+			Films: reads[src.ID][store.KindMovie], Series: reads[src.ID][store.KindSeries], Brings: brings[src.ID],
+			Posters: posters[src.ID]})
 	}
 	v.Title, v.Section, v.Session, v.Data = "Sources", "sources", &s, data
 	if editing {
@@ -1439,6 +1468,10 @@ func (a *Admin) sourceAction(w http.ResponseWriter, r *http.Request, s store.Adm
 		if err = a.setSourceGuideLogos(ctx, id, how); err == nil {
 			done = "The logos of " + src.Name + "'s guide: " + strings.ToLower(logosText[how][:1]) + logosText[how][1:] + "."
 		}
+	case "posters-on":
+		err, done = a.setPosterLookup(ctx, id, true), "Overscan looks up the missing posters of "+src.Name+" from now on, one title at a time."
+	case "posters-off":
+		err, done = a.setPosterLookup(ctx, id, false), "Overscan no longer looks up the missing posters of "+src.Name+". Those that it found stay."
 	case "categories-hidden", "categories-shown":
 		hidden := r.PathValue("action") == "categories-hidden"
 		if err = lineupStoreError(a.store.SetNewCategoriesHidden(ctx, id, hidden), "source"); err == nil {

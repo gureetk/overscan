@@ -405,6 +405,20 @@ func (h *Hub) Available(sourceID, deviceID int64) bool {
 	return others < limit
 }
 
+// InUse reports whether a stream of a source plays now, for a device, a
+// player or a recording.
+func (h *Hub) InUse(sourceID int64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := h.now()
+	for _, s := range h.sessions {
+		if s.sourceID == sourceID && h.holding(s, now) {
+			return true
+		}
+	}
+	return false
+}
+
 // What a stream plays, as Stream.Kind says it.
 const (
 	PlaysChannel = "live"    // a lineup entry

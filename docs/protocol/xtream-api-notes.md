@@ -113,7 +113,7 @@ Read every field leniently, and treat a value that cannot be read as missing rat
 
 ## 9. Being a polite client
 
-No public source gives request limits. **Assumed**, and Overscan's own rule: one request at a time per provider; the account, the categories and the channel list once per refresh; a growing pause after errors; and never a crawl of titles one by one (plan, section 6.2). Films and series follow the same rule (D63): a list of each when a device first asks for it, and again only when a device asks once it is a day old; ten minutes' pause after a failed read; a title's details only when a device opens it.
+No public source gives request limits. **Assumed**, and Overscan's own rule: one request at a time per provider; the account, the categories and the channel list once per refresh; a growing pause after errors; and never a crawl of titles one by one, unless the administrator turns on the lookup of missing posters, which asks about one title every 2 seconds at the most (D183) (plan, section 6.2). Films and series follow the same rule (D63): a list of each when a device first asks for it, and again only when a device asks once it is a day old; ten minutes' pause after a failed read; a title's details only when a device opens it.
 
 ## 10. What Overscan answers
 
