@@ -165,7 +165,8 @@ func (a *Admin) refreshSource(ctx context.Context, id int64) (store.CatalogChang
 
 // testSource reads a source without saving anything. For a saved source
 // (id not 0) that keeps its type, an empty address, username or password
-// means the saved one.
+// means the saved one, unless the address is at another server
+// (source.Settings.CheckMove).
 func (a *Admin) testSource(ctx context.Context, id int64, settings source.Settings) (catalog.Tested, error) {
 	if a.sources == nil {
 		return catalog.Tested{}, errNoReader
@@ -186,6 +187,9 @@ func (a *Admin) testSource(ctx context.Context, id int64, settings source.Settin
 		if src.Type == settings.Type {
 			saved, err := a.store.SourceSettings(ctx, id)
 			if err != nil {
+				return catalog.Tested{}, sourceError(err)
+			}
+			if err := settings.CheckMove(saved); err != nil {
 				return catalog.Tested{}, sourceError(err)
 			}
 			fill := []struct {
@@ -232,6 +236,9 @@ func (a *Admin) fillPortal(ctx context.Context, id int64, settings *source.Setti
 			return sourceError(err)
 		}
 		return nil
+	}
+	if err := settings.CheckMove(saved); err != nil {
+		return sourceError(err)
 	}
 	fill := func(to *string, from string) {
 		if *to == "" {
