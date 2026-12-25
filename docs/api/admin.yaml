@@ -110,6 +110,13 @@ tags:
       in a file on the server, that fill the channels whose own sources
       give them no programme, matched by guide ID and then by name; and a
       channel's guide chosen by hand (D140).
+  - name: logo-packs
+    description: >-
+      ZIP files of logos that the administrator uploads on the Logos page,
+      which Overscan matches with the channels by guide ID, by name and
+      country, and by name alone where the administrator allows it (D184).
+      The setting `logo_source` says whether they come first. Only the page
+      takes a new pack or a pack's new file.
   - name: streams
     description: What is playing now, through the stream hub.
   - name: health
@@ -2793,6 +2800,12 @@ paths:
                     Films and series of Xtream servers and Stalker portals
                     whose poster is missing, does not load, or is one that
                     many of their source's titles share take TMDB's (D143).
+                logo_source:
+                  type: string
+                  enum: [provider, guide, pack]
+                  description: >-
+                    Which of a channel's logos comes first (D184): its
+                    provider's, its guide's or a logo pack's.
                 live_transcode:
                   $ref: "#/components/schemas/Transcode"
                 vod_transcode:
@@ -3751,6 +3764,129 @@ paths:
           $ref: "#/components/responses/NotFound"
         "415":
           $ref: "#/components/responses/NotJSON"
+
+  /logo-packs:
+    get:
+      tags: [logo-packs]
+      operationId: listLogoPacks
+      summary: List the logo packs
+      description: >-
+        In their order: where two have a logo for a channel, the first one's
+        shows.
+      responses:
+        "200":
+          description: The packs, in their order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [packs]
+                properties:
+                  packs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LogoPack"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+
+  /logo-packs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      tags: [logo-packs]
+      operationId: getLogoPack
+      summary: A logo pack
+      responses:
+        "200":
+          $ref: "#/components/responses/LogoPack"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [logo-packs]
+      operationId: changeLogoPack
+      summary: Change a logo pack
+      description: >-
+        Changes what the body gives and keeps the rest, then matches the
+        channels with the packs again before it answers.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                enabled:
+                  type: boolean
+                  description: False makes it give no channel a logo.
+                position:
+                  type: integer
+                  minimum: 1
+                  description: Where to move the pack among the packs, the others moving along.
+                countries:
+                  type: array
+                  description: >-
+                    The countries ticked, in place of those ticked before. A
+                    channel whose name, group and guide ID name no country
+                    takes a logo by its name alone only from these.
+                  items:
+                    type: string
+                    pattern: "^[A-Za-z]{2}$"
+      responses:
+        "200":
+          $ref: "#/components/responses/LogoPack"
+        "400":
+          description: >-
+            A setting breaks a rule: `bad_name`, `bad_position` or
+            `bad_countries`; or the body is not the JSON the path takes
+            (`bad_json`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Another pack has the name (`name_taken`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+    delete:
+      tags: [logo-packs]
+      operationId: deleteLogoPack
+      summary: Delete a logo pack
+      description: >-
+        Deletes the pack and its file. The channels that showed its logos
+        take the next that they have.
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /guides:
     get:
@@ -5835,9 +5971,10 @@ components:
           description: >-
             Where Overscan serves its logo, as devices are given it; null if it
             has none, and devices show its name. The logo is, in this order,
-            the one set by hand, a rule's, its source's if it loads, and its
-            guide's if it loads; a guide set to give its logos first comes
-            before its source's (D141).
+            the one set by hand, a rule's, and then its source's, its guide's
+            and a logo pack's, each only if it loads, in the order that the
+            setting `logo_source` says; a guide set to give its logos first
+            comes before its source's (D141, D184).
         logo_by_hand:
           type: [string, "null"]
           description: >-
@@ -6023,6 +6160,87 @@ components:
       type: string
       enum: [group, shown, hidden]
       description: "`group`: shown unless its group is hidden; `shown`: shown even in a hidden group; `hidden`: hidden."
+    LogoPack:
+      type: object
+      description: A logo pack (D184), what its file holds and what it gives the channels.
+      required: [id, name, file, file_gone, bytes, enabled, position, added_at, replaced_at, pictures, left_out, matches, countries]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        file:
+          type: string
+          description: The file's name as it was uploaded, made safe.
+        file_gone:
+          type: boolean
+          description: >-
+            The file is no longer in the data folder, as after a restore of a
+            backup, which does not hold it. Upload it again on the Logos page.
+        bytes:
+          type: integer
+        enabled:
+          type: boolean
+        position:
+          type: integer
+          description: Its place among the packs, from 1. Where two have a logo for a channel, the first one's shows.
+        added_at:
+          type: string
+          format: date-time
+        replaced_at:
+          type: [string, "null"]
+          format: date-time
+          description: When a new file last took the place of the old one, null if none has.
+        pictures:
+          type: integer
+          description: The pictures that can be logos.
+        left_out:
+          type: object
+          description: The pictures that cannot.
+          required: [svg, large, unread]
+          properties:
+            svg:
+              type: integer
+              description: SVG pictures, which boxes cannot show.
+            large:
+              type: integer
+              description: Those over 4 MB, or over 512 KB for WebP.
+            unread:
+              type: integer
+              description: Those encrypted, or packed in a way that Overscan does not read.
+        matches:
+          type: object
+          description: How many channels it has a logo for, by how each was found.
+          required: [by_guide_id, by_name_and_country, by_name_alone]
+          properties:
+            by_guide_id:
+              type: integer
+            by_name_and_country:
+              type: integer
+            by_name_alone:
+              type: integer
+        countries:
+          type: array
+          description: The countries that its pictures' names or folders name, and those ticked.
+          items:
+            type: object
+            required: [code, name, pictures, ticked, fits]
+            properties:
+              code:
+                type: string
+                description: Its two letters, in lower case.
+              name:
+                type: string
+              pictures:
+                type: integer
+              ticked:
+                type: boolean
+              fits:
+                type: integer
+                description: >-
+                  How many more channels would find a logo if it were ticked:
+                  those without a country that have the name of one of its
+                  pictures. 0 once it is.
     OwnGuide:
       type: object
       description: >-
@@ -7182,7 +7400,7 @@ components:
         application/json:
           schema:
             type: object
-            required: [repair_default, repair_hls, transcode_video, convert_sound, server_transcodes, adult_marks, radio_apart, tmdb_key_set, tmdb_language, recordings_cap, recordings_until, recordings_max_hours, timeshift_minutes, shared_tuner, outputs, outputs_anywhere, guide_placeholders, tmdb_pictures, live_transcode, vod_transcode, gpu_transcodes]
+            required: [repair_default, repair_hls, transcode_video, convert_sound, server_transcodes, adult_marks, radio_apart, tmdb_key_set, tmdb_language, recordings_cap, recordings_until, recordings_max_hours, timeshift_minutes, shared_tuner, outputs, outputs_anywhere, guide_placeholders, tmdb_pictures, logo_source, live_transcode, vod_transcode, gpu_transcodes]
             properties:
               repair_default:
                 type: boolean
@@ -7299,6 +7517,17 @@ components:
                   ten of their source's titles share take TMDB's poster, and
                   its wide picture where they have none, once TMDB's key is
                   saved (D143). Off at first.
+              logo_source:
+                type: string
+                enum: [provider, guide, pack]
+                description: >-
+                  Which of a channel's logos comes first (D184). `provider`:
+                  its source's, then its guide's, then a logo pack's.
+                  `guide`: its guide's, its source's, a pack's. `pack`: a
+                  pack's, its source's, its guide's. One that is missing or
+                  does not load gives way to the next. A guide whose own
+                  setting puts its logos first comes before the source
+                  whatever this says. `provider` at first.
               live_transcode:
                 allOf:
                   - $ref: "#/components/schemas/Transcode"
@@ -7342,6 +7571,12 @@ components:
             properties:
               set:
                 type: boolean
+    LogoPack:
+      description: The logo pack.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LogoPack"
     OwnGuide:
       description: The guide.
       content:

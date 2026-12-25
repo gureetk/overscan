@@ -3,12 +3,18 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -189,6 +195,70 @@ func (a *admin) call(method, path string, body, out any) error {
 		req.Header.Set("X-CSRF-Token", a.csrf)
 	}
 	return do(a.http, req, body, out)
+}
+
+// uploadPack uploads a logo pack on the Logos page, as a browser does, and
+// returns its ID. first is which logos come first from then on.
+func (a *admin) uploadPack(name, first string, data []byte) (int64, error) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	for _, f := range [][2]string{{"csrf", a.csrf}, {"name", name}, {"first", first}} {
+		_ = mw.WriteField(f[0], f[1])
+	}
+	f, err := mw.CreateFormFile("pack_file", "made-up.zip")
+	if err != nil {
+		return 0, err
+	}
+	_, _ = f.Write(data)
+	if err := mw.Close(); err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequest("POST", a.base+"/admin/logos/packs", &body)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", a.base)
+	if err := do(a.http, req, nil, nil); err != nil {
+		return 0, err
+	}
+	var list struct {
+		Packs []idName `json:"packs"`
+	}
+	if err := a.call("GET", "logo-packs", nil, &list); err != nil {
+		return 0, err
+	}
+	for _, p := range list.Packs {
+		if p.Name == name {
+			return p.ID, nil
+		}
+	}
+	return 0, fmt.Errorf("the logo pack %s is not listed", name)
+}
+
+// makePack makes a logo pack of made-up pictures of these names, and says
+// which colour each is.
+func makePack(names ...string) ([]byte, map[color.RGBA]string, error) {
+	colours := map[color.RGBA]string{}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for i, name := range names {
+		c := color.RGBA{uint8(20 * i), 0x20, 0x80, 0xff}
+		colours[c] = name
+		img := image.NewRGBA(image.Rect(0, 0, 48, 24))
+		draw.Draw(img, img.Bounds(), image.NewUniform(c), image.Point{}, draw.Src)
+		f, err := zw.Create("made-up-logos/" + name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := png.Encode(f, img); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, nil, err
+	}
+	return buf.Bytes(), colours, nil
 }
 
 // box is a box running Overscan's page, through the device API.

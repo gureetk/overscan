@@ -7,15 +7,17 @@ import (
 	"log/slog"
 	"time"
 
+	"overscan.gureet.ca/internal/logopack"
 	"overscan.gureet.ca/internal/store"
 )
 
 // Checking whether logos load (D141). A channel's logo is its own, from
-// its source, if it loads, else its guide's, if it loads; so Overscan
-// needs to know which load before devices ask. The checker fetches, in
+// its source, if it loads, else its guide's, if it loads, else its logo
+// pack's (D184), or in another order; so Overscan needs to know which load
+// before devices ask. The checker fetches, in
 // the background and one at a time, the logos that channels choose
-// between: the own and the guide's of every channel that has a guide's
-// logo to fall back on or to take first. A fetch keeps the logo in the
+// between: the own, the guide's and the pack's of every channel that has a
+// guide's or a pack's logo to fall back on or to take first. A fetch keeps the logo in the
 // cache, so devices get it at once later. What a fetch finds is kept only
 // when it is settled: the image is there, or its server says that it is
 // not, or it is no image; a fetch that fails for want of a network
@@ -35,6 +37,9 @@ const (
 	// checkPause is the pause between two fetches, to be gentle with the
 	// logos' servers.
 	checkPause = 200 * time.Millisecond
+	// packShare is how much shorter the pause is before a picture of a logo
+	// pack, which is on the server's own disk: it only spares the processor.
+	packShare = 10
 	// retryUnsettled is how long a logo whose fetch failed for want of a
 	// network waits to be fetched again.
 	retryUnsettled = time.Hour
@@ -132,10 +137,14 @@ func (k *Checker) Round(ctx context.Context) int {
 			return i
 		}
 		if i > 0 && k.pause > 0 {
+			pause := k.pause
+			if logopack.IsAddress(f.Address) {
+				pause /= packShare
+			}
 			select {
 			case <-ctx.Done():
 				return i
-			case <-time.After(k.pause):
+			case <-time.After(pause):
 			}
 		}
 		fctx, cancel := context.WithTimeout(ctx, 2*fetchTimeout)

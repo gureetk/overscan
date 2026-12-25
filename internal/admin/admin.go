@@ -51,6 +51,7 @@ type Admin struct {
 	lists    Lists       // reads a source's films or series again; nil for none (D135)
 	lookups  Lookups     // looks sources' posters up in the background; nil for none (D183)
 	own      OwnChannels // keeps the household's own channels laid out; nil for none (D158)
+	packs    LogoPacks   // matches channels with the logo packs; nil if this server cannot (D184)
 	// uploads is the data directory, in whose folders uploaded files are
 	// kept (D156, D159); "" if the forms take none. uploadLimit is the
 	// largest such file, which a test lowers.
@@ -154,6 +155,12 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/guides/{id}", a.pageWithin(a.uploadForm(), a.saveGuideForm))
 	mux.Handle("POST /admin/guides/{id}/{action}", a.page(a.guideAction))
 	mux.Handle("POST /admin/guides/sources/{id}/{action}", a.page(a.sourceGuideAction))
+	mux.Handle("GET /admin/logos", a.page(a.logosPage))
+	mux.Handle("POST /admin/logos/source", a.page(a.logoSourceForm))
+	mux.Handle("POST /admin/logos/packs", a.pageWithin(a.uploadForm(), a.addPackForm))
+	mux.Handle("GET /admin/logos/packs/{id}", a.page(a.packPage))
+	mux.Handle("POST /admin/logos/packs/{id}", a.pageWithin(a.uploadForm(), a.savePackForm))
+	mux.Handle("POST /admin/logos/packs/{id}/{action}", a.page(a.packAction))
 	mux.Handle("GET /admin/lineup", a.page(a.lineupRoute(a.lineupPage)))
 	mux.Handle("GET /admin/lineup/channels/{id}/edit", a.page(a.lineupRoute(a.entryPanel)))
 	mux.Handle("POST /admin/lineup/channels/{id}", a.page(a.lineupRoute(a.saveEntry)))
@@ -251,7 +258,7 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "move", "categories", "group-categories", "capture", "health", "settings", "transcoding",
+var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "logos", "move", "categories", "group-categories", "capture", "health", "settings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.

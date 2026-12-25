@@ -1,0 +1,194 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{define "content"}}
+{{- $d := .Data}}
+<div id="logos-main">
+{{- with $d.Editing}}
+<p class="crumbs"><a href="/admin/logos">Logos</a></p>
+<div class="page-head">
+  <div>
+    <h1>Change {{.Name}}</h1>
+    <p class="lead">A new file takes the place of the old one, and Overscan matches your channels with its logos at once.</p>
+  </div>
+</div>
+{{template "alerts" $}}
+<section class="card form-card" aria-label="Its name and file">{{template "pack-form" $}}</section>
+{{- if .Places}}
+<section class="card" aria-labelledby="countries-title">
+  <h2 id="countries-title">Countries</h2>
+  <p class="hint">Channels of the same name in two countries often have different logos. So where nothing says which country a channel is from, not its name, its group or its guide ID, it gets a logo by its name alone only from the countries that you tick here. Tick those that your channels come from.</p>
+  <form method="post" action="/admin/logos/packs/{{.ID}}/countries" hx-post="/admin/logos/packs/{{.ID}}/countries" hx-target="#logos-main" hx-select="#logos-main" hx-swap="outerHTML" class="bring-form">
+    <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
+    <div class="bring-tools">
+      <input type="search" placeholder="Filter the countries" aria-label="Filter the countries" data-filter="#country-list" data-js-only hidden>
+    </div>
+    <ul id="country-list" class="category-list">
+      {{- range .Countries}}
+      <li data-name="{{.Name}}">
+        <label class="check"><input type="checkbox" name="country" value="{{.Code}}"{{if .Ticked}} checked{{end}}> <span class="c-name">{{.Name}}</span></label>
+        <span class="items">{{count .Pictures}} {{plural .Pictures "logo"}}{{if .Fits}}, would fit {{count .Fits}} {{plural .Fits "channel"}}{{end}}</span>
+      </li>
+      {{- end}}
+    </ul>
+    <div class="form-buttons">
+      <button type="submit" class="primary">Save</button>
+      <a class="button" href="/admin/logos">Cancel</a>
+    </div>
+  </form>
+</section>
+{{- end}}
+{{- else}}
+<div class="page-head">
+  <div>
+    <h1>Logos</h1>
+    <p class="lead">Where your channels' logos come from: your provider, a guide, or a logo pack, which is a ZIP file of logos that you upload. A logo that you set on a channel by hand, or with a rule, always comes first.</p>
+  </div>
+  {{- if not $d.Full}}
+  <a class="button primary" href="#add-pack">{{template "i-plus"}}Add a logo pack</a>
+  {{- end}}
+</div>
+{{template "alerts" .}}
+{{- with $d.UseLine}}
+<p class="summary-line">{{.}}</p>
+{{- end}}
+
+<section class="card" aria-labelledby="first-title">
+  <h2 id="first-title">Which logos come first</h2>
+  <form method="post" action="/admin/logos/source" hx-post="/admin/logos/source" hx-target="#logos-main" hx-select="#logos-main" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+    <fieldset class="type-choice">
+      <legend class="sr">Which logos come first</legend>
+      {{- range $d.Choices}}
+      <label class="type-tile"><input type="radio" name="first" value="{{.Value}}"{{if .Chosen}} checked{{end}}><span><strong>{{.Label}}</strong><small>{{.Order}}</small></span></label>
+      {{- end}}
+    </fieldset>
+    <p class="hint">A channel that has no logo of the first kind, or one that does not load, takes the next.</p>
+    <div class="form-buttons"><button type="submit" class="primary">Save</button></div>
+  </form>
+  {{- if $d.Guides}}
+  <h3 class="guides-logos-title">Your guides' logos</h3>
+  <p class="hint">Each guide has its own setting, on the Guides page.{{if $d.UnusedGuides}} One that is not used gives no channel a logo, whatever you choose above.{{end}}</p>
+  <dl class="facts">
+    {{- range $d.Guides}}
+    <div><dt>{{.Name}}</dt><dd><a href="{{.URL}}">{{.Text}}</a></dd></div>
+    {{- end}}
+  </dl>
+  {{- end}}
+</section>
+
+{{- range $d.Packs}}
+{{template "pack-card" (dict "P" . "CSRF" $.Session.CSRFToken)}}
+{{- else}}
+<section class="card"><p class="empty">No logo packs yet. Add one below: a ZIP file of pictures named after their channels, such as the ones that people share online.</p></section>
+{{- end}}
+{{- if not $d.Full}}
+<section class="card form-card" id="add-pack" aria-labelledby="add-pack-title">
+  <h2 id="add-pack-title">Add a logo pack</h2>
+  <p class="hint">Name each picture after its channel, with its country's two letters at the end or in a folder of that country: <code>example-one-uk.png</code>, or <code>united-kingdom/example-one.png</code>. A picture named by a channel's guide ID, such as <code>ExampleOne.uk.png</code>, fits it best.</p>
+  {{template "pack-form" .}}
+</section>
+{{- end}}
+{{- end}}
+</div>
+{{end}}
+
+{{define "pack-card"}}
+<section class="card source{{if not .P.Enabled}} is-off{{end}}" id="pack-{{.P.ID}}" aria-labelledby="pack-{{.P.ID}}-name">
+  <div class="source-head">
+    <h2 id="pack-{{.P.ID}}-name">{{.P.Name}}</h2>
+    <span class="badge">Logo pack</span>
+    {{- if not .P.Enabled}}
+    <span class="state-line"><i class="dot off" aria-hidden="true"></i>Off</span>
+    {{- else if .P.Gone}}
+    <span class="state-line bad"><i class="dot bad" aria-hidden="true"></i>Upload its file again</span>
+    {{- else}}
+    <span class="state-line"><i class="dot ok" aria-hidden="true"></i>On</span>
+    {{- end}}
+    <div class="source-actions">
+      {{- if not .P.Enabled}}
+      {{template "pack-action" (dict "ID" .P.ID "Action" "on" "Label" "Turn on" "Primary" true "CSRF" .CSRF)}}
+      {{- end}}
+      <a class="button small" href="/admin/logos/packs/{{.P.ID}}">Change</a>
+      <details class="popover">
+        <summary class="button small icon" aria-label="More for {{.P.Name}}: move it, turn it off, delete it" title="Move, turn off, delete">{{template "i-more"}}</summary>
+        <div class="menu">
+          {{- if not .P.First}}
+          {{template "pack-action" (dict "ID" .P.ID "Action" "up" "Label" "Move up" "Menu" true "CSRF" .CSRF)}}
+          {{- end}}
+          {{- if not .P.Last}}
+          {{template "pack-action" (dict "ID" .P.ID "Action" "down" "Label" "Move down" "Menu" true "CSRF" .CSRF)}}
+          {{- end}}
+          {{- if .P.Enabled}}
+          {{template "pack-action" (dict "ID" .P.ID "Action" "off" "Label" "Turn off" "Menu" true "CSRF" .CSRF)}}
+          {{- end}}
+          {{template "pack-action" (dict "ID" .P.ID "Action" "delete" "Label" "Delete" "Menu" true "Danger" true "CSRF" .CSRF "Confirm" .P.DeleteQuestion)}}
+        </div>
+      </details>
+    </div>
+  </div>
+  {{- if .P.Gone}}
+  <p class="alert error">Its file is no longer in the data folder, as after a restore, since a backup does not hold it. Upload it again with Change, and its logos come back.</p>
+  {{- end}}
+  <dl class="facts">
+    <div><dt>Holds</dt><dd>{{.P.HoldsLine}}</dd></div>
+    <div><dt>Has logos for</dt><dd>{{.P.MatchesLine}}</dd></div>
+    <div><dt>Shows on</dt><dd>{{.P.ShownLine}}</dd></div>
+    {{- if .P.Places}}
+    <div><dt>Countries</dt><dd><a href="/admin/logos/packs/{{.P.ID}}#countries-title">{{.P.TickedLine}}</a></dd></div>
+    {{- end}}
+    {{- with .P.LeftOutLine}}
+    <div><dt>Left out</dt><dd>{{.}}</dd></div>
+    {{- end}}
+    <div><dt>File</dt><dd>{{.P.FileName}}</dd></div>
+    <div><dt>Uploaded</dt><dd>{{.P.Added}}</dd></div>
+    {{- with .P.Order}}
+    <div><dt>Order</dt><dd>{{.}}</dd></div>
+    {{- end}}
+  </dl>
+  {{- with .P.Fitting}}
+  <p class="hint">{{.}} <a href="/admin/logos/packs/{{$.P.ID}}#countries-title">Choose countries</a></p>
+  {{- end}}
+</section>
+{{end}}
+
+{{define "pack-action"}}
+<form method="post" action="/admin/logos/packs/{{.ID}}/{{.Action}}" hx-post="/admin/logos/packs/{{.ID}}/{{.Action}}" hx-target="#logos-main" hx-select="#logos-main" hx-swap="outerHTML"{{with .Confirm}} hx-confirm="{{.}}"{{end}}>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit" class="{{if not .Menu}}small{{end}}{{if .Primary}} primary{{end}}{{if .Danger}} danger{{end}}">{{.Label}}</button>
+</form>
+{{- end}}
+
+{{define "pack-form"}}
+{{- $f := .Data.Form}}
+<form method="post" action="{{if $f.ID}}/admin/logos/packs/{{$f.ID}}{{else}}/admin/logos/packs{{end}}" enctype="multipart/form-data" hx-post="{{if $f.ID}}/admin/logos/packs/{{$f.ID}}{{else}}/admin/logos/packs{{end}}" hx-encoding="multipart/form-data" hx-target="#logos-main" hx-select="#logos-main" hx-swap="outerHTML" class="source-form">
+  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+  <div class="form-grid">
+    <div class="field">
+      <label for="pack-file">{{if $f.ID}}A new file <span class="muted">(optional)</span>{{else}}ZIP file{{end}}</label>
+      <input id="pack-file" name="pack_file" type="file" accept=".zip,application/zip,application/x-zip-compressed"{{if not (or $f.ID $f.Upload)}} required{{end}}>
+      {{- if $f.Upload}}
+      <input type="hidden" name="pack_upload" value="{{$f.Upload.Token}}">
+      {{- end}}
+      <p class="hint">
+        {{- if $f.Upload}}Uploaded: {{$f.Upload.Name}}, {{$f.Upload.SizeText}}. {{if $f.ID}}Saving{{else}}Adding{{end}} the pack uses it; choose another file to replace it.
+        {{- else}}Up to 256 MB, with PNG, JPEG, GIF or WebP pictures in it. SVG pictures are left out, since boxes cannot show them.{{end}}</p>
+    </div>
+    <div class="field">
+      <label for="pack-name">Name{{if not $f.ID}} <span class="muted">(optional)</span>{{end}}</label>
+      <input id="pack-name" name="name" value="{{$f.Name}}" maxlength="60"{{if $f.ID}} required{{end}} spellcheck="false" autocomplete="off">
+      <p class="hint">{{if $f.ID}}What this page calls the pack.{{else}}What this page calls the pack. Leave it empty for its file's name.{{end}}</p>
+    </div>
+    {{- if not $f.ID}}
+    <fieldset class="wide type-choice">
+      <legend>Which logos come first, once it is added</legend>
+      {{- range $f.Choices}}
+      <label class="type-tile"><input type="radio" name="first" value="{{.Value}}"{{if .Chosen}} checked{{end}}><span><strong>{{.Label}}</strong><small>{{.Order}}</small></span></label>
+      {{- end}}
+    </fieldset>
+    {{- end}}
+  </div>
+  <div class="form-buttons">
+    <button type="submit" class="primary">{{if $f.ID}}Save{{else}}Add{{end}}</button>
+    {{- if $f.ID}}<a class="button" href="/admin/logos">Cancel</a>{{end}}
+  </div>
+</form>
+{{- end}}

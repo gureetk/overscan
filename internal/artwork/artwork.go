@@ -37,6 +37,7 @@ import (
 	"sync"
 	"time"
 
+	"overscan.gureet.ca/internal/logopack"
 	"overscan.gureet.ca/internal/netguard"
 	"overscan.gureet.ca/internal/redirects"
 )
@@ -123,6 +124,8 @@ type Cache struct {
 	public  func(netip.Addr) bool
 	// work is the memory that the pictures worked on at once share.
 	work *budget
+	// packs reads a picture of a logo pack; nil if there are none.
+	packs func(address string) ([]byte, error)
 
 	limit int64 // the most bytes that the cache holds, 0 for no limit
 
@@ -173,6 +176,10 @@ func New(dir string, log *slog.Logger, version string) *Cache {
 		failed:    map[string]failure{},
 	}
 }
+
+// UsePacks makes the cache read the pictures of logo packs (D184), whose
+// addresses name them there, with read. Call it before the cache is used.
+func (c *Cache) UsePacks(read func(address string) ([]byte, error)) { c.packs = read }
 
 // Key returns the name that the image at an address is kept under. It
 // changes with the address, so a device may cache what it names forever.
@@ -452,8 +459,21 @@ func scale(data []byte, kind Kind) ([]byte, error) {
 }
 
 // get fetches an image, at most maxFetchBytes of it, from a public address
-// only if publicOnly (D121).
+// only if publicOnly (D121), or reads it from its logo pack.
 func (c *Cache) get(address, userAgent string, publicOnly bool) ([]byte, error) {
+	if logopack.IsAddress(address) {
+		if c.packs == nil {
+			return nil, &StatusError{http.StatusNotFound}
+		}
+		data, err := c.packs(address)
+		switch {
+		case errors.Is(err, logopack.ErrGone):
+			err = &StatusError{http.StatusNotFound}
+		case errors.Is(err, logopack.ErrNotZIP):
+			err = fmt.Errorf("%w: %v", ErrUnusable, err)
+		}
+		return data, err
+	}
 	u, err := url.Parse(address)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, ErrUnusable

@@ -547,9 +547,14 @@ func (s *Store) lineupProgrammes(ctx context.Context, query string, args []any, 
 	return nil
 }
 
+// rowQuerier is the database, or a transaction in it, as eachRow reads it.
+type rowQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // eachRow runs a query and calls fn with each of its rows, stopping at
 // fn's first error.
-func eachRow(ctx context.Context, db *sql.DB, query string, args []any, fn func(*sql.Rows) error) error {
+func eachRow(ctx context.Context, db rowQuerier, query string, args []any, fn func(*sql.Rows) error) error {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err

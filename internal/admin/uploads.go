@@ -21,15 +21,17 @@ import (
 )
 
 // Files uploaded in the admin: playlist files on the Sources page (D156),
-// and guides' files on the Guides page (D159). Each is kept in a folder of
-// its own, which the server names, in a folder of the data directory for
-// its kind, and the address of the source or the guide that reads it is
-// the file's path, so that it is read as any file on the server is.
+// guides' files on the Guides page (D159), and logo packs on the Logos page
+// (D184). Each is kept in a folder of its own, which the server names, in a
+// folder of the data directory for its kind. The address of the source or
+// the guide that reads one is the file's path, so that it is read as any
+// file on the server is.
 
 // The data directory's folders of uploaded files.
 const (
 	PlaylistsFolder = "playlists"
 	GuidesFolder    = "guides"
+	LogoPacksFolder = "logo-packs"
 )
 
 const (
@@ -60,12 +62,13 @@ type uploadKind struct {
 	noun     string // the file, as the messages call it
 	fallback string // a file's name when the browser gives none to keep
 	gzip     bool   // a gzipped file is taken
+	zip      bool   // it is a ZIP file, rather than text
 	notIt    string // why a file of another kind is refused
 	notBoth  string // why an address and a new file are refused together
 	none     string // why a server without the folder takes none
 	// addresses lists the addresses that read files of this kind, and
 	// fails when one cannot be read, since it may be one.
-	addresses func(ctx context.Context, st *store.Store) ([]string, error)
+	addresses func(a *Admin, ctx context.Context) ([]string, error)
 }
 
 var playlistFiles = uploadKind{
@@ -77,7 +80,7 @@ var playlistFiles = uploadKind{
 	notIt:     "This file is not a playlist: an M3U playlist is text.",
 	notBoth:   "Give the playlist's address or a playlist file, not both.",
 	none:      "This server takes no playlist files. Give the playlist's address, or the path of a playlist file on this server.",
-	addresses: sourceAddresses,
+	addresses: (*Admin).sourceAddresses,
 }
 
 var guideFiles = uploadKind{
@@ -90,17 +93,29 @@ var guideFiles = uploadKind{
 	notIt:     "This file is not a guide: an XMLTV guide is XML, gzipped or not.",
 	notBoth:   "Give the guide's address or a guide's file, not both.",
 	none:      "This server takes no guides' files. Give the guide's address, or the path of a guide's file on this server.",
-	addresses: guideAddresses,
+	addresses: (*Admin).guideAddresses,
 }
 
-func sourceAddresses(ctx context.Context, st *store.Store) ([]string, error) {
-	srcs, err := st.Sources(ctx)
+var packFiles = uploadKind{
+	folder:    LogoPacksFolder,
+	file:      "pack_file",
+	again:     "pack_upload",
+	noun:      "logo pack",
+	fallback:  "logos.zip",
+	zip:       true,
+	notIt:     "This file is not a ZIP file. Overscan reads no RAR, 7z or tar files: unpack it, and make a ZIP of the pictures.",
+	none:      "This server takes no logo packs, since it has no data folder to keep them in.",
+	addresses: (*Admin).packAddresses,
+}
+
+func (a *Admin) sourceAddresses(ctx context.Context) ([]string, error) {
+	srcs, err := a.store.Sources(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, s := range srcs {
-		settings, err := st.SourceSettings(ctx, s.ID)
+		settings, err := a.store.SourceSettings(ctx, s.ID)
 		switch {
 		case errors.Is(err, store.ErrNoAddress):
 			continue
@@ -112,18 +127,31 @@ func sourceAddresses(ctx context.Context, st *store.Store) ([]string, error) {
 	return out, nil
 }
 
-func guideAddresses(ctx context.Context, st *store.Store) ([]string, error) {
-	guides, err := st.Guides(ctx)
+func (a *Admin) guideAddresses(ctx context.Context) ([]string, error) {
+	guides, err := a.store.Guides(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, g := range guides {
-		settings, err := st.GuideSettings(ctx, g.ID)
+		settings, err := a.store.GuideSettings(ctx, g.ID)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, settings.Address)
+	}
+	return out, nil
+}
+
+// packAddresses lists the paths of the logo packs' files.
+func (a *Admin) packAddresses(ctx context.Context) ([]string, error) {
+	packs, err := a.store.LogoPacks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range packs {
+		out = append(out, a.packPath(p.File))
 	}
 	return out, nil
 }
@@ -285,7 +313,8 @@ func (a *Admin) keepUpload(ctx context.Context, k uploadKind, fh *multipart.File
 		return nil, err
 	}
 	gzipped := n >= 2 && head[0] == 0x1f && head[1] == 0x8b
-	if !(k.gzip && gzipped) && strings.ContainsRune(string(head[:n]), 0) {
+	zipped := n >= 4 && (string(head[:4]) == "PK\x03\x04" || string(head[:4]) == "PK\x05\x06") // the last of an empty one
+	if k.zip && !zipped || !k.zip && !(k.gzip && gzipped) && strings.ContainsRune(string(head[:n]), 0) {
 		return nil, badEdit(http.StatusBadRequest, "not_this_kind", "%s", k.notIt)
 	}
 	if _, err := in.Seek(0, io.SeekStart); err != nil {
@@ -370,7 +399,7 @@ func (a *Admin) uploadOf(k uploadKind, address string) string {
 // usedUploads returns the folders of the uploaded files of a kind that are
 // read, and false if an address cannot be read, when it may be one of them.
 func (a *Admin) usedUploads(ctx context.Context, k uploadKind) (map[string]bool, bool) {
-	addresses, err := k.addresses(ctx, a.store)
+	addresses, err := k.addresses(a, ctx)
 	if err != nil {
 		return nil, false
 	}

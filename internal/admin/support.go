@@ -73,6 +73,7 @@ func (a *Admin) bundle(ctx context.Context) ([]byte, error) {
 		{"overscan.txt", a.bundleServer},
 		{"sources.txt", a.bundleSources},
 		{"guides.txt", a.bundleGuides},
+		{"logos.txt", a.bundleLogos},
 		{"lineup.txt", a.bundleLineup},
 		{"graphics.txt", a.bundleGraphics},
 		{"devices.txt", a.bundleDevices},
@@ -105,10 +106,11 @@ func (a *Admin) bundleReadme(_ context.Context, now time.Time) (string, error) {
 	return "Overscan support bundle, made " + now.Format(time.RFC3339) + `.
 
 It holds the server's version and settings, the state of its sources,
-guides, lineup and devices, what boxes' playback checks found, what was playing,
-the capture log, and the last lines of the server's log. Source addresses, logins, IP addresses and host names are
-left out, and MAC addresses keep only their first half, which names the
-maker. Channel names, device labels and source names stay in.
+guides, logos, lineup and devices, what boxes' playback checks found, what
+was playing, the capture log, and the last lines of the server's log. Source
+addresses, logins, IP addresses and host names are left out, and MAC
+addresses keep only their first half, which names the maker. Channel names,
+device labels, and the names of sources and logo packs stay in.
 
 Read it before you share it.
 `, nil
@@ -335,6 +337,37 @@ func (a *Admin) bundleGuides(ctx context.Context, now time.Time) (string, error)
 		b.WriteString("Placeholder programmes (D142): off\n")
 	} else {
 		fmt.Fprintf(&b, "Placeholder programmes (D142): blocks of %d minutes\n", int(block/time.Minute))
+	}
+	return b.String(), nil
+}
+
+// bundleLogos says where the channels' logos come from (D184).
+func (a *Admin) bundleLogos(ctx context.Context, now time.Time) (string, error) {
+	d, err := a.logosData(ctx)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "First: %s\n", d.Choice)
+	fmt.Fprintf(&b, "Channels that show one: %s of their provider's, %s of a guide's, %s of a pack's, %s by a rule, %s by hand; without one: %s\n",
+		count(d.Use.From[store.LogoFromSource]), count(d.Use.From[store.LogoFromGuide]), count(d.Use.From[store.LogoFromPack]),
+		count(d.Use.From[store.LogoFromRule]), count(d.Use.From[store.LogoFromHand]), count(d.Use.From[store.LogoFromNothing]))
+	if len(d.Packs) == 0 {
+		b.WriteString("No logo packs.\n")
+	}
+	for _, p := range d.Packs {
+		fmt.Fprintf(&b, "\n%s (ID %d)\n", p.Name, p.ID)
+		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "  Enabled\t%v\n", p.Enabled)
+		fmt.Fprintf(tw, "  Position\t%d of %d\n", p.Position, p.Count)
+		fmt.Fprintf(tw, "  File\t%s, gone: %v\n", upload{Size: p.Bytes}.SizeText(), p.Gone)
+		fmt.Fprintf(tw, "  Holds\t%s logos; left out: %s SVG, %s too large, %s unreadable\n", count(p.Pictures), count(p.SVG), count(p.Large), count(p.Unread))
+		fmt.Fprintf(tw, "  Has logos for\t%s channels by guide ID, %s by name and country, %s by name alone\n", count(p.ByID), count(p.ByName), count(p.ByNameAlone))
+		fmt.Fprintf(tw, "  Shows on\t%s channels\n", count(p.Shown))
+		fmt.Fprintf(tw, "  Countries\t%d: %s\n", len(p.Places), p.TickedLine())
+		if err := tw.Flush(); err != nil {
+			return "", err
+		}
 	}
 	return b.String(), nil
 }

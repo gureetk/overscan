@@ -53,6 +53,7 @@ type apiSettings struct {
 	OutputsAnywhere  bool         `json:"outputs_anywhere"`
 	Placeholders     int          `json:"guide_placeholders"`
 	TMDBPictures     bool         `json:"tmdb_pictures"`
+	LogoSource       string       `json:"logo_source"`
 	LiveTranscode    apiTranscode `json:"live_transcode"`
 	VODTranscode     apiTranscode `json:"vod_transcode"`
 	GPUTranscodes    int          `json:"gpu_transcodes"`
@@ -109,6 +110,9 @@ func (a *Admin) apiSettings(w http.ResponseWriter, r *http.Request, _ store.Admi
 				v.Placeholders = int(block / time.Minute)
 			}
 		}
+	}
+	if err == nil {
+		v.LogoSource, err = a.store.LogoSource(ctx)
 	}
 	if a.editAnswer(w, err) {
 		return
@@ -200,6 +204,8 @@ func (a *Admin) settingChange(ctx context.Context, name string, v json.RawMessag
 		return readSetting(v, "outputs_anywhere is true or false.", nil, a.setOutputsAnywhere)
 	case "tmdb_pictures":
 		return readSetting(v, "tmdb_pictures is true or false.", nil, a.setTMDBPictures)
+	case "logo_source":
+		return readSetting(v, logoSourceHint, checkLogoSource, a.setLogoSource)
 	case "guide_placeholders":
 		return readSetting(v, placeholdersHint, checkPlaceholders, a.setPlaceholders)
 	}

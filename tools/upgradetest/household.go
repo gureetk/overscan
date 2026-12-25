@@ -55,6 +55,9 @@ type features struct {
 	// holds all of 1.3's and 1.4's. ownBlocks, from its fourth, the
 	// channel's main list shuffled and a block by time of day (D163).
 	own, ownBlocks bool
+	// packs is v1.5.0's, from its eleventh pre-release on: a logo pack, a
+	// country ticked for it, and packs' logos first (D184).
+	packs bool
 }
 
 func featuresOf(version string) features {
@@ -92,7 +95,7 @@ func featuresOf(version string) features {
 	}
 	return features{households: at(4), hub: at(5), playlists: from(1, 1), guides: from(1, 2), handGuides: since(2), logos: since(3),
 		placeholders: since(4), pictures: since(5), moves: since(6), transcoding: since13(1),
-		graphics: since13(2), films: since13(4), hls: since14(1), own: since15(1), ownBlocks: since15(4)}
+		graphics: since13(2), films: since13(4), hls: since14(1), own: since15(1), ownBlocks: since15(4), packs: since15(11)}
 }
 
 // household holds what the setup made, by name, so that the probes can
@@ -295,6 +298,12 @@ func (h *household) setUp(a *admin, base string, since time.Time) error {
 			name string
 			run  func() error
 		}{"a channel of the household's own", func() error { return h.setUpOwn(a) }})
+	}
+	if h.f.packs {
+		steps = append(steps, struct {
+			name string
+			run  func() error
+		}{"a logo pack", func() error { return h.setUpPacks(a) }})
 	}
 	for _, s := range steps {
 		if err := s.run(); err != nil {
@@ -1067,6 +1076,32 @@ func (h *household) setUpLogos(a *admin) error {
 	return nil
 }
 
+// setUpPacks uploads a logo pack (D184) with logos for Granite News, by its
+// name alone in a country ticked, and Juniper Shop, and puts packs' logos
+// first.
+func (h *household) setUpPacks(a *admin) error {
+	data, _, err := makePack("united-kingdom/granite-news-uk.png", "united-kingdom/juniper-shop-uk.png", "united-kingdom/tidal-news-uk.png")
+	if err != nil {
+		return err
+	}
+	id, err := a.uploadPack("Made up", "pack", data)
+	if err != nil {
+		return err
+	}
+	var pack struct {
+		Matches struct {
+			ByNameAlone int `json:"by_name_alone"`
+		} `json:"matches"`
+	}
+	if err := a.call("PATCH", fmt.Sprintf("logo-packs/%d", id), map[string]any{"countries": []string{"gb"}}, &pack); err != nil {
+		return err
+	}
+	if pack.Matches.ByNameAlone != 2 {
+		return fmt.Errorf("the pack matched %d channels by name alone, want 2", pack.Matches.ByNameAlone)
+	}
+	return nil
+}
+
 // A probe is one request whose answer the upgrade must keep.
 type probe struct {
 	name string
@@ -1121,6 +1156,9 @@ func (h *household) probes(a *admin, base string) []probe {
 	}
 	if h.f.transcoding {
 		adminGet("transcode-profiles")
+	}
+	if h.f.packs {
+		adminGet("logo-packs")
 	}
 	if h.f.own {
 		// Its schedule is left out: the folder's files are no video.
