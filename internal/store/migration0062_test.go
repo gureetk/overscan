@@ -37,7 +37,7 @@ func TestMigration0062OnePoster(t *testing.T) {
 			       (5, 'two', 'folder', '', 1, 0, 43200, 'playlist', 0, 0, '2026-12-04T03:00:00Z', '');
 		INSERT INTO picture_checks (source_id, address, checked_at)
 			VALUES (3, 'http://img.example/broken.jpg', '2026-12-04T03:00:00Z')`)
-	const none, tmdb = "http://img.example/none.jpg", "https://image.tmdb.org/t/p/w342/a.jpg"
+	const none, tmdb = "http://img.example/none.jpg", "https://image.tmdb.org/t/p/w500/a.jpg"
 	for i, tc := range []struct {
 		source                      int
 		name, poster, details, fill string

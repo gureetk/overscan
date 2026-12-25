@@ -7,8 +7,8 @@
 # this file: OVERSCAN_LISTEN, OVERSCAN_ADMIN_LISTEN, OVERSCAN_DATA_DIR,
 # OVERSCAN_KEY_FILE, OVERSCAN_RECORDINGS_DIR, OVERSCAN_LOG_LEVEL,
 # OVERSCAN_LOG_FORMAT, OVERSCAN_FFMPEG, OVERSCAN_TRUSTED_PROXIES (a list
-# split by commas or spaces), OVERSCAN_PROBE_REPORTS and
-# OVERSCAN_MEMORY_LIMIT.
+# split by commas or spaces), OVERSCAN_PROBE_REPORTS,
+# OVERSCAN_MEMORY_LIMIT and OVERSCAN_PICTURES_LIMIT.
 
 # Address of the device-facing HTTP server, which boxes and players use.
 listen: ":8080"
@@ -43,6 +43,12 @@ listen: ":8080"
 # about half of what is left once the transcodes have theirs: 256MiB in a
 # container of 512 MB that does not transcode.
 # memory_limit: "off"
+
+# The most that Overscan's copies of logos, posters and other pictures may
+# take in data_dir's artwork folder (D182), such as 500MiB or 10GiB, at least
+# 64MiB, or "off" for no limit. Past it, those that no device has asked for
+# the longest go; they are fetched again if one asks.
+pictures_limit: 2GiB
 
 # Where Overscan keeps its database and the other files it writes. A
 # relative path is taken from where the server runs when it starts.

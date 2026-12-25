@@ -91,7 +91,7 @@ func TestPosters(t *testing.T) {
 		if picture == "" {
 			return ""
 		}
-		return h.front.URL + artwork.TitlePath(artwork.PosterKind, l[name].id, pictures+picture)
+		return h.front.URL + artwork.TitlePath(artwork.LargePosterKind, l[name].id, pictures+picture)
 	}
 	check := func(when string, want map[string]string) {
 		t.Helper()

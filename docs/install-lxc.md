@@ -59,6 +59,8 @@ At its start, the server points the `recordings` source at the new folder. Recor
 
 In a container with little memory, set a limit on the server's own memory, so that it collects its garbage before it nears the container's (D167). Half of what is left for the server once ffmpeg's transcodes have theirs is a good start: `memory_limit: 256MiB` in a container of 512 MB that does not transcode, and 512MiB in one of 1 GB. A transcode in software of 720p pictures took up to about 150 MB in the soak tests ([testing.md](testing.md)), outside the limit, as is the database's own memory. The log says `memory limit set` as the server starts.
 
+Overscan's copies of logos and posters take at most 2 GiB of the disk (D182). On a smaller one, set less: `pictures_limit: 500MiB`. With room to spare and a large library, more keeps more posters at hand.
+
 ### Graphics
 
 For ffmpeg to transcode on the server's graphics (D148), the container needs the host's render device, and the service needs to reach it:

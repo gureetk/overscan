@@ -29,7 +29,8 @@ import (
 // internet is a made-up internet: a picture's server, and hosts whose
 // names a cache finds, or not.
 type internet struct {
-	srv *httptest.Server
+	srv     *httptest.Server
+	picture []byte
 
 	mu    sync.Mutex
 	hits  map[string]int   // requests, by method, host and path
@@ -43,7 +44,7 @@ type internet struct {
 func newInternet(t *testing.T) (*internet, *Cache) {
 	t.Helper()
 	n := &internet{hits: map[string]int{}, dials: map[string]int{}, fails: map[string]error{}}
-	png := encodePNG(t, solid(40, 60, color.NRGBA{40, 120, 200, 255}))
+	n.picture = encodePNG(t, solid(40, 60, color.NRGBA{40, 120, 200, 255}))
 	n.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n.mu.Lock()
 		n.hits[r.Method+" "+r.Host+r.URL.Path]++
@@ -56,7 +57,7 @@ func newInternet(t *testing.T) (*internet, *Cache) {
 		case strings.HasPrefix(r.URL.Path, "/page"):
 			io.WriteString(w, "<html>not an image</html>")
 		default:
-			w.Write(png)
+			w.Write(n.picture)
 		}
 	}))
 	t.Cleanup(n.srv.Close)

@@ -97,6 +97,16 @@ func (c *Cache) forgetFailures() {
 // eachOld calls fn with the name of each regular file in the cache's
 // folder that was last changed before before.
 func (c *Cache) eachOld(before time.Time, fn func(name string)) error {
+	return c.eachFile(func(info fs.FileInfo) {
+		if info.ModTime().Before(before) {
+			fn(info.Name())
+		}
+	})
+}
+
+// eachFile calls fn with each regular file in the cache's folder, which it
+// reads a batch at a time.
+func (c *Cache) eachFile(fn func(info fs.FileInfo)) error {
 	dir, err := os.Open(c.dir)
 	if err != nil {
 		return err
@@ -105,11 +115,9 @@ func (c *Cache) eachOld(before time.Time, fn func(name string)) error {
 	for {
 		entries, err := dir.ReadDir(1024)
 		for _, e := range entries {
-			info, err := e.Info()
-			if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(before) {
-				continue
+			if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+				fn(info)
 			}
-			fn(e.Name())
 		}
 		if errors.Is(err, io.EOF) {
 			return nil

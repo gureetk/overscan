@@ -22,7 +22,9 @@ import (
 // entry that devices see, while key is still its logo's (LogoPath); and
 // /artwork/poster/{title}/{key}, /artwork/thumb/{title}/{key} (a poster,
 // small), /artwork/backdrop/{title}/{key} and /artwork/still/{episode}/{key},
-// the pictures of films, series and episodes that devices see (TitlePath).
+// the pictures of films, series and episodes that devices see (TitlePath),
+// and /artwork/poster-large/ and /artwork/backdrop-large/, larger ones for
+// players.
 // Pictures are no secret, and boxes and Stalker clients load them as plain
 // images, so this needs no session. A picture that cannot be had is
 // answered with a status that says whether to ask again (answer).
@@ -94,7 +96,7 @@ func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 			err = ErrUnusable
 		}
 		if err != nil {
-			if (kind == PosterKind || kind == ThumbKind) && Settled(err) && ProviderPictures(src.Type) {
+			if (kind == PosterKind || kind == ThumbKind || kind == LargePosterKind) && Settled(err) && ProviderPictures(src.Type) {
 				// A provider's poster that does not load gives way to
 				// another (D143, D179).
 				if err := st.PictureFailed(context.WithoutCancel(r.Context()), src.ID, address, time.Now()); err != nil {
@@ -138,15 +140,12 @@ func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 			return posters, src, err
 		}
 	}
-	mux.HandleFunc("GET /artwork/poster/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
-		serve(w, r, PosterKind, titleArt(r, false))
-	})
-	mux.HandleFunc("GET /artwork/thumb/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
-		serve(w, r, ThumbKind, titleArt(r, false))
-	})
-	mux.HandleFunc("GET /artwork/backdrop/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
-		serve(w, r, BackdropKind, titleArt(r, true))
-	})
+	for _, kind := range []Kind{PosterKind, ThumbKind, LargePosterKind, BackdropKind, LargeBackdropKind} {
+		backdrop := kind == BackdropKind || kind == LargeBackdropKind
+		mux.HandleFunc("GET /artwork/"+kind.Name+"/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
+			serve(w, r, kind, titleArt(r, backdrop))
+		})
+	}
 	mux.HandleFunc("GET /artwork/still/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
 		serve(w, r, StillKind, func(id int64) ([]string, store.ArtSource, error) {
 			picture, src, err := st.EpisodeArt(r.Context(), id)

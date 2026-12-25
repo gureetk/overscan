@@ -805,7 +805,7 @@ func TestFilms(t *testing.T) {
 	f := films[0]
 	if f.Num != 1 || f.Name != "The Long Field" || f.StreamType != "movie" || f.StreamID == 5001 || f.Rating != "7.4" ||
 		f.Rating5 != 3.7 || f.Year != "2024" || f.CategoryID == nil || *f.CategoryID != cats[0].ID || f.Container != "mkv" ||
-		!strings.HasPrefix(f.Icon, h.front.URL+"/artwork/poster/") {
+		!strings.HasPrefix(f.Icon, h.front.URL+"/artwork/poster-large/") {
 		t.Errorf("the first film: %+v", f)
 	}
 	if films[1].Name != "Quiet Harbour" || films[2].Container != "mp4" || films[2].Num != 3 {
@@ -899,7 +899,7 @@ func TestSeries(t *testing.T) {
 	h.api(&list, "action", "get_series")
 	if len(list) != 2 || list[0].Name != "Coastline" || list[0].Plot != "Waves." || list[0].RunTime != "40" ||
 		list[0].Category == nil || *list[0].Category != cats[0].ID || list[0].Backdrop == nil ||
-		!strings.HasPrefix(list[0].Cover, h.front.URL+"/artwork/poster/") {
+		!strings.HasPrefix(list[0].Cover, h.front.URL+"/artwork/poster-large/") {
 		t.Fatalf("series: %+v", list)
 	}
 	type episodeJSON struct {

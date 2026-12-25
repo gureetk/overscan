@@ -300,6 +300,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	// Logos are checked in the background, into the cache that serves
 	// them, and again as soon as the guides were read or matched (D141).
 	art := artwork.New(filepath.Join(cfg.DataDir, "artwork"), log, version)
+	art.Limit(cfg.PicturesLimitBytes())
 	logos := artwork.NewChecker(st, art, log)
 	ownGuides.OnChange(logos.Poke)
 	background.Go(func() { refresher.Run(bgCtx) })
