@@ -28,6 +28,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -53,8 +54,9 @@ const (
 	maxPassBytes  = 512 << 10  // of a WebP image kept as it is
 	maxPixels     = 25_000_000 // of an image to decode
 	fetchTimeout  = 20 * time.Second
-	retryAfter    = time.Hour // after a fetch fails
-	maxFetches    = 4         // at once
+	retryAfter    = time.Hour       // after an address gives no picture
+	retrySoon     = 2 * time.Minute // after a server was busy or could not be reached
+	maxFetches    = 8               // at once
 )
 
 // Kind is a kind of picture: the most it may measure, and whether it is kept
@@ -71,17 +73,36 @@ type Kind struct {
 
 // The kinds of picture. A logo is about twice the size that the box's
 // screens draw, so it stays sharp on a 1080p picture; the others are drawn
-// at about their size on a 1280×720 page, which the box scales up.
+// at about their size on a 1280×720 page, which the box scales up. Players
+// of the Xtream output draw on the screen's own pixels, and get larger
+// posters and wide pictures (D182).
 var (
 	LogoKind     = Kind{Name: "logo", Width: LogoWidth, Height: LogoHeight}
 	PosterKind   = Kind{Name: "poster", Width: 240, Height: 360, JPEG: true}
 	ThumbKind    = Kind{Name: "thumb", Width: 96, Height: 144, JPEG: true} // a poster, small, for a list's rows
 	BackdropKind = Kind{Name: "backdrop", Width: 960, Height: 540, JPEG: true}
 	StillKind    = Kind{Name: "still", Width: 416, Height: 234, JPEG: true}
+
+	LargePosterKind   = Kind{Name: "poster-large", Width: 500, Height: 750, JPEG: true}
+	LargeBackdropKind = Kind{Name: "backdrop-large", Width: 1920, Height: 1080, JPEG: true}
+
 	// CardKind is a channel's logo as the card of a channel of the
 	// household's own shows it, in the middle of its picture (D158).
 	CardKind = Kind{Name: "card", Width: 960, Height: 540, Drawn: true}
 )
+
+// larger returns the kinds that hold the same picture as a kind, larger.
+func (k Kind) larger() []Kind {
+	switch k {
+	case ThumbKind:
+		return []Kind{PosterKind, LargePosterKind}
+	case PosterKind:
+		return []Kind{LargePosterKind}
+	case BackdropKind:
+		return []Kind{LargeBackdropKind}
+	}
+	return nil
+}
 
 // jpegQuality is the quality that photographs are kept at.
 const jpegQuality = 82
@@ -98,20 +119,40 @@ type Cache struct {
 	userAgent string
 	now       func() time.Time
 	slots     chan struct{}
+	// servers is what the fetches found of the pictures' servers, and
+	// public tells which addresses are on the internet.
+	servers servers
+	public  func(netip.Addr) bool
 	// work is the memory that the pictures worked on at once share.
 	work *budget
 	// packs reads a picture of a logo pack; nil if there are none.
 	packs func(address string) ([]byte, error)
 
+	limit int64 // the most bytes that the cache holds, 0 for no limit
+
 	mu       sync.Mutex
 	inflight map[string]*fetch
 	failed   map[string]failure
+	// held is what the cache held when it was last measured, and added
+	// what was kept since.
+	held, added        int64
+	measured, trimming bool
 }
 
 // failure is a fetch that failed: when, and why.
 type failure struct {
 	at  time.Time
 	err error
+}
+
+// over reports whether the picture may be fetched again: an hour after its
+// address gave none, and minutes after its server was busy or could not be
+// reached.
+func (f failure) over(now time.Time) bool {
+	if Settled(f.err) {
+		return now.Sub(f.at) >= retryAfter
+	}
+	return now.Sub(f.at) >= retrySoon
 }
 
 // fetch is a fetch under way, which callers for the same image wait for.
@@ -129,6 +170,7 @@ func New(dir string, log *slog.Logger, version string) *Cache {
 		client:    redirects.Client(&http.Client{Timeout: fetchTimeout}),
 		userAgent: "Overscan/" + version,
 		now:       time.Now,
+		public:    netguard.Public,
 		slots:     make(chan struct{}, maxFetches),
 		work:      newBudget(maxWorkBytes),
 		inflight:  map[string]*fetch{},
@@ -177,18 +219,36 @@ func (e *StatusError) Error() string { return fmt.Sprintf("the image's server an
 
 // Settled reports whether an error says that an image cannot be had from
 // its address, rather than that it could not be fetched this time: it is
-// no image that devices can be given, or its server says that it is not
-// there or may not be had.
+// no image that devices can be given, its server says that it is not there
+// or may not be had, its server is gone, or its source may not reach it.
 func Settled(err error) bool {
 	var status *StatusError
 	switch {
-	case errors.Is(err, ErrUnusable):
+	case errors.Is(err, ErrUnusable), errors.Is(err, ErrNoServer), errors.Is(err, netguard.ErrNotPublic):
 		return true
 	case errors.As(err, &status):
-		return status.Code >= 400 && status.Code < 500 && status.Code != http.StatusRequestTimeout &&
-			status.Code != http.StatusTooManyRequests
+		return status.Code < 500 && status.Code != http.StatusRequestTimeout &&
+			status.Code != http.StatusTooEarly && status.Code != http.StatusTooManyRequests
 	}
 	return false
+}
+
+// answer returns the status that devices are given for a picture that could
+// not be had (D180): 404 if its server says that it is not there; 403 if it
+// cannot be had for another reason that will hold for a while; and 503 if it
+// may be had soon.
+func answer(err error) int {
+	var status *StatusError
+	if errors.As(err, &status) {
+		switch status.Code {
+		case http.StatusNotFound, http.StatusGone, http.StatusRequestURITooLong:
+			return http.StatusNotFound
+		}
+	}
+	if Settled(err) {
+		return http.StatusForbidden
+	}
+	return http.StatusServiceUnavailable
 }
 
 // TitlePath returns the path on Overscan that serves a picture of a kind
@@ -222,23 +282,35 @@ func (c *Cache) Logo(ctx context.Context, address, userAgent string) (string, st
 
 // Get returns the file that holds the picture of a kind at address, and its
 // content type, fetching and scaling it the first time. userAgent is the
-// source's, "" for Overscan's own. A fetch that failed is not tried again
-// for an hour.
+// source's, "" for Overscan's own. An address that gave no picture is not
+// asked again for an hour, and a server that was busy or could not be
+// reached for two minutes.
 func (c *Cache) Get(ctx context.Context, kind Kind, address, userAgent string) (string, string, error) {
 	return c.GetWith(ctx, kind, address, func() ([]byte, error) { return c.get(address, userAgent, false) })
 }
 
+// Load fetches the poster at address, unless it is kept, at the size that
+// players get, which the smaller ones are made of. loads reports whether it
+// is a picture that devices can be given; settled is false if that could not
+// be told now.
+func (c *Cache) Load(ctx context.Context, address, userAgent string, publicOnly bool) (loads, settled bool) {
+	_, _, err := c.GetWith(ctx, LargePosterKind, address, func() ([]byte, error) { return c.get(address, userAgent, publicOnly) })
+	return err == nil, err == nil || Settled(err)
+}
+
 // GetWith is Get for a picture that read gives, such as one in a folder of
 // films, rather than one that Overscan fetches; address names it, and
-// changes when it does. read runs outside ctx, at most once an hour.
+// changes when it does. read runs outside ctx, and after it failed not again
+// at once, as Get says.
 func (c *Cache) GetWith(ctx context.Context, kind Kind, address string, read func() ([]byte, error)) (string, string, error) {
 	key := Key(address)
 	if file, contentType, ok := c.kept(kind, key); ok {
+		c.used(file)
 		return file, contentType, nil
 	}
 	id := kind.Name + "/" + key
 	c.mu.Lock()
-	if f, ok := c.failed[id]; ok && c.now().Sub(f.at) < retryAfter {
+	if f, ok := c.failed[id]; ok && !f.over(c.now()) {
 		c.mu.Unlock()
 		return "", "", f.err
 	}
@@ -260,7 +332,7 @@ func (c *Cache) GetWith(ctx context.Context, kind Kind, address string, read fun
 	if file, contentType, ok := c.kept(kind, key); ok {
 		return file, contentType, nil
 	}
-	return "", "", ErrUnusable
+	return "", "", errors.New("artwork: the picture that was kept is gone")
 }
 
 // kept returns the file kept for a picture, if there is one.
@@ -283,15 +355,16 @@ func (c *Cache) kept(kind Kind, key string) (string, string, bool) {
 // that gives up does not leave the next one without it.
 func (c *Cache) run(f *fetch, kind Kind, key string, read func() ([]byte, error)) {
 	c.slots <- struct{}{}
-	err := c.store(kind, key, read)
+	kept, err := c.store(kind, key, read)
 	<-c.slots
 	id := kind.Name + "/" + key
 	c.mu.Lock()
 	delete(c.inflight, id)
-	if err != nil {
-		c.failed[id] = failure{c.now(), err}
-	} else {
+	switch {
+	case err == nil:
 		delete(c.failed, id)
+	case !errors.Is(err, errPaused):
+		c.failed[id] = failure{c.now(), err}
 	}
 	c.mu.Unlock()
 	if err != nil {
@@ -299,24 +372,31 @@ func (c *Cache) run(f *fetch, kind Kind, key string, read func() ([]byte, error)
 	}
 	f.err = err
 	close(f.done)
+	if err == nil {
+		c.grew(kept)
+	}
 }
 
-// store reads an image, scales it to its kind and keeps it.
-func (c *Cache) store(kind Kind, key string, read func() ([]byte, error)) error {
-	data, err := read()
-	if err != nil {
-		return err
+// store reads an image, from the cache if it holds it larger, scales it to
+// its kind and keeps it. It returns how many bytes it kept.
+func (c *Cache) store(kind Kind, key string, read func() ([]byte, error)) (int64, error) {
+	data := c.keptLarger(kind, key)
+	if data == nil {
+		var err error
+		if data, err = read(); err != nil {
+			return 0, err
+		}
 	}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
-		return err
+		return 0, err
 	}
 	if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 		if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
-			return ErrUnusable
+			return 0, ErrUnusable
 		}
 		cost := workCost(data, format, cfg, kind.Width, kind.Height)
 		if cost > c.work.size {
-			return fmt.Errorf("%w: it would take more than %d MiB to decode", ErrUnusable, c.work.size>>20)
+			return 0, fmt.Errorf("%w: it would take more than %d MiB to decode", ErrUnusable, c.work.size>>20)
 		}
 		c.work.take(cost)
 		defer c.work.give(cost)
@@ -329,19 +409,32 @@ func (c *Cache) store(kind Kind, key string, read func() ([]byte, error)) error 
 			debug.FreeOSMemory()
 		}
 		if err != nil {
-			return err
+			return 0, err
 		}
-		return c.write(kind.files(key)[0].name, out)
+		return int64(len(out)), c.write(kind.files(key)[0].name, out)
 	}
 	if isWebP(data) {
 		if kind.Drawn {
-			return fmt.Errorf("%w: it is a WebP picture, which Overscan cannot draw", ErrUnusable)
+			return 0, fmt.Errorf("%w: it is a WebP picture, which Overscan cannot draw", ErrUnusable)
 		}
 		if len(data) <= maxPassBytes {
-			return c.write(kind.files(key)[1].name, data)
+			return int64(len(data)), c.write(kind.files(key)[1].name, data)
 		}
 	}
-	return ErrUnusable
+	return 0, ErrUnusable
+}
+
+// keptLarger returns a picture as the cache holds it at a larger size, nil
+// if it does not: boxes and players then share one fetch.
+func (c *Cache) keptLarger(kind Kind, key string) []byte {
+	for _, k := range kind.larger() {
+		if file, _, ok := c.kept(k, key); ok {
+			if data, err := os.ReadFile(file); err == nil {
+				return data
+			}
+		}
+	}
+	return nil
 }
 
 // scale decodes an image and scales it to its kind, as PNG or JPEG.
@@ -371,10 +464,13 @@ func scale(data []byte, kind Kind) ([]byte, error) {
 func (c *Cache) get(address, userAgent string, publicOnly bool) ([]byte, error) {
 	if store.IsPackPicture(address) {
 		if c.packs == nil {
-			return nil, ErrUnusable
+			return nil, &StatusError{http.StatusNotFound}
 		}
 		data, err := c.packs(address)
-		if errors.Is(err, logopack.ErrGone) || errors.Is(err, logopack.ErrNotZIP) {
+		switch {
+		case errors.Is(err, logopack.ErrGone):
+			err = &StatusError{http.StatusNotFound}
+		case errors.Is(err, logopack.ErrNotZIP):
 			err = fmt.Errorf("%w: %v", ErrUnusable, err)
 		}
 		return data, err
@@ -391,13 +487,20 @@ func (c *Cache) get(address, userAgent string, publicOnly bool) ([]byte, error) 
 		userAgent = c.userAgent
 	}
 	req.Header.Set("User-Agent", userAgent)
-	resp, err := netguard.Client(c.client, publicOnly).Do(req)
+	if c.servers.paused(u.Host, c.now()) {
+		return nil, errPaused
+	}
+	var addr netip.Addr
+	data, err := fetchImage(netguard.Client(c.client, publicOnly), remote(req, &addr))
+	return data, c.judge(u, publicOnly, addr, err)
+}
+
+// fetchImage sends a request for an image, and returns at most maxFetchBytes
+// of it.
+func fetchImage(client *http.Client, req *http.Request) ([]byte, error) {
+	resp, err := client.Do(req)
 	if err != nil {
-		var uerr *url.Error
-		if errors.As(err, &uerr) {
-			err = uerr.Err // without the address
-		}
-		return nil, fmt.Errorf("fetch: %w", err)
+		return nil, unanswered(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -405,7 +508,7 @@ func (c *Cache) get(address, userAgent string, publicOnly bool) ([]byte, error) 
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes+1))
 	if err != nil {
-		return nil, errors.New("fetch: the image was cut short")
+		return nil, errors.New("the image was cut short")
 	}
 	if len(data) > maxFetchBytes {
 		return nil, fmt.Errorf("%w: larger than %d MiB", ErrUnusable, maxFetchBytes>>20)

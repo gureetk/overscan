@@ -74,14 +74,17 @@ type TitleSummary struct {
 // TitleDetails is what a source says about a title when a device opens it.
 type TitleDetails struct {
 	TitleSummary
-	Poster    string          `json:"poster,omitempty"`
-	Country   string          `json:"country,omitempty"`
-	Released  string          `json:"released,omitempty"`
-	AgeRating string          `json:"age_rating,omitempty"`
-	Year      int             `json:"year,omitempty"`
-	Rating    int             `json:"rating,omitempty"`   // out of 100
-	Duration  int             `json:"duration,omitempty"` // a film's seconds
-	Seasons   []SeasonDetails `json:"seasons,omitempty"`  // a series' seasons, as its source describes them
+	Poster string `json:"poster,omitempty"`
+	// OtherPoster is a second poster that some sources give, for when the
+	// first cannot be shown.
+	OtherPoster string          `json:"other_poster,omitempty"`
+	Country     string          `json:"country,omitempty"`
+	Released    string          `json:"released,omitempty"`
+	AgeRating   string          `json:"age_rating,omitempty"`
+	Year        int             `json:"year,omitempty"`
+	Rating      int             `json:"rating,omitempty"`   // out of 100
+	Duration    int             `json:"duration,omitempty"` // a film's seconds
+	Seasons     []SeasonDetails `json:"seasons,omitempty"`  // a series' seasons, as its source describes them
 	// TMDBID is the film's ID on TMDB that its source gives, 0 if none
 	// (D143).
 	TMDBID int64 `json:"tmdb_id,omitempty"`
@@ -222,29 +225,16 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		cats[c.Key] = id
 	}
 
-	known = map[string]bool{}
-	rows, err := tx.QueryContext(ctx, "SELECT source_key FROM titles WHERE source_id = ? AND kind = ?", sourceID, kind)
+	ids, err := idsByKey(ctx, tx, "SELECT source_key, id FROM titles WHERE source_id = ? AND kind = ?", sourceID, kind)
 	if err != nil {
-		return fail(err)
-	}
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			rows.Close()
-			return fail(err)
-		}
-		known[key] = true
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return fail(err)
 	}
 
 	upsert, err := tx.PrepareContext(ctx, `
-		INSERT INTO titles (source_id, kind, source_key, category_id, name, folded, year, rating, poster, container, file,
-			added_at, summary, adult, position, generation, missing_since)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-		ON CONFLICT (source_id, kind, source_key) DO UPDATE SET
+		INSERT INTO titles (id, source_id, kind, source_key, category_id, name, folded, year, rating, poster, poster_shown, container,
+			file, added_at, summary, adult, position, generation, missing_since)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?10, ?10, ?, ?, ?, ?, ?, ?, ?, NULL)
+		ON CONFLICT (id) DO UPDATE SET
 			category_id = excluded.category_id,
 			name = excluded.name,
 			folded = excluded.folded,
@@ -279,12 +269,13 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		if err != nil {
 			return fail(err)
 		}
-		if _, err := upsert.ExecContext(ctx, sourceID, kind, t.Key, category, t.Name, foldedColumn(t.Name), max(0, t.Year),
+		id := ids[t.Key]
+		if _, err := upsert.ExecContext(ctx, id, sourceID, kind, t.Key, category, t.Name, foldedColumn(t.Name), max(0, t.Year),
 			min(max(0, t.Rating), 100), t.Poster, t.Container, t.File, unixOrZero(t.AddedAt), string(summary), t.Adult,
 			i+1, gen); err != nil {
 			return fail(err)
 		}
-		if known[t.Key] {
+		if id.Valid {
 			ch.Updated++
 		} else {
 			ch.Added++
@@ -321,10 +312,36 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		sourceID, kind, gen); err != nil {
 		return fail(err)
 	}
+	if err := settlePosters(ctx, tx, settleKindSQL, sourceID, kind); err != nil {
+		return fail(err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fail(err)
 	}
 	return ch, nil
+}
+
+// idsByKey returns the IDs of the rows that a query finds, each a source's
+// key and its row's ID. What adds or updates rows by their keys gives each
+// the ID that it has, and NULL to one that is new: left to find by its key
+// that a row is there, SQLite has already taken a new ID for it, and one
+// taken is never given again (D178).
+func idsByKey(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[string]sql.NullInt64, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := map[string]sql.NullInt64{}
+	for rows.Next() {
+		var key string
+		var id sql.NullInt64
+		if err := rows.Scan(&key, &id); err != nil {
+			return nil, err
+		}
+		ids[key] = id
+	}
+	return ids, rows.Err()
 }
 
 // libraryCategories returns the categories that a read of films or of
@@ -551,9 +568,9 @@ type TitleRow struct {
 	Name   string
 	Year   int // 0 if not known
 	Rating int // out of 100, 0 if not known
-	// Poster is the address of its picture, "" if none: TMDB's where it
-	// replaces the source's (D143), else the source's. Devices get one on
-	// Overscan.
+	// Poster is the address of the poster that every device and player is
+	// given, "" if none: its source's, from its list or its details, or
+	// TMDB's (D179). Devices get one on Overscan.
 	Poster  string
 	AddedAt time.Time
 	// Locked is set when devices need the parental PIN to play it, once
@@ -561,7 +578,7 @@ type TitleRow struct {
 	Locked bool
 }
 
-const titleRowColumns = `t.id, t.kind, t.name, t.year, t.rating, ` + titlePosterSQL + `, t.added_at, ` + titleLocked
+const titleRowColumns = `t.id, t.kind, t.name, t.year, t.rating, t.poster_shown, t.added_at, ` + titleLocked
 
 func scanTitleRow(row rowScanner, extra ...any) (TitleRow, error) {
 	var r TitleRow
@@ -732,7 +749,7 @@ func (q titleQuery) byID(n int) string {
 
 // listingColumns are what listings reads, of titlesOf's tables.
 const listingColumns = titleRowColumns + `, COALESCE(c.name, ''), COALESCE(t.category_id, 0),
-		t.summary, t.details, t.container, t.poster_fill, t.backdrop_fill`
+		t.summary, t.details, t.container, t.backdrop_fill`
 
 // TitlePage returns a page of the titles that titlesOf describes, from
 // offset, at most limit of them; and how many there are in all.
@@ -819,16 +836,16 @@ type Title struct {
 // ErrNotFound if they do not.
 func (s *Store) Title(ctx context.Context, id int64) (Title, error) {
 	var t Title
-	var summary, posterFill, backdropFill string
+	var summary, backdropFill string
 	var details, detailsAt sql.NullString
 	r, err := scanTitleRow(s.db.QueryRowContext(ctx, `
 		SELECT `+titleRowColumns+`, t.source_id, s.type, t.source_key, t.container, t.file, COALESCE(c.name, ''),
-			COALESCE(t.category_id, 0), t.summary, t.details, t.details_at, t.poster_fill, t.backdrop_fill
+			COALESCE(t.category_id, 0), t.summary, t.details, t.details_at, t.backdrop_fill
 		FROM titles t JOIN sources s ON s.id = t.source_id
 			LEFT JOIN library_categories c ON c.id = t.category_id
 		WHERE t.id = ? AND `+libraryShown, id),
 		&t.SourceID, &t.SourceType, &t.Key, &t.Container, &t.File, &t.Shelf, &t.CategoryID, &summary, &details,
-		&detailsAt, &posterFill, &backdropFill)
+		&detailsAt, &backdropFill)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Title{}, ErrNotFound
 	}
@@ -851,7 +868,7 @@ func (s *Store) Title(ctx context.Context, id int64) (Title, error) {
 			}
 		}
 	}
-	withFills(t.Details, &t.Summary, posterFill, backdropFill)
+	withBackdropFill(t.Details, &t.Summary, backdropFill)
 	return t, nil
 }
 
@@ -862,10 +879,19 @@ func (s *Store) SetMovieDetails(ctx context.Context, id int64, d TitleDetails, c
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `
-		UPDATE titles SET details = ?, details_at = ?, container = CASE WHEN ? <> '' THEN ? ELSE container END
-		WHERE id = ? AND kind = ?`,
-		string(data), formatTime(at), container, container, id, KindMovie)
+	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			UPDATE titles SET details = ?, details_at = ?, container = CASE WHEN ? <> '' THEN ? ELSE container END
+			WHERE id = ? AND kind = ?`,
+			string(data), formatTime(at), container, container, id, KindMovie)
+		if err != nil {
+			return err
+		}
+		if n, err := rowsAffected(res); err != nil || n == 0 {
+			return err // a film that has gone since takes no details
+		}
+		return settleFound(ctx, tx, id, d)
+	})
 	if err != nil {
 		return fmt.Errorf("store: details of film %d: %w", id, err)
 	}
@@ -896,16 +922,23 @@ func (s *Store) SetSeriesDetails(ctx context.Context, id int64, d TitleDetails, 
 			}
 			return fail(err)
 		}
+		if err := settleFound(ctx, tx, id, d); err != nil {
+			return fail(err)
+		}
 		// Every episode is missing until the upsert finds it listed.
 		if _, err := tx.ExecContext(ctx, `UPDATE episodes SET missing_since = ?
 			WHERE title_id = ? AND missing_since IS NULL`, when, id); err != nil {
 			return fail(err)
 		}
+		ids, err := idsByKey(ctx, tx, "SELECT source_key, id FROM episodes WHERE title_id = ?", id)
+		if err != nil {
+			return fail(err)
+		}
 		upsert, err := tx.PrepareContext(ctx, `
-			INSERT INTO episodes (title_id, source_key, season, number, name, container, duration, plot, picture,
+			INSERT INTO episodes (id, title_id, source_key, season, number, name, container, duration, plot, picture,
 				file, position, missing_since)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-			ON CONFLICT (title_id, source_key) DO UPDATE SET
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+			ON CONFLICT (id) DO UPDATE SET
 				season = excluded.season, number = excluded.number, name = excluded.name,
 				container = excluded.container, duration = excluded.duration, plot = excluded.plot,
 				picture = excluded.picture, file = excluded.file, position = excluded.position, missing_since = NULL`)
@@ -919,7 +952,7 @@ func (s *Store) SetSeriesDetails(ctx context.Context, id int64, d TitleDetails, 
 				continue
 			}
 			listed[e.Key] = true
-			if _, err := upsert.ExecContext(ctx, id, e.Key, max(0, e.Season), max(0, e.Number), e.Name, e.Container,
+			if _, err := upsert.ExecContext(ctx, ids[e.Key], id, e.Key, max(0, e.Season), max(0, e.Number), e.Name, e.Container,
 				max(0, e.Duration), e.Plot, e.Picture, e.File, i+1); err != nil {
 				return fail(err)
 			}
@@ -1298,17 +1331,18 @@ type ArtSource struct {
 }
 
 // TitleArt returns the addresses of a title's pictures that devices may ask
-// for, if devices see it: its posters, TMDB's where it replaces the
-// source's (D143), from its source's list and from its details, and its
-// wide pictures likewise, with its source.
+// for, if devices see it: its posters, from its source's list, from its
+// details and from TMDB (D143), whichever of them is shown now, since a
+// player keeps what it was given, and its wide pictures likewise, with its
+// source.
 func (s *Store) TitleArt(ctx context.Context, id int64) (posters, backdrops []string, src ArtSource, err error) {
-	var poster, summary, posterFill, backdropFill string
+	var poster, posterFound, posterFill, summary, backdropFill string
 	var details sql.NullString
 	err = s.db.QueryRowContext(ctx, `
-		SELECT t.poster, t.summary, t.details, t.poster_fill, t.backdrop_fill, s.id, s.type, s.user_agent, s.public_only
+		SELECT t.poster, t.poster_found, t.poster_fill, t.summary, t.details, t.backdrop_fill, s.id, s.type, s.user_agent, s.public_only
 		FROM titles t JOIN sources s ON s.id = t.source_id
-		WHERE t.id = ? AND `+libraryShown, id).Scan(&poster, &summary, &details, &posterFill, &backdropFill, &src.ID, &src.Type,
-		&src.UserAgent, &src.PublicOnly)
+		WHERE t.id = ? AND `+libraryShown, id).Scan(&poster, &posterFound, &posterFill, &summary, &details, &backdropFill, &src.ID,
+		&src.Type, &src.UserAgent, &src.PublicOnly)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ArtSource{}, ErrNotFound
 	}
@@ -1321,7 +1355,7 @@ func (s *Store) TitleArt(ctx context.Context, id int64) (posters, backdrops []st
 	if details.Valid {
 		_ = json.Unmarshal([]byte(details.String), &d)
 	}
-	for _, p := range []string{posterFill, poster, d.Poster} {
+	for _, p := range []string{poster, posterFound, posterFill} {
 		if p != "" {
 			posters = append(posters, p)
 		}

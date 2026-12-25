@@ -20,7 +20,7 @@ import (
 // was removed. Once a day the checker lets go of the pictures that nothing
 // names and that were kept more than a day before, and of what writes
 // that did not finish left behind. It also forgets the fetches that failed
-// more than an hour before, which are tried again when they are asked for.
+// so long ago that they are tried again when they are asked for.
 
 const (
 	// TidyEvery is how often the cache is tidied.
@@ -84,10 +84,11 @@ func (c *Cache) Tidy(ctx context.Context, named func(ctx context.Context, yield 
 // hold no other back. A picture that is not asked for again would otherwise
 // stay in the list until the server stops.
 func (c *Cache) forgetFailures() {
+	c.servers.forget(c.now().Add(-serverPause))
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for id, f := range c.failed {
-		if c.now().Sub(f.at) >= retryAfter {
+		if f.over(c.now()) {
 			delete(c.failed, id)
 		}
 	}
@@ -96,6 +97,16 @@ func (c *Cache) forgetFailures() {
 // eachOld calls fn with the name of each regular file in the cache's
 // folder that was last changed before before.
 func (c *Cache) eachOld(before time.Time, fn func(name string)) error {
+	return c.eachFile(func(info fs.FileInfo) {
+		if info.ModTime().Before(before) {
+			fn(info.Name())
+		}
+	})
+}
+
+// eachFile calls fn with each regular file in the cache's folder, which it
+// reads a batch at a time.
+func (c *Cache) eachFile(fn func(info fs.FileInfo)) error {
 	dir, err := os.Open(c.dir)
 	if err != nil {
 		return err
@@ -104,11 +115,9 @@ func (c *Cache) eachOld(before time.Time, fn func(name string)) error {
 	for {
 		entries, err := dir.ReadDir(1024)
 		for _, e := range entries {
-			info, err := e.Info()
-			if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(before) {
-				continue
+			if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+				fn(info)
 			}
-			fn(e.Name())
 		}
 		if errors.Is(err, io.EOF) {
 			return nil

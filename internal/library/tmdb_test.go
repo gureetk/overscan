@@ -147,7 +147,7 @@ func TestTMDBFilms(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
-		return rowNamed(t, st, store.KindMovie, "Calm Water").Poster == "https://image.tmdb.org/t/p/w342/calmposter.jpg"
+		return rowNamed(t, st, store.KindMovie, "Calm Water").Poster == "https://image.tmdb.org/t/p/w500/calmposter.jpg"
 	})
 	if f.count("/3/search/movie") != 1 || f.count("/3/movie/11") != 1 {
 		t.Errorf("asked %v", f.asked)
@@ -200,14 +200,14 @@ func TestTMDBSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
-		return rowNamed(t, st, store.KindSeries, "Coastline").Poster == "https://image.tmdb.org/t/p/w342/coastposter.jpg"
+		return rowNamed(t, st, store.KindSeries, "Coastline").Poster == "https://image.tmdb.org/t/p/w500/coastposter.jpg"
 	})
 	o, err := l.Open(ctx, rowNamed(t, st, store.KindSeries, "Coastline").ID)
 	if err != nil || o.ReadError != "" || o.Details == nil {
 		t.Fatalf("opened %+v, %v", o, err)
 	}
 	if d := o.Details; d.Plot != "Waves." || len(d.Seasons) != 2 || d.Seasons[0].Name != "Season One" ||
-		d.Seasons[0].Poster != "https://image.tmdb.org/t/p/w342/s1.jpg" {
+		d.Seasons[0].Poster != "https://image.tmdb.org/t/p/w500/s1.jpg" {
 		t.Errorf("details %+v", d)
 	}
 	if len(o.Episodes) != 3 {

@@ -110,6 +110,16 @@
     <div><dt>Films</dt><dd>{{.S.FilmsLine}}</dd></div>
     <div><dt>Series</dt><dd>{{.S.SeriesLine}}</dd></div>
     {{- end}}
+    {{- if .S.IsXtream}}
+    <div class="wide"><dt>Missing posters</dt><dd>
+      <form method="post" action="/admin/sources/{{.S.ID}}/posters-{{if .S.PosterLookup}}off{{else}}on{{end}}" hx-post="/admin/sources/{{.S.ID}}/posters-{{if .S.PosterLookup}}off{{else}}on{{end}}" hx-target="#sources-main" hx-select="#sources-main" hx-swap="outerHTML" class="inline-form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <span>{{if .S.PosterLookup}}Looked up in the background{{else}}Looked up when someone opens a title{{end}}</span>
+        <button type="submit" class="link">{{if .S.PosterLookup}}Stop looking them up{{else}}Look them up in the background{{end}}</button>
+      </form>
+      <div class="note">{{if .S.PosterLookup}}{{.S.PostersLine}}{{else}}In the background, Overscan asks this server about one film or series without a poster every 2 seconds. Some providers may not like that.{{end}}</div>
+    </dd></div>
+    {{- end}}
     <div><dt>Streams at once</dt><dd>{{.S.Limit}}</dd></div>
     {{- with .S.Brings}}
     <div><dt>Categories it brings</dt><dd>

@@ -96,8 +96,8 @@ func TestProviderPictures(t *testing.T) {
 	}{
 		{PosterKind, "Alpha", "/flaky.png", http.StatusNotFound},
 		{PosterKind, "Bravo", "/good.png", http.StatusOK},
-		{ThumbKind, "Charlie", "/page.png", http.StatusNotFound},
-		{PosterKind, "Delta", "/busy.png", http.StatusNotFound},
+		{ThumbKind, "Charlie", "/page.png", http.StatusForbidden},
+		{PosterKind, "Delta", "/busy.png", http.StatusServiceUnavailable},
 	} {
 		if got := get(tc.kind, tc.name, tc.path); got != tc.want {
 			t.Errorf("%s: %d", tc.name, got)
@@ -136,20 +136,12 @@ func TestProviderPictures(t *testing.T) {
 	}
 }
 
-func TestProviderPicture(t *testing.T) {
-	for _, tc := range []struct {
-		typ, address string
-		want         bool
-	}{
-		{source.TypeXtream, "http://img.example/a.jpg", true},
-		{source.TypeStalker, "http://img.example/a.jpg", true},
-		{source.TypeXtream, "https://image.tmdb.org/t/p/w342/a.jpg", false},
-		{source.TypeFolder, "poster.jpg", false},
-		{source.TypeJellyfin, "jellyfin:1/Primary", false},
-		{"", "http://img.example/a.jpg", false},
+func TestProviderPicturesByType(t *testing.T) {
+	for typ, want := range map[string]bool{
+		source.TypeXtream: true, source.TypeStalker: true, source.TypeFolder: false, source.TypeJellyfin: false, source.TypePlex: false, "": false,
 	} {
-		if got := ProviderPicture(tc.typ, tc.address); got != tc.want {
-			t.Errorf("%s %s: %v", tc.typ, tc.address, got)
+		if got := ProviderPictures(typ); got != want {
+			t.Errorf("%q: %v", typ, got)
 		}
 	}
 }

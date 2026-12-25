@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -190,7 +191,7 @@ func TestMovieInfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := MovieInfo{Name: "The Long Field", Poster: "http://img.example/5001-big.jpg",
+	want := MovieInfo{Name: "The Long Field", Poster: "http://img.example/5001-big.jpg", OtherPoster: "http://img.example/5001-still.jpg",
 		Backdrop: "http://img.example/5001-wide.jpg", Plot: "A long field.", Genre: "Drama", Cast: "D. Actor",
 		Director: "C. Director", Country: "Nowhere", Released: "2024-09-12", AgeRating: "PG", Year: 2024, Rating: 74,
 		Duration: time.Hour + 52*time.Minute + 10*time.Second, Container: "mkv", TMDBID: 90001}
@@ -249,6 +250,34 @@ func TestSeriesInfo(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Episodes, wantEpisodes) {
 		t.Errorf("episodes\n got  %+v\n want %+v", got.Episodes, wantEpisodes)
+	}
+}
+
+// TestPosters checks which of the two posters that details name comes first,
+// of films and of series.
+func TestPosters(t *testing.T) {
+	const a, b = "http://img.example/a.jpg", "http://img.example/b.jpg"
+	for _, tc := range []struct{ big, small, poster, other string }{
+		{a, b, a, b},
+		{a, a, a, ""},
+		{a, "", a, ""},
+		{"", b, b, ""},
+		{"/a.jpg", b, b, ""},
+		{a, "n/a", a, ""},
+		{"", "", "", ""},
+	} {
+		srv, _ := panel(t, map[string]string{
+			"get_vod_info":    fmt.Sprintf(`{"info":{"cover_big":%q,"movie_image":%q}}`, tc.big, tc.small),
+			"get_series_info": fmt.Sprintf(`{"info":{"cover_big":%q,"cover":%q},"episodes":[]}`, tc.big, tc.small),
+		})
+		m, err := client(srv, pass).MovieInfo(context.Background(), 1)
+		if err != nil || m.Poster != tc.poster || m.OtherPoster != tc.other {
+			t.Errorf("a film with %q and %q: %q and %q, %v", tc.big, tc.small, m.Poster, m.OtherPoster, err)
+		}
+		s, err := client(srv, pass).SeriesInfo(context.Background(), 1)
+		if err != nil || s.Poster != tc.poster || s.OtherPoster != tc.other {
+			t.Errorf("a series with %q and %q: %q and %q, %v", tc.big, tc.small, s.Poster, s.OtherPoster, err)
+		}
 	}
 }
 

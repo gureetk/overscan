@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"overscan.gureet.ca/internal/adapters/folder"
@@ -24,13 +23,13 @@ import (
 func ServeFile(w http.ResponseWriter, r *http.Request, file, contentType string) {
 	f, err := os.Open(file)
 	if err != nil {
-		http.NotFound(w, r)
+		none(w, http.StatusServiceUnavailable)
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		http.NotFound(w, r)
+		none(w, http.StatusServiceUnavailable)
 		return
 	}
 	h := w.Header()
@@ -45,8 +44,12 @@ func ServeFile(w http.ResponseWriter, r *http.Request, file, contentType string)
 // entry that devices see, while key is still its logo's (LogoPath); and
 // /artwork/poster/{title}/{key}, /artwork/thumb/{title}/{key} (a poster,
 // small), /artwork/backdrop/{title}/{key} and /artwork/still/{episode}/{key},
-// the pictures of films, series and episodes that devices see (TitlePath). Pictures are no secret, and boxes
-// and Stalker clients load them as plain images, so this needs no session.
+// the pictures of films, series and episodes that devices see (TitlePath),
+// and /artwork/poster-large/ and /artwork/backdrop-large/, larger ones for
+// players.
+// Pictures are no secret, and boxes and Stalker clients load them as plain
+// images, so this needs no session. A picture that cannot be had is
+// answered with a status that says whether to ask again (answer).
 func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 	mux := routes.NewMux()
 	serve := func(w http.ResponseWriter, r *http.Request, kind Kind, lookup func(id int64) ([]string, store.ArtSource, error)) {
@@ -115,14 +118,14 @@ func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 			err = ErrUnusable
 		}
 		if err != nil {
-			if (kind == PosterKind || kind == ThumbKind) && Settled(err) && ProviderPicture(src.Type, address) {
-				// A provider's poster that does not load wants TMDB's in
-				// its place (D143).
+			if (kind == PosterKind || kind == ThumbKind || kind == LargePosterKind) && Settled(err) && ProviderPictures(src.Type) {
+				// A provider's poster that does not load gives way to
+				// another (D143, D179).
 				if err := st.PictureFailed(context.WithoutCancel(r.Context()), src.ID, address, time.Now()); err != nil {
 					log.Error("cannot record a picture that does not load", "kind", kind.Name, "id", id, "error", err)
 				}
 			}
-			http.NotFound(w, r)
+			none(w, answer(err))
 			return
 		}
 		ServeFile(w, r, file, contentType)
@@ -142,15 +145,12 @@ func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 			return posters, src, err
 		}
 	}
-	mux.HandleFunc("GET /artwork/poster/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
-		serve(w, r, PosterKind, titleArt(r, false))
-	})
-	mux.HandleFunc("GET /artwork/thumb/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
-		serve(w, r, ThumbKind, titleArt(r, false))
-	})
-	mux.HandleFunc("GET /artwork/backdrop/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
-		serve(w, r, BackdropKind, titleArt(r, true))
-	})
+	for _, kind := range []Kind{PosterKind, ThumbKind, LargePosterKind, BackdropKind, LargeBackdropKind} {
+		backdrop := kind == BackdropKind || kind == LargeBackdropKind
+		mux.HandleFunc("GET /artwork/"+kind.Name+"/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
+			serve(w, r, kind, titleArt(r, backdrop))
+		})
+	}
 	mux.HandleFunc("GET /artwork/still/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
 		serve(w, r, StillKind, func(id int64) ([]string, store.ArtSource, error) {
 			picture, src, err := st.EpisodeArt(r.Context(), id)
@@ -161,12 +161,19 @@ func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 	return mux
 }
 
-// tmdbImages is where TMDB's pictures are.
-const tmdbImages = "https://image.tmdb.org/"
+// none answers a request for a picture that cannot be had.
+func none(w http.ResponseWriter, status int) {
+	text := "no picture"
+	if status == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retrySoon/time.Second)))
+		text = "no picture yet"
+	}
+	http.Error(w, text, status)
+}
 
-// ProviderPicture reports whether a title's picture at an address is one
-// that its source gives, of an Xtream server or a Stalker portal, which
-// TMDB's can take the place of when it does not load (D143).
-func ProviderPicture(sourceType, address string) bool {
-	return (sourceType == source.TypeXtream || sourceType == source.TypeStalker) && !strings.HasPrefix(address, tmdbImages)
+// ProviderPictures reports whether the posters that a source of a type gives
+// give way to others when they do not load: those of an Xtream server or a
+// Stalker portal (D143).
+func ProviderPictures(sourceType string) bool {
+	return sourceType == source.TypeXtream || sourceType == source.TypeStalker
 }

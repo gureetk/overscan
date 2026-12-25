@@ -476,7 +476,7 @@ func (a *API) open(w http.ResponseWriter, r *http.Request, d store.Device, kind 
 	resp := titleResponse{ID: o.ID, Kind: o.Kind, Name: o.Name, Year: o.Year, Rating: o.Rating, Shelf: o.Shelf,
 		Plot: o.Summary.Plot, Genre: o.Summary.Genre, Cast: o.Summary.Cast, Director: o.Summary.Director,
 		Runtime: o.Summary.Runtime, Details: o.Details != nil, DetailsError: o.ReadError, Locked: o.Locked && locks}
-	poster, backdrop := o.Poster, o.Summary.Backdrop
+	backdrop := o.Summary.Backdrop
 	if dt := o.Details; dt != nil {
 		resp.Plot = first(dt.Plot, resp.Plot)
 		resp.Genre = first(dt.Genre, resp.Genre)
@@ -492,9 +492,9 @@ func (a *API) open(w http.ResponseWriter, r *http.Request, d store.Device, kind 
 		if dt.Runtime > 0 {
 			resp.Runtime = dt.Runtime
 		}
-		poster, backdrop = first(dt.Poster, poster), first(dt.Backdrop, backdrop)
+		backdrop = first(dt.Backdrop, backdrop)
 	}
-	resp.Poster = artwork.TitlePath(artwork.PosterKind, o.ID, poster)
+	resp.Poster = artwork.TitlePath(artwork.PosterKind, o.ID, o.Poster)
 	resp.Backdrop = artwork.TitlePath(artwork.BackdropKind, o.ID, backdrop)
 	made, err := a.store.TitleProgress(r.Context(), d.ProfileID, o.ID)
 	if err != nil {

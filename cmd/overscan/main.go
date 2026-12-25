@@ -301,6 +301,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	// Logos are checked in the background, into the cache that serves
 	// them, and again as soon as the guides were read or matched (D141).
 	art := artwork.New(filepath.Join(cfg.DataDir, "artwork"), log, version)
+	art.Limit(cfg.PicturesLimitBytes())
 	logos := artwork.NewChecker(st, art, log)
 	// The channels are matched with the logo packs again whenever they were
 	// matched with the guides, which follows every read of a source (D184).
@@ -316,6 +317,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	background.Go(func() { packs.Run(bgCtx) })
 	background.Go(func() { logos.Run(bgCtx) })
 	background.Go(func() { streams.Run(bgCtx) })
+	lib.UseLookups(art, streams.InUse)
 	background.Go(func() { lib.Run(bgCtx) })
 	// Programmes that boxes schedule are recorded through the hub, into the
 	// recordings folder, once the admin turns recording on (D89).

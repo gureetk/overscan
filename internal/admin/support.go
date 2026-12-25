@@ -221,6 +221,17 @@ func (a *Admin) bundleSources(ctx context.Context, now time.Time) (string, error
 		if src.Account.TimeZone != "" {
 			fmt.Fprintf(tw, "  Server's time zone\t%s\n", src.Account.TimeZone)
 		}
+		if row.IsXtream() {
+			posters, err := a.posterLookupOf(ctx, src)
+			if err != nil {
+				return "", err
+			}
+			line := "off"
+			if row.Posters = posters; posters != nil {
+				line = row.PostersLine()
+			}
+			fmt.Fprintf(tw, "  Posters looked up (D183)\t%s\n", line)
+		}
 		if src.CatchupZone != "" {
 			fmt.Fprintf(tw, "  Catch-up time zone\t%s\n", src.CatchupZone)
 		}

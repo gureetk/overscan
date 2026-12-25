@@ -49,6 +49,7 @@ type Admin struct {
 	recorder Recorder     // records programmes; nil if this server cannot (D89)
 	folders  Folders      // reads the folder sources again, and looks pictures up on TMDB; nil for none (D88, D143)
 	lists    Lists        // reads a source's films or series again; nil for none (D135)
+	lookups  Lookups      // looks sources' posters up in the background; nil for none (D183)
 	own      OwnChannels  // keeps the household's own channels laid out; nil for none (D158)
 	packs    LogoPacks    // matches channels with the logo packs; nil if this server cannot (D184)
 	pictures LogoPictures // the packs' logos, to choose from (D185); nil with packs

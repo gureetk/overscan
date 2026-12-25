@@ -122,7 +122,7 @@ MAG emulators are a different case. StbEmu loads the portal's own web page and e
 4. **Unknown requests are logged, not just rejected.** Every unimplemented Stalker action is recorded with its parameters, giving us a capture of what real boxes and clients ask for.
 5. **Two device-facing APIs over one set of services.** The MAG UI talks to a small device API made for it: few round-trips, data shaped for each screen, artwork at the right size, numbers as numbers. The Stalker API is a compatibility surface with Ministra's quirks (pages of 14, numbers as strings, `cmd` strings). Both call the same services, so their behavior cannot drift, and the UI is free to need things Stalker never modelled (profiles, resume, search across everything).
 6. **Accounts hold entitlements; devices belong to accounts.** Stalker clients are identified by MAC, but M3U and Xtream players log in with credentials. With accounts in the first schema (one household account by default), the hub stage adds logins, not a data migration.
-7. **Mirror what is cheap, fetch the rest on demand.** Live channels, categories and guides are mirrored on refresh. Large movie catalogs, series details and anything a portal pages 14 items at a time are fetched when someone browses them and cached for a while. A refresh must never look like a crawl to a provider.
+7. **Mirror what is cheap, fetch the rest on demand.** Live channels, categories and guides are mirrored on refresh. Large movie catalogs, series details and anything a portal pages 14 items at a time are fetched when someone browses them and cached for a while. A refresh must never look like a crawl to a provider. One switch goes further, off at first and for the administrator to turn on for an Xtream server: the lookup of missing posters, one title at a time (D183).
 8. **Proxy by default.** Most provider URLs embed credentials or tokens, so redirecting would hand them to the device. Proxying also makes session counting exact, which connection limits depend on. Redirect is an opt-in for sources whose URLs carry no secrets.
 
 ---
@@ -190,7 +190,7 @@ Each adapter also declares its **identity key** (section 4), what it **mirrors**
 ### 6.2 Xtream Codes
 
 - Login and account (`player_api.php`), live/movie/series categories and lists, per-title info, short and full EPG (`xmltv.php`), stream paths for live, movie and episode, catch-up through `tv_archive` and timeshift URLs.
-- Live channels and category lists are mirrored. Per-title info (`get_vod_info`, `get_series_info`) is fetched when someone opens a title, then cached; never crawl a catalog title by title.
+- Live channels and category lists are mirrored. Per-title info (`get_vod_info`, `get_series_info`) is fetched when someone opens a title, then cached; never crawl a catalog title by title, but for the lookup of missing posters where the administrator turns it on (D183).
 - Respect `max_connections` from the account. Titles and descriptions in short EPG are often Base64.
 - Credentials are in every URL, so they are redacted in all logs, and Xtream streams are always proxied.
 - Reference: [protocol/xtream-api-notes.md](protocol/xtream-api-notes.md), written before the adapter from open-source clients and servers and community documentation.
