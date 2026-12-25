@@ -174,7 +174,8 @@ func TestSettled(t *testing.T) {
 		want bool
 	}{
 		{ErrUnusable, true}, {&StatusError{404}, true}, {&StatusError{403}, true}, {&StatusError{429}, false},
-		{&StatusError{408}, false}, {&StatusError{503}, false}, {io.ErrUnexpectedEOF, false}, {context.DeadlineExceeded, false},
+		{&StatusError{408}, false}, {&StatusError{425}, false}, {&StatusError{503}, false}, {&StatusError{204}, true},
+		{ErrNoServer, true}, {errNoName, false}, {errCertificate, false}, {errPaused, false}, {io.ErrUnexpectedEOF, false}, {context.DeadlineExceeded, false},
 	} {
 		if got := Settled(c.err); got != c.want {
 			t.Errorf("%v: %v", c.err, got)

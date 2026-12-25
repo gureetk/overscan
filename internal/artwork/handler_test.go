@@ -75,6 +75,8 @@ func TestHandler(t *testing.T) {
 	}
 
 	hidden := fmt.Sprintf("/artwork/logo/%d/%s", ids["Hidden"], Key(p.URL+"/logo.jpg"))
+	// The hidden channel's has a path that is no one's; the broken one's
+	// is known, and is no picture that devices can be given.
 	broken := fmt.Sprintf("/artwork/logo/%d/%s", ids["Broken"], Key(p.URL+"/logo.svg"))
 	for _, path := range []string{
 		fmt.Sprintf("/artwork/logo/%d/%s", ids["With a logo"], Key("http://elsewhere.example/old.png")), // a logo since replaced
@@ -82,7 +84,7 @@ func TestHandler(t *testing.T) {
 		"/artwork/logo/999999/" + Key(p.URL+"/logo.png"),
 		"/artwork/logo/x/y",
 		"/artwork/other",
-		hidden, broken,
+		hidden,
 	} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
@@ -92,6 +94,11 @@ func TestHandler(t *testing.T) {
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("%s: %d", path, resp.StatusCode)
 		}
+	}
+	if resp, err := http.Get(srv.URL + broken); err != nil {
+		t.Fatal(err)
+	} else if resp.Body.Close(); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a logo that is no picture: %d", resp.StatusCode)
 	}
 	if p.count("/logo.jpg") != 0 {
 		t.Error("fetched the logo of a hidden channel")
@@ -129,7 +136,7 @@ func TestPublicOnlySourceLogos(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound || p.count("/logo.png") != 0 {
+	if resp.StatusCode != http.StatusForbidden || p.count("/logo.png") != 0 {
 		t.Errorf("a public-only source's logo at home: %d, fetched %d times", resp.StatusCode, p.count("/logo.png"))
 	}
 }
@@ -278,7 +285,7 @@ func TestFolderPictures(t *testing.T) {
 	}
 	srv := httptest.NewServer(Handler(st, New(t.TempDir(), quiet(), "test"), quiet()))
 	t.Cleanup(srv.Close)
-	for name, want := range map[string]int{"calm": http.StatusOK, "borrowed": http.StatusNotFound} {
+	for name, want := range map[string]int{"calm": http.StatusOK, "borrowed": http.StatusForbidden} {
 		titles, err := st.SearchTitles(ctx, name, 1, store.EverySource)
 		if err != nil || len(titles) != 1 {
 			t.Fatalf("titles %+v, %v", titles, err)
@@ -346,7 +353,7 @@ func TestPlexPictures(t *testing.T) {
 	}
 	srv := httptest.NewServer(Handler(st, New(t.TempDir(), quiet(), "test"), quiet()))
 	t.Cleanup(srv.Close)
-	for name, want := range map[string]int{"calm": http.StatusOK, "borrowed": http.StatusNotFound} {
+	for name, want := range map[string]int{"calm": http.StatusOK, "borrowed": http.StatusForbidden} {
 		titles, err := st.SearchTitles(ctx, name, 1, store.EverySource)
 		if err != nil || len(titles) != 1 {
 			t.Fatalf("titles %+v, %v", titles, err)
