@@ -309,40 +309,15 @@ func TestOwnChannelStartsOnceForScreensAtOnce(t *testing.T) {
 }
 
 // jellyfinFile serves one file at every address, as a Jellyfin server's
-// static stream does, and counts the requests that it answers at once.
-// Held, it sends the start of the file and then waits for the request to
-// end, as a long film does.
+// static stream does. Held, it sends the start of the file and then waits
+// for the request to end, as a long film does.
 type jellyfinFile struct {
 	path string
-
-	mu        sync.Mutex
-	now, most int
-	asked     int
-	held      bool
+	held atomic.Bool
 }
 
 func (j *jellyfinFile) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	j.mu.Lock()
-	j.now++
-	j.asked++
-	j.most = max(j.most, j.now)
-	held := j.held
-	j.mu.Unlock()
-	// A request counts until its client has gone, or it is answered: a
-	// handler still writing to a client that went away does not count as
-	// a request at once with the client's next.
-	var once sync.Once
-	leave := func() {
-		once.Do(func() {
-			j.mu.Lock()
-			j.now--
-			j.mu.Unlock()
-		})
-	}
-	defer leave()
-	stop := context.AfterFunc(r.Context(), leave)
-	defer stop()
-	if !held {
+	if !j.held.Load() {
 		http.ServeFile(w, r, j.path)
 		return
 	}
@@ -351,12 +326,6 @@ func (j *jellyfinFile) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Write(b[:min(len(b), 32<<10)])
 	w.(http.Flusher).Flush()
 	<-r.Context().Done()
-}
-
-func (j *jellyfinFile) counts() (asked, most int) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.asked, j.most
 }
 
 // watchUntil plays a link until done says so, or for at most d, and
@@ -392,6 +361,7 @@ func watchUntil(t *testing.T, link string, d time.Duration, done func() bool) bo
 // rather than pass the limit.
 func TestOwnChannelKeepsToItsSourcesLimit(t *testing.T) {
 	h := newOwnHarness(t, 2)
+	c := countSources(h.harness)
 	ctx := context.Background()
 	clip := filepath.Join(t.TempDir(), "silver.mkv")
 	cmd := exec.Command(realFFmpeg(t), "-hide_banner", "-loglevel", "error", "-nostdin",
@@ -445,7 +415,7 @@ func TestOwnChannelKeepsToItsSourcesLimit(t *testing.T) {
 	if err != nil || len(items) != 4 || items[0].Name != "Silver Tide" || items[0].Measured || items[0].Length != 3 {
 		t.Fatalf("the films as measured: %+v, %v", items, err)
 	}
-	if asked, _ := jf.counts(); asked != 0 {
+	if asked := c.asked.Load(); asked != 0 {
 		t.Errorf("the server's film was read %d times before it played", asked)
 	}
 
@@ -458,20 +428,18 @@ func TestOwnChannelKeepsToItsSourcesLimit(t *testing.T) {
 	}
 	// ffmpeg asks for the file just after the log says that it plays.
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		asked, most := jf.counts()
+		asked, most := c.asked.Load(), c.most.Load()
 		if asked >= 2 && most == 1 {
 			break
 		}
 		if most > 1 || time.Now().After(deadline) {
-			t.Fatalf("the server answered %d requests, %d at once at most; want 2 or more, one at a time", asked, most)
+			t.Fatalf("the hub made %d requests to the server, %d at once at most; want 2 or more, one at a time", asked, most)
 		}
 	}
 
 	// A box plays a film of the server, which takes its one stream: the
 	// channel shows its card for Silver Tide's time.
-	jf.mu.Lock()
-	jf.held = true
-	jf.mu.Unlock()
+	jf.held.Store(true)
 	item, err := h.st.PlayableMovie(ctx, silver)
 	if err != nil {
 		t.Fatal(err)
@@ -504,8 +472,8 @@ func TestOwnChannelKeepsToItsSourcesLimit(t *testing.T) {
 	if !watchUntil(t, h.front.URL+h.hub.Link(8, h.entry), 20*time.Second, carded) {
 		t.Fatalf("the channel did not show its card while the source was full\n%s", h.logs.String())
 	}
-	if _, most := jf.counts(); most != 1 {
-		t.Errorf("the server answered %d requests at once", most)
+	if most := c.most.Load(); most != 1 {
+		t.Errorf("the hub made %d requests to the server at once", most)
 	}
 	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(h.logs.String(),
 		`a channel of the household's own shows its card" channel="Evening Films"`); time.Sleep(100 * time.Millisecond) {
