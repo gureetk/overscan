@@ -69,6 +69,19 @@ func sourceNames(ctx context.Context, tx *sql.Tx) (map[int64]string, error) {
 	return out, rows.Err()
 }
 
+// packNames returns the name of each logo pack, by its ID.
+func packNames(ctx context.Context, tx *sql.Tx) (map[int64]string, error) {
+	out := map[int64]string{}
+	err := eachRow(ctx, tx, "SELECT id, name FROM logo_packs", nil, func(rows *sql.Rows) error {
+		var id int64
+		var name string
+		err := rows.Scan(&id, &name)
+		out[id] = name
+		return err
+	})
+	return out, err
+}
+
 func exportLineup(ctx context.Context, tx *sql.Tx, id int64, sources map[int64]string) (lineupfile.Lineup, error) {
 	var l lineupfile.Lineup
 	if err := tx.QueryRowContext(ctx, "SELECT name, own_groups FROM lineups WHERE id = ?", id).Scan(&l.Name, &l.OwnGroups); err != nil {
@@ -108,6 +121,11 @@ func exportLineup(ctx context.Context, tx *sql.Tx, id int64, sources map[int64]s
 		return l, err
 	}
 
+	packs, err := packNames(ctx, tx)
+	if err != nil {
+		return l, err
+	}
+
 	// The channels changed by hand, or given backups.
 	rows, err = tx.QueryContext(ctx, `
 		SELECT e.id, c.source_id, c.identity_key, c.name, e.pinned, COALESCE(e.number, 0), COALESCE(e.name, ''),
@@ -134,6 +152,10 @@ func exportLineup(ctx context.Context, tx *sql.Tx, id int64, sources map[int64]s
 		switch {
 		case logo.Valid && logo.String == "":
 			c.Logo = lineupfile.NoLogo
+		case logo.Valid && IsPackPicture(logo.String):
+			if p, ok := ParsePackPicture(logo.String); ok && packs[p.PackID] != "" {
+				c.PackLogo = &lineupfile.PackLogo{Pack: packs[p.PackID], Picture: p.Path}
+			}
 		case logo.Valid:
 			c.Logo = logo.String
 		}
@@ -219,10 +241,15 @@ type LeftOut struct {
 	// Transcodes counts the groups whose transcode names a profile that
 	// this server lacks, which are transcoded as needed (D147).
 	Transcodes int
+	// Logos counts the channels whose logo is of a pack that this server
+	// lacks, or that has it no more, which find theirs by themselves (D185).
+	Logos int
 }
 
 // Total is everything left out.
-func (l LeftOut) Total() int { return l.Categories + l.Channels + l.Backups + l.Rules + l.Transcodes }
+func (l LeftOut) Total() int {
+	return l.Categories + l.Channels + l.Backups + l.Rules + l.Transcodes + l.Logos
+}
 
 // ImportLineups adds a file's lineups as new lineups (D112), all of them or
 // none. Each starts as a lineup made anew, with a group for each category
@@ -230,7 +257,8 @@ func (l LeftOut) Total() int { return l.Categories + l.Channels + l.Backups + l.
 // its groups take (D136), then takes the file's groups, channels, backups
 // and rules. Sources are found by name and channels by
 // their source's key; what names a source or a channel that this server
-// lacks is left out and counted. A lineup whose name another has gets a
+// lacks is left out and counted, and so is a logo of a pack whose Address
+// the caller did not find. A lineup whose name another has gets a
 // number after it. It fails with ErrTooManyLineups when the server would
 // have more than MaxLineups.
 func (s *Store) ImportLineups(ctx context.Context, f lineupfile.File) ([]LineupImport, error) {
@@ -420,6 +448,13 @@ func importLineup(ctx context.Context, tx *sql.Tx, l lineupfile.Lineup, sources 
 			logo = ""
 		default:
 			logo = c.Logo
+		}
+		if p := c.PackLogo; p != nil {
+			if IsPackPicture(p.Address) {
+				logo = p.Address
+			} else {
+				res.LeftOut.Logos++
+			}
 		}
 		if c.Group != "" {
 			if groupID, err = group(c.Group); err != nil {

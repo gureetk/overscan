@@ -18,6 +18,28 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
+// ServeFile answers with a picture that a Cache keeps in a file, whose path
+// changes with the picture, so it may be kept for good.
+func ServeFile(w http.ResponseWriter, r *http.Request, file, contentType string) {
+	f, err := os.Open(file)
+	if err != nil {
+		none(w, http.StatusServiceUnavailable)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		none(w, http.StatusServiceUnavailable)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", contentType)
+	h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	http.ServeContent(w, r, "", info.ModTime(), f)
+}
+
 // Handler serves GET /artwork/logo/{entry}/{key}: the logo of a lineup
 // entry that devices see, while key is still its logo's (LogoPath); and
 // /artwork/poster/{title}/{key}, /artwork/thumb/{title}/{key} (a poster,
@@ -106,24 +128,7 @@ func Handler(st *store.Store, c *Cache, log *slog.Logger) http.Handler {
 			none(w, answer(err))
 			return
 		}
-		f, err := os.Open(file)
-		if err != nil {
-			none(w, http.StatusServiceUnavailable)
-			return
-		}
-		defer f.Close()
-		info, err := f.Stat()
-		if err != nil {
-			none(w, http.StatusServiceUnavailable)
-			return
-		}
-		h := w.Header()
-		h.Set("Content-Type", contentType)
-		// The path changes with the picture, so it may be kept for good.
-		h.Set("Cache-Control", "public, max-age=31536000, immutable")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-		http.ServeContent(w, r, "", info.ModTime(), f)
+		ServeFile(w, r, file, contentType)
 	}
 	mux.HandleFunc("GET /artwork/logo/{id}/{key}", func(w http.ResponseWriter, r *http.Request) {
 		serve(w, r, LogoKind, func(id int64) ([]string, store.ArtSource, error) {

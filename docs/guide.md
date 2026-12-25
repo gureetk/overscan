@@ -48,7 +48,7 @@ A choice belongs to the channel at its source, so it holds in every lineup and s
 
 ## Logos
 
-A channel's logo is, in this order: one you set by hand, in its panel on *Live TV* → *Logo*, an address or *None*; a rule's; else its source's, if it loads; else its guide's, if it loads; else a logo pack's, if one has it; else none, and devices show its name. *Logos* → *Which logos come first* can put guides' logos or packs' logos before the source's; that a guide's come first can also be set for one guide alone, as below. Its guide's is the icon that a guide of yours gives the channel that fills it, or that its source's guide gives it. *Guides* → a guide's *Change* → *Its logos* says when a guide's icons are used: where a channel's own is missing or does not load, before it, or never. Each source's card, and its guide's card on *Guides*, has the same for its guide, *Its guide's logos*, not used until you choose. Overscan checks in the background, a logo at a time, whether the logos that channels choose between load, as soon as a guide has been read and every five minutes, so a box is never given one that does not; the panel says where each channel's logo comes from (D141).
+A channel's logo is, in this order: one you set by hand, in its panel on *Live TV* → *Logo*, an address, a logo of a pack (*Choose from a pack*) or *None*; a rule's; else its source's, if it loads; else its guide's, if it loads; else a logo pack's, if one has it; else none, and devices show its name. *Logos* → *Which logos come first* can put guides' logos or packs' logos before the source's; that a guide's come first can also be set for one guide alone, as below. Its guide's is the icon that a guide of yours gives the channel that fills it, or that its source's guide gives it. *Guides* → a guide's *Change* → *Its logos* says when a guide's icons are used: where a channel's own is missing or does not load, before it, or never. Each source's card, and its guide's card on *Guides*, has the same for its guide, *Its guide's logos*, not used until you choose. Overscan checks in the background, a logo at a time, whether the logos that channels choose between load, as soon as a guide has been read and every five minutes, so a box is never given one that does not; the panel says where each channel's logo comes from (D141).
 
 ### Logo packs
 
@@ -63,8 +63,16 @@ A channel that fits none of these keeps the logo it had, rather than take a wron
 - **What it takes.** ZIP files of up to 256 MB, with PNG, JPEG, GIF and WebP pictures of up to 4 MB each (WebP up to 512 KB), and at most 50,000 of them. SVG pictures are left out, since boxes cannot show them; the pack's card counts what was left out. For a RAR, 7z or tar file, unpack it and make a ZIP of the pictures. A ZIP that a code-sharing site makes of a whole project works as it is.
 - **Which come first.** The form asks, with the packs' own chosen for your first pack. *Which logos come first*, at the top of the page, changes it at any time.
 - **Several packs.** At most ten. Where two have a logo for a channel, the first one's shows; ⋯ → *Move up* and *Move down* order them, and *Turn off* sets one aside without deleting it.
-- **A newer file.** *Change* → *A new file* replaces the pack's file and keeps its name, its place and its ticks.
+- **A newer file.** *Change* → *A new file* replaces the pack's file and keeps its name, its place and its ticks. A logo that you chose by hand stays if the new file has it, under the same name or as the same picture; else its channel finds its logo by itself again, and the page says for how many that is so.
 - **Whose logos they are.** Channels' logos belong to their owners. Overscan ships none, and shows those that you upload to your own devices.
+
+#### Channels without a logo
+
+*Logos* → *See the channels* lists the channels that devices show by name, for want of a logo, those whose logo a pack found by name alone, and those whose logo you set by hand. Beside a channel without one stand up to three logos of your packs with close names: *Use* gives it one, in every lineup but those where you set another by hand. Overscan never uses a close name by itself. *Choose…* shows more of them, and finds any logo of your packs by its file's or its folder's name. A channel's panel on *Live TV* has the same page behind *Choose from a pack*, there for its own lineup unless you tick every one, and so has a channel of your own on its page (D185).
+
+A logo chosen this way comes before rules and every other logo, and stays through your sources' reads. *Undo* on the *By hand* list, or *Automatic* in the panel, lets the channel find its logo by itself again. Turning a pack off keeps the logos chosen from it; deleting it gives its channels their automatic logos back, and Overscan says first how many they are.
+
+Some providers give one picture to every channel that lacks a logo. *Logos* → *Use a provider's logo last when 10 or more of its channels share it* puts a guide's or a pack's logo before such a picture, and lists its channels among those without a logo. It is off at first, since some families of channels do share one logo.
 
 ## Placeholder programmes
 

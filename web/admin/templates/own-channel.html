@@ -72,7 +72,7 @@
   <h2 id="own-settings-title">Settings</h2>
   <form method="post" action="/admin/channels/{{$c.ID}}/save" class="source-form">
     <input type="hidden" name="csrf" value="{{$csrf}}">
-    {{template "own-fields" (dict "C" $c "Profiles" .Data.Profiles "Rates" .Data.Rates)}}
+    {{template "own-fields" (dict "C" $c "Profiles" .Data.Profiles "Rates" .Data.Rates "PackLogo" .Data.PackLogo "ChooseLogo" .Data.ChooseLogo)}}
     <div class="form-actions"><button class="primary" type="submit">Save</button></div>
   </form>
   <p class="hint">On <a href="/admin/lineup">Live TV</a>, the channel can be renamed, numbered, grouped, hidden and locked in each lineup, as any channel can. A channel that plays a locked film, series or shelf is locked itself.</p>
@@ -120,7 +120,14 @@
     </div>
     <div class="field wide">
       <label for="own-logo">Logo</label>
-      <input id="own-logo" name="logo" value="{{.C.Logo}}" maxlength="2048" type="url" spellcheck="false" autocapitalize="none" placeholder="An http or https address, or none">
+      {{- with .PackLogo}}
+      <div class="logo-field"><div class="logo-now"><img src="{{.URL}}" alt="" class="logo-preview" width="120" height="48"><span class="note">{{.Text}}</span></div></div>
+      <input type="hidden" name="keep_logo" value="1">
+      {{- end}}
+      <input id="own-logo" name="logo" value="{{if not .PackLogo}}{{.C.Logo}}{{end}}" maxlength="2048" type="url" spellcheck="false" autocapitalize="none" placeholder="{{if .PackLogo}}An address here takes its place{{else}}An http or https address, or none{{end}}">
+      {{- with .ChooseLogo}}
+      <p class="choose-logo"><a class="button small" href="{{.}}">Choose from a pack</a></p>
+      {{- end}}
     </div>
   </div>
 {{end}}

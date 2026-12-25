@@ -237,7 +237,14 @@ type ownChannelData struct {
 	Seasons      []int
 	Episodes     []store.Episode
 	CanTranscode bool
+	// PackLogo is its logo if it is one of a pack's (D185), else nil, and
+	// ChooseLogo the page that chooses one, "" if there are no packs.
+	PackLogo   *ownPackLogo
+	ChooseLogo string
 }
+
+// ownPackLogo is an own channel's logo from a pack, as its page shows it.
+type ownPackLogo struct{ URL, Text string }
 
 func (a *Admin) ownChannelPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -308,6 +315,15 @@ func (a *Admin) showOwnList(w http.ResponseWriter, r *http.Request, s store.Admi
 	}
 	if err == nil && len(data.Programmes) > 8 {
 		data.Programmes = data.Programmes[:8]
+	}
+	if at, ok := store.ParsePackPicture(data.Channel.Logo); ok {
+		data.PackLogo = &ownPackLogo{packPictureURL(data.Channel.Logo), a.packLogoText(ctx, at)}
+	}
+	if err == nil {
+		var packs bool
+		if packs, err = a.packsOn(ctx); packs {
+			data.ChooseLogo = ownLogoURL(id) + "?" + url.Values{"back": {ownPath(id)}}.Encode()
+		}
 	}
 	var lists store.OwnLists
 	if err == nil {
@@ -448,6 +464,11 @@ func (a *Admin) ownChannelAction(w http.ResponseWriter, r *http.Request, s store
 			var typed store.OwnChannel
 			if typed, err = ownForm(r); err == nil {
 				typed.ID = id
+				if typed.Logo == "" && r.PostFormValue("keep_logo") != "" && store.IsPackPicture(c.Logo) {
+					// A pack's logo stays unless an address takes its place:
+					// the page that chooses one takes it away (D185).
+					typed.Logo = c.Logo
+				}
 				if err = a.store.ChangeOwnChannel(ctx, typed, a.now()); err == nil {
 					notice = "Saved " + typed.Name + ". A new profile or frame rate holds from the next time it starts."
 					a.log.Info("a channel of the household's own changed in the admin", "channel", typed.Name,
@@ -727,6 +748,20 @@ func (s apiOwnSettings) apply(c *store.OwnChannel) {
 	}
 }
 
+// checkOwnLogo checks that a pack has the logo that a request gives an own
+// channel, if it is a pack's.
+func (a *Admin) checkOwnLogo(ctx context.Context, logo *string) error {
+	if logo == nil || !store.IsPackPicture(*logo) {
+		return nil
+	}
+	_, err := a.packLogo(ctx, *logo)
+	var bad *editError
+	if errors.As(err, &bad) {
+		return badDevice(bad.status, "bad_channel", "%s", bad.text)
+	}
+	return err
+}
+
 // ownPicks turns the API's picks into the store's.
 func ownPicks(list []apiOwnPick) []store.OwnPick {
 	out := make([]store.OwnPick, 0, len(list))
@@ -751,7 +786,11 @@ func (a *Admin) apiAddOwnChannel(w http.ResponseWriter, r *http.Request, s store
 	}
 	c := store.OwnChannel{Rate: store.OwnRate24}
 	body.apply(&c)
-	id, err := a.store.AddOwnChannel(r.Context(), c, a.now())
+	var id int64
+	err := a.checkOwnLogo(r.Context(), body.Logo)
+	if err == nil {
+		id, err = a.store.AddOwnChannel(r.Context(), c, a.now())
+	}
 	if err == nil && body.Picks != nil {
 		err = a.store.SetOwnPicks(r.Context(), id, ownPicks(body.Picks), a.now())
 	}
@@ -791,6 +830,9 @@ func (a *Admin) apiChangeOwnChannel(w http.ResponseWriter, r *http.Request, s st
 	}
 	if err == nil && body.Order != nil {
 		err = store.CheckOwnOrder(*body.Order)
+	}
+	if err == nil {
+		err = a.checkOwnLogo(r.Context(), body.Logo)
 	}
 	if err == nil {
 		body.apply(&c)

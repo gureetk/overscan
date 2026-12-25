@@ -48,7 +48,7 @@
 </div>
 {{template "alerts" .}}
 {{- with $d.UseLine}}
-<p class="summary-line">{{.}}</p>
+<p class="summary-line">{{.}} <a href="/admin/logos/channels">See the channels</a></p>
 {{- end}}
 
 <section class="card" aria-labelledby="first-title">
@@ -62,6 +62,8 @@
       {{- end}}
     </fieldset>
     <p class="hint">A channel that has no logo of the first kind, or one that does not load, takes the next.</p>
+    <label class="check"><input type="checkbox" name="placeholders" value="1"{{if $d.Placeholders}} checked{{end}}> <span>Use a provider's logo last when 10 or more of its channels share it</span></label>
+    <p class="hint">Such a logo is often a placeholder, which any other logo should replace. Leave this off if groups of your channels really do share a logo. {{$d.SharedLine}}</p>
     <div class="form-buttons"><button type="submit" class="primary">Save</button></div>
   </form>
   {{- if $d.Guides}}

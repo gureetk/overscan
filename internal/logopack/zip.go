@@ -220,14 +220,23 @@ func (p *Pack) trim() {
 	}
 }
 
+// find returns the picture at a path.
+func (p *Pack) find(at string) (Picture, bool) {
+	i := sort.Search(len(p.Pictures), func(i int) bool { return p.Pictures[i].Path >= at })
+	if i == len(p.Pictures) || p.Pictures[i].Path != at {
+		return Picture{}, false
+	}
+	return p.Pictures[i], true
+}
+
 // Read returns the picture at a path, whose content had a CRC when it was
 // chosen.
 func (p *Pack) Read(at string, crc uint32) ([]byte, error) {
-	i := sort.Search(len(p.Pictures), func(i int) bool { return p.Pictures[i].Path >= at })
-	if i == len(p.Pictures) || p.Pictures[i].Path != at || p.Pictures[i].CRC != crc {
+	pic, ok := p.find(at)
+	if !ok || pic.CRC != crc {
 		return nil, ErrGone
 	}
-	f, err := p.Pictures[i].file.Open()
+	f, err := pic.file.Open()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrNotZIP, err)
 	}

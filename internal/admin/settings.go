@@ -54,6 +54,7 @@ type apiSettings struct {
 	Placeholders     int          `json:"guide_placeholders"`
 	TMDBPictures     bool         `json:"tmdb_pictures"`
 	LogoSource       string       `json:"logo_source"`
+	LogoPlaceholders bool         `json:"logo_placeholders"`
 	LiveTranscode    apiTranscode `json:"live_transcode"`
 	VODTranscode     apiTranscode `json:"vod_transcode"`
 	GPUTranscodes    int          `json:"gpu_transcodes"`
@@ -113,6 +114,9 @@ func (a *Admin) apiSettings(w http.ResponseWriter, r *http.Request, _ store.Admi
 	}
 	if err == nil {
 		v.LogoSource, err = a.store.LogoSource(ctx)
+	}
+	if err == nil {
+		v.LogoPlaceholders, err = a.store.LogoPlaceholders(ctx)
 	}
 	if a.editAnswer(w, err) {
 		return
@@ -206,6 +210,8 @@ func (a *Admin) settingChange(ctx context.Context, name string, v json.RawMessag
 		return readSetting(v, "tmdb_pictures is true or false.", nil, a.setTMDBPictures)
 	case "logo_source":
 		return readSetting(v, logoSourceHint, checkLogoSource, a.setLogoSource)
+	case "logo_placeholders":
+		return readSetting(v, "logo_placeholders is true or false.", nil, a.setLogoPlaceholders)
 	case "guide_placeholders":
 		return readSetting(v, placeholdersHint, checkPlaceholders, a.setPlaceholders)
 	}

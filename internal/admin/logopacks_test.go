@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"overscan.gureet.ca/internal/artwork"
 	"overscan.gureet.ca/internal/logopack"
 	"overscan.gureet.ca/internal/store"
 )
@@ -45,7 +46,10 @@ func (ta *testAdmin) withPacks() (*http.Cookie, string, string) {
 	root := ta.t.TempDir()
 	dir := filepath.Join(root, LogoPacksFolder)
 	ta.UseUploads(root)
-	ta.UseLogoPacks(logopack.NewKeeper(ta.st, ta.log, dir))
+	k := logopack.NewKeeper(ta.st, ta.log, dir)
+	art := artwork.New(filepath.Join(root, "artwork"), ta.log, "test")
+	art.UsePacks(func(address string) ([]byte, error) { return k.Picture(context.Background(), address) })
+	ta.UseLogoPacks(k, art)
 	return c, h[1], dir
 }
 
@@ -124,7 +128,7 @@ func TestLogosPage(t *testing.T) {
 	mustContain(t, "added", body, "Added My logos: it holds 3 logos, and has one for 1 of your channels.", `name="first" value="pack" checked`,
 		"1 channel, by name alone", "3 logos, 1 KB", "1 SVG", "None ticked", "4 channels in your lineups: 1 with a pack&#39;s logo and 3 without a logo",
 		"1 more channel would find a logo if you ticked France: nothing says which country it is from.")
-	if got := ta.logoOf(c, "Bravo"); !logopack.IsAddress(got) || !strings.HasSuffix(got, "/bravo.png") {
+	if got := ta.logoOf(c, "Bravo"); !store.IsPackPicture(got) || !strings.HasSuffix(got, "/bravo.png") {
 		t.Errorf("Bravo's logo %q", got)
 	}
 	packs, err := ta.st.LogoPacks(ctx)

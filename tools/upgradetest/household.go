@@ -58,6 +58,10 @@ type features struct {
 	// packs is v1.5.0's, from its eleventh pre-release on: a logo pack, a
 	// country ticked for it, and packs' logos first (D184).
 	packs bool
+	// packPicks is v1.5.0's, from its twelfth pre-release on: logos chosen
+	// from a pack by hand, for a channel and one of the household's own, and
+	// shared logos last (D185).
+	packPicks bool
 }
 
 func featuresOf(version string) features {
@@ -95,7 +99,7 @@ func featuresOf(version string) features {
 	}
 	return features{households: at(4), hub: at(5), playlists: from(1, 1), guides: from(1, 2), handGuides: since(2), logos: since(3),
 		placeholders: since(4), pictures: since(5), moves: since(6), transcoding: since13(1),
-		graphics: since13(2), films: since13(4), hls: since14(1), own: since15(1), ownBlocks: since15(4), packs: since15(11)}
+		graphics: since13(2), films: since13(4), hls: since14(1), own: since15(1), ownBlocks: since15(4), packs: since15(11), packPicks: since15(12)}
 }
 
 // household holds what the setup made, by name, so that the probes can
@@ -1099,6 +1103,25 @@ func (h *household) setUpPacks(a *admin) error {
 	if pack.Matches.ByNameAlone != 2 {
 		return fmt.Errorf("the pack matched %d channels by name alone, want 2", pack.Matches.ByNameAlone)
 	}
+	if !h.f.packPicks {
+		return nil
+	}
+	logo, err := a.packLogo("tidal", "united-kingdom/tidal-news-uk.png")
+	if err != nil {
+		return err
+	}
+	for _, c := range []struct {
+		path string
+		body map[string]any
+	}{
+		{fmt.Sprintf("lineup/channels/%d", h.entries["Granite News"]), map[string]any{"logo": logo}},
+		{fmt.Sprintf("own-channels/%d", h.own), map[string]any{"logo": logo}},
+		{"settings", map[string]any{"logo_placeholders": true}},
+	} {
+		if err := a.call("PATCH", c.path, c.body, nil); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1159,6 +1182,9 @@ func (h *household) probes(a *admin, base string) []probe {
 	}
 	if h.f.packs {
 		adminGet("logo-packs")
+	}
+	if h.f.packPicks {
+		adminGet("channel-logos?limit=500")
 	}
 	if h.f.own {
 		// Its schedule is left out: the folder's files are no video.

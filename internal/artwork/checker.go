@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"time"
 
-	"overscan.gureet.ca/internal/logopack"
 	"overscan.gureet.ca/internal/store"
 )
 
@@ -138,7 +137,7 @@ func (k *Checker) Round(ctx context.Context) int {
 		}
 		if i > 0 && k.pause > 0 {
 			pause := k.pause
-			if logopack.IsAddress(f.Address) {
+			if store.IsPackPicture(f.Address) {
 				pause /= packShare
 			}
 			select {

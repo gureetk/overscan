@@ -14,6 +14,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"overscan.gureet.ca/internal/store"
 )
 
 // entry is a file to put in a ZIP.
@@ -192,22 +194,6 @@ func TestOpen(t *testing.T) {
 	}
 }
 
-func TestAddress(t *testing.T) {
-	a := Address(3, Picture{Path: "uk/granite news.png", CRC: 0xabc})
-	if a != "pack:3/00000abc/uk/granite news.png" || !IsAddress(a) {
-		t.Errorf("the address %q", a)
-	}
-	if pack, crc, at, ok := ParseAddress(a); !ok || pack != 3 || crc != 0xabc || at != "uk/granite news.png" {
-		t.Errorf("%s names %d, %x, %q, %v", a, pack, crc, at, ok)
-	}
-	for _, bad := range []string{"", "pack:", "pack:3", "pack:3/00000abc", "pack:3/00000abc/", "pack:0/00000abc/a.png", "pack:-1/00000abc/a.png",
-		"pack:3/abc/a.png", "pack:3/zzzzzzzz/a.png", "http://logos.example/a.png"} {
-		if _, _, _, ok := ParseAddress(bad); ok {
-			t.Errorf("%q was read", bad)
-		}
-	}
-}
-
 // FuzzRead checks that no file makes a pack that cannot be used: its
 // pictures have paths that stay in it, are in order, and are read within
 // the limit or not at all.
@@ -229,7 +215,7 @@ func FuzzRead(f *testing.F) {
 				t.Errorf("the path %q after %q", pic.Path, before)
 			}
 			before = pic.Path
-			if pack, crc, at, ok := ParseAddress(Address(1, pic)); !ok || pack != 1 || crc != pic.CRC || at != pic.Path {
+			if got, ok := store.ParsePackPicture(address(1, pic)); !ok || got != packPicture(1, pic) {
 				t.Errorf("the address of %q is not read back", pic.Path)
 			}
 			if got, err := p.Read(pic.Path, pic.CRC); err == nil && (len(got) > MaxPictureBytes || crc32.ChecksumIEEE(got) != pic.CRC && pic.CRC != 0) {
@@ -237,6 +223,9 @@ func FuzzRead(f *testing.F) {
 			}
 		}
 		newIndex(p.Pictures)
+		for _, pic := range p.Pictures {
+			searchRank(pic.Path, "a b", []string{"a", "b"})
+		}
 		Places(p.Pictures)
 	})
 }

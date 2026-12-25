@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"overscan.gureet.ca/internal/source"
 )
 
 // Logos (D141, D184). A lineup entry's logo is, in this order: one set by
@@ -21,7 +23,8 @@ import (
 // guide that matched it. A pack's is the picture that the logopack package
 // matched with it (logopacks.go). Whether a logo loads is what the
 // background check last found (logo_checks); one never checked counts as
-// loading, as before.
+// loading, as before. While the setting logo_placeholders is on, a channel's
+// own logo that many of its source's channels share comes last (D185).
 
 // The ways a guide's logos are used: never, where a channel's own is
 // missing or does not load, or before it.
@@ -58,9 +61,19 @@ const (
 	// matched it, if the source's guide's logos are used and it loads.
 	sourceIconSQL = `(CASE WHEN s.guide_logos <> 'none' AND c.guide_icon <> ''
 		AND NOT EXISTS (SELECT 1 FROM logo_checks lc WHERE lc.address = c.guide_icon AND lc.loads = 0) THEN c.guide_icon END)`
-	// ownLogoSQL is c's own logo, if it has one that loads.
-	ownLogoSQL = `(CASE WHEN c.logo <> '' AND NOT EXISTS (SELECT 1 FROM logo_checks lc WHERE lc.address = c.logo AND lc.loads = 0)
+	// loadedLogoSQL is c's own logo, if it has one that loads, and
+	// ownLogoSQL the same but for one that is taken for a placeholder.
+	loadedLogoSQL = `(CASE WHEN c.logo <> '' AND NOT EXISTS (SELECT 1 FROM logo_checks lc WHERE lc.address = c.logo AND lc.loads = 0)
 		THEN c.logo END)`
+	ownLogoSQL = `(CASE WHEN NOT ` + sharedLogoSQL + ` THEN ` + loadedLogoSQL + ` END)`
+	// sharedLogoSQL is true of a channel whose own logo at least
+	// SharedPicture of its source's channels have, while such logos are
+	// taken for placeholders (D185). The channels of the household's own are
+	// left alone: their logos were chosen by hand.
+	sharedLogoSQL = `(COALESCE((SELECT value FROM settings WHERE key = '` + settingLogoPlaceholders + `'), '') = '1'
+		AND c.logo <> '' AND s.type <> '` + source.TypeOwn + `'
+		AND (SELECT count(*) FROM (SELECT 1 FROM channels oc WHERE oc.source_id = c.source_id AND oc.logo = c.logo
+			AND oc.logo <> '' AND oc.missing_since IS NULL LIMIT ` + sharedPictureText + `)) = ` + sharedPictureText + `)`
 	guideIconSQL  = `COALESCE(` + addedIconSQL + `, ` + sourceIconSQL + `)`
 	guideFirstSQL = `(` + addedFirstSQL + ` OR s.guide_logos = 'first' AND c.guide_icon <> '')`
 	// packLogoSQL is the picture that a pack that is on has for c, if it
@@ -77,6 +90,9 @@ const (
 		WHEN '` + LogosFromPack + `' THEN COALESCE(` + packLogoSQL + `, ` + givenLogoSQL + `)
 		WHEN '` + LogosFromGuide + `' THEN COALESCE(` + guideIconSQL + `, ` + ownLogoSQL + `, ` + packLogoSQL + `)
 		ELSE COALESCE(` + givenLogoSQL + `, ` + packLogoSQL + `) END)`
+	// anyLogoSQL is the logo that c finds by itself: a placeholder only
+	// where nothing else has one.
+	anyLogoSQL = `COALESCE(` + autoLogoSQL + `, ` + loadedLogoSQL + `)`
 )
 
 // Where an entry's logo comes from.
@@ -91,6 +107,42 @@ const (
 	LogoFromNothing     = ""             // nothing gives it one
 )
 
+// settingLogoPlaceholders is "1" if a source's logo that many of its
+// channels share is taken for a placeholder; off until it is set, since some
+// families of channels do share a logo.
+const settingLogoPlaceholders = "logo_placeholders"
+
+// LogoPlaceholders reports whether a source's logo that at least
+// SharedPicture of its channels share is taken for a placeholder, which
+// comes after every other logo (D185).
+func (s *Store) LogoPlaceholders(ctx context.Context) (bool, error) {
+	v, _, err := s.setting(ctx, settingLogoPlaceholders)
+	return v == "1", err
+}
+
+// SetLogoPlaceholders sets whether shared logos are taken for placeholders.
+func (s *Store) SetLogoPlaceholders(ctx context.Context, on bool) error {
+	if err := s.setSetting(ctx, settingLogoPlaceholders, onOff(on)); err != nil {
+		return fmt.Errorf("store: logos as placeholders: %w", err)
+	}
+	return nil
+}
+
+// SharedLogos counts the channels whose own logo at least SharedPicture of
+// their source's channels share.
+func (s *Store) SharedLogos(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COALESCE(sum(n), 0) FROM (
+			SELECT count(*) AS n FROM channels c JOIN sources s ON s.id = c.source_id
+			WHERE c.logo <> '' AND c.missing_since IS NULL AND s.enabled = 1 AND s.type <> '`+source.TypeOwn+`'
+			GROUP BY c.source_id, c.logo HAVING count(*) >= `+sharedPictureText+`)`).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("store: logos that channels share: %w", err)
+	}
+	return n, nil
+}
+
 // EntryLogoInfo says what logo an entry shows and why.
 type EntryLogoInfo struct {
 	Address string // what devices see a copy of, "" if none
@@ -98,27 +150,31 @@ type EntryLogoInfo struct {
 	ByHand  *string
 	// Own is its channel's own logo, and OwnFails whether it does not
 	// load; Guide names the guide of the household's own whose icon it
-	// would take, if any, and Pack the logo pack that has a logo for it.
+	// would take, if any, and Pack the logo pack that has a logo for it, or
+	// that the one set by hand is of.
 	Own      string
 	OwnFails bool
 	Guide    string
 	Pack     string
+	// Shared says that its channel's own logo is taken for a placeholder.
+	Shared bool
 }
 
 // EntryLogoInfo returns what logo a lineup entry shows, and why.
 func (s *Store) EntryLogoInfo(ctx context.Context, lineupID, entryID int64) (EntryLogoInfo, error) {
 	var info EntryLogoInfo
 	var byHand, rule sql.NullString
-	var added, addedGuide, sourceIcon, packed, pack sql.NullString
+	var added, addedGuide, sourceIcon, packed, pack, chosen sql.NullString
 	err := s.db.QueryRowContext(ctx, `
-		SELECT `+entryLogo+`, e.logo, e.rule_logo, c.logo, `+logoFails("c.logo")+`,
+		SELECT `+entryLogo+`, e.logo, e.rule_logo, c.logo, `+logoFails("c.logo")+`, `+sharedLogoSQL+`,
 			`+addedIconSQL+`, (SELECT lg.name FROM channel_guide_matches lm JOIN guide_channels gc ON gc.id = lm.guide_channel_id
 				JOIN guides lg ON lg.id = gc.guide_id WHERE lm.channel_id = c.id AND lg.enabled = 1),
 			`+sourceIconSQL+`, `+packLogoSQL+`,
-			(SELECT lp.name FROM channel_logo_matches pm JOIN logo_packs lp ON lp.id = pm.pack_id WHERE pm.channel_id = c.id)
+			(SELECT lp.name FROM channel_logo_matches pm JOIN logo_packs lp ON lp.id = pm.pack_id WHERE pm.channel_id = c.id),
+			(SELECT lp.name FROM logo_packs lp WHERE lp.id = `+packIDSQL("COALESCE(e.logo, c.logo)")+`)
 		FROM lineup_entries e JOIN channels c ON c.id = e.channel_id JOIN sources s ON s.id = c.source_id
 		WHERE e.id = ? AND e.lineup_id = ?`, entryID, lineupID).Scan(&info.Address, &byHand, &rule, &info.Own, &info.OwnFails,
-		&added, &addedGuide, &sourceIcon, &packed, &pack)
+		&info.Shared, &added, &addedGuide, &sourceIcon, &packed, &pack, &chosen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return info, ErrNotFound
 	}
@@ -129,6 +185,9 @@ func (s *Store) EntryLogoInfo(ctx context.Context, lineupID, entryID int64) (Ent
 		info.ByHand = &byHand.String
 	}
 	info.Guide, info.Pack = addedGuide.String, pack.String
+	if chosen.Valid {
+		info.Pack = chosen.String
+	}
 	switch {
 	case byHand.Valid && byHand.String == "":
 		info.From = LogoFromNone
