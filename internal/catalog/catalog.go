@@ -285,7 +285,10 @@ func (r *Refresher) loop(ctx context.Context, src source.Settings, id int64) {
 				worked = r.readGuide(ctx, src, id) || worked
 				until, ok, err = r.guide.Wait(ctx, src, id)
 			}
-			if err == nil && ok {
+			switch {
+			case err != nil: // the database cannot say when the guide is due
+				wait = min(wait, r.guide.Retry)
+			case ok:
 				// Not at once again, should a read have failed without
 				// a trace.
 				wait = min(wait, max(until, r.firstRetry))
