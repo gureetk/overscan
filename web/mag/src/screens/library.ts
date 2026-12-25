@@ -232,7 +232,7 @@ export class LibraryScreen implements Screen {
       case 'none':
         this.shelves = [];
         this.shelfList.reset(0, 0);
-        this.showStatus('No source has ' + this.noun + '. An Xtream, a Jellyfin or a Plex server, or a folder, added in the admin brings its ' + this.noun + ' here.');
+        this.showStatus('No source has ' + this.noun + '. An Xtream, a Jellyfin or a Plex server, a Stalker portal or a folder that is added in the admin brings its ' + this.noun + ' here.');
         return;
       case 'loading':
         this.showStatus('Reading the ' + this.noun + ' from your source. The first time takes a moment…');

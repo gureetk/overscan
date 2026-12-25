@@ -61,7 +61,7 @@
   <a href="/admin/lineup"{{if eq .Section "lineup"}} aria-current="page"{{end}}><span class="tab-icon">{{template "i-live"}}</span>Live TV</a>
   {{template "tab-devices" .}}
   <a href="/admin/sources"{{if eq .Section "sources"}} aria-current="page"{{end}}><span class="tab-icon">{{template "i-sources"}}</span>Sources</a>
-  <details{{if or (eq .Section "settings") (eq .Section "capture") (eq .Section "movies") (eq .Section "series") (eq .Section "accounts") (eq .Section "guides")}} class="current"{{end}}>
+  <details{{if or (eq .Section "settings") (eq .Section "capture") (eq .Section "movies") (eq .Section "series") (eq .Section "accounts") (eq .Section "guides") (eq .Section "own")}} class="current"{{end}}>
     <summary><span class="tab-icon">{{template "i-more"}}</span>More</summary>
     <div class="menu">
       <a href="/admin/guides">{{template "i-guide"}}Guides</a>
