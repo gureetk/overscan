@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -49,6 +50,7 @@ const ownXML = `<?xml version="1.0" encoding="UTF-8"?>
 
 type ownHarness struct {
 	t     *testing.T
+	path  string // of the database
 	st    *store.Store
 	o     *Own
 	logs  *bytes.Buffer
@@ -65,7 +67,8 @@ type ownHarness struct {
 func newOwnHarness(t *testing.T) *ownHarness {
 	t.Helper()
 	h := &ownHarness{t: t, logs: &bytes.Buffer{}, body: ownXML, now: now, chans: map[string]int64{}}
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), store.FileName), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.path = filepath.Join(t.TempDir(), store.FileName)
+	st, err := store.Open(context.Background(), h.path, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,6 +299,48 @@ func TestOwnGuide(t *testing.T) {
 	}
 	if ms, err := h.st.GuideMatches(ctx); err != nil || len(ms) != 0 {
 		t.Errorf("matches with the guide off: %+v, %v", ms, err)
+	}
+}
+
+// TestOwnGuideMatchedAgainAfterAFailure adds a channel that a guide fills
+// while the database fails, at the matching or before it, and checks that
+// the channel is matched once the database works again, without another
+// change.
+func TestOwnGuideMatchedAgainAfterAFailure(t *testing.T) {
+	for _, c := range []struct{ what, fail, mend string }{
+		{"the matches cannot be written", `CREATE TRIGGER broken BEFORE INSERT ON channel_guide_matches
+			BEGIN SELECT RAISE(ABORT, 'made up'); END`, "DROP TRIGGER broken"},
+		{"the guides cannot be read", "ALTER TABLE guides RENAME TO guides_away", "ALTER TABLE guides_away RENAME TO guides"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			h := newOwnHarness(t)
+			ctx := context.Background()
+			db, err := sql.Open("sqlite3", "file:"+h.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			id := h.addGuide("extra", h.address())
+			h.o.Changed()
+			h.o.step(ctx)
+			h.apply(store.CatalogChannel{IdentityKey: "e", Name: "Harbour", XMLTVID: "HARBOUR.example", StreamURL: "http://streams.example/e"},
+				store.CatalogChannel{IdentityKey: "g", Name: "Spare Channel", StreamURL: "http://streams.example/g"})
+			if _, err := db.Exec(c.fail); err != nil {
+				t.Fatal(err)
+			}
+			h.o.SourcesChanged()
+			h.o.step(ctx)
+			if !strings.Contains(h.logs.String(), "level=ERROR") {
+				t.Fatalf("nothing failed: %s", h.logs.String())
+			}
+			if _, err := db.Exec(c.mend); err != nil {
+				t.Fatal(err)
+			}
+			h.o.step(ctx)
+			if g, err := h.st.Guide(ctx, id); err != nil || g.Waiting != 1 {
+				t.Errorf("the new channel is not matched: %+v, %v", g, err)
+			}
+		})
 	}
 }
 
