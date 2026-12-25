@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,6 +78,12 @@ type Portal struct {
 	// MoreFilms adds that many films to Drama after the twenty, for a list
 	// of more than one page; their IDs are from 3001.
 	MoreFilms int
+	// PageItems is how many items a page of a list holds: 14 unless set.
+	PageItems int
+	// NoTotals leaves the number of its items out of a list's pages.
+	NoTotals bool
+	// NoPages makes every page of a list its first.
+	NoPages bool
 	// OneUseFileLinks makes the link of a film, an episode or a past
 	// programme answer one request: a second is refused, as a link whose
 	// token has lapsed.
@@ -266,7 +273,7 @@ func (p *Portal) api(w http.ResponseWriter, r *http.Request) {
 	case "itv/get_ordered_list":
 		all := p.channels()
 		page, _ := strconv.Atoi(q.Get("p"))
-		js(w, pageOf(all, max(page, 1)))
+		js(w, p.pageOf(all, max(page, 1)))
 	case "itv/create_link":
 		p.createLink(w, r, "live", strings.TrimPrefix(lastWord(q.Get("cmd")), "http://localhost/ch/"), "")
 	case "epg/get_simple_data_table":
@@ -322,11 +329,19 @@ func lastWord(s string) string {
 	return f[len(f)-1]
 }
 
-// pageOf returns page n, from 1, of items, 14 to a page.
-func pageOf[T any](items []T, n int) map[string]any {
-	start := min((n-1)*14, len(items))
-	end := min(start+14, len(items))
-	return map[string]any{"total_items": len(items), "max_page_items": 14, "data": items[start:end]}
+// pageOf returns page n, from 1, of items.
+func (p *Portal) pageOf(items []map[string]any, n int) map[string]any {
+	size := cmp.Or(p.PageItems, 14)
+	if p.NoPages {
+		n = 1
+	}
+	start := min((n-1)*size, len(items))
+	end := min(start+size, len(items))
+	page := map[string]any{"total_items": len(items), "max_page_items": size, "data": slices.Concat([]map[string]any{}, items[start:end])}
+	if p.NoTotals {
+		delete(page, "total_items")
+	}
+	return page
 }
 
 // channels are the portal's three channels in two genres (section 10).
@@ -534,7 +549,7 @@ func (p *Portal) orderedList(w http.ResponseWriter, r *http.Request, module stri
 	if id := q.Get("movie_id"); id != "" {
 		switch {
 		case id == "1003" && module == "vod":
-			js(w, pageOf([]map[string]any{{"id": "9003", "name": "Example Film 03.mkv"}}, page))
+			js(w, p.pageOf([]map[string]any{{"id": "9003", "name": "Example Film 03.mkv"}}, page))
 		case seriesSeasons[id] != nil && module == "series" && shape == Module:
 			var seasons []map[string]any
 			for s, eps := range seriesSeasons[id] {
@@ -545,18 +560,18 @@ func (p *Portal) orderedList(w http.ResponseWriter, r *http.Request, module stri
 				seasons = append(seasons, map[string]any{"id": id + strconv.Itoa(s+1), "name": "Season " + strconv.Itoa(s+1),
 					"cmd": "/media/" + id + "_" + strconv.Itoa(s+1) + ".mpg", "series": numbers})
 			}
-			js(w, pageOf(seasons, page))
+			js(w, p.pageOf(seasons, page))
 		case seriesSeasons[id] != nil && shape == OnRequest && q.Get("season_id") == "0":
 			var seasons []map[string]any
 			for s := range seriesSeasons[id] {
 				seasons = append(seasons, map[string]any{"id": id + "-s" + strconv.Itoa(s+1), "is_season": true,
 					"season_number": strconv.Itoa(s + 1), "name": fmt.Sprintf("Season %d", s+1)})
 			}
-			js(w, pageOf(seasons, page))
+			js(w, p.pageOf(seasons, page))
 		case seriesSeasons[id] != nil && shape == OnRequest:
 			season, _ := strconv.Atoi(strings.TrimPrefix(q.Get("season_id"), id+"-s"))
 			if season < 1 || season > len(seriesSeasons[id]) {
-				js(w, pageOf([]map[string]any{}, page))
+				js(w, p.pageOf(nil, page))
 				return
 			}
 			var eps []map[string]any
@@ -566,9 +581,9 @@ func (p *Portal) orderedList(w http.ResponseWriter, r *http.Request, module stri
 					"name": fmt.Sprintf("Episode %d", e), "time": "42", "screenshot_uri": "/shots/" + eid + ".jpg",
 					"description": "A fictional episode.", "cmd": "/media/" + eid + ".mpg"})
 			}
-			js(w, pageOf(eps, page))
+			js(w, p.pageOf(eps, page))
 		default:
-			js(w, pageOf([]map[string]any{}, page))
+			js(w, p.pageOf(nil, page))
 		}
 		return
 	}
@@ -580,7 +595,7 @@ func (p *Portal) orderedList(w http.ResponseWriter, r *http.Request, module stri
 				items = append(items, seriesItem(s[0], s[1], Module))
 			}
 		}
-		js(w, pageOf(items, page))
+		js(w, p.pageOf(items, page))
 		return
 	}
 	if shape != Module && (category == "*" || category == "1") {
@@ -595,7 +610,7 @@ func (p *Portal) orderedList(w http.ResponseWriter, r *http.Request, module stri
 		f := Film{ID: strconv.Itoa(3000 + i), Name: fmt.Sprintf("Example Film %03d", 100+i), Category: "1"}
 		items = append(items, p.filmItem(f, 20+i))
 	}
-	js(w, pageOf(items, page))
+	js(w, p.pageOf(items, page))
 }
 
 // vodLink answers vod/create_link: a film by its cmd, the file of a film
