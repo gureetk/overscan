@@ -222,29 +222,16 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		cats[c.Key] = id
 	}
 
-	known = map[string]bool{}
-	rows, err := tx.QueryContext(ctx, "SELECT source_key FROM titles WHERE source_id = ? AND kind = ?", sourceID, kind)
+	ids, err := idsByKey(ctx, tx, "SELECT source_key, id FROM titles WHERE source_id = ? AND kind = ?", sourceID, kind)
 	if err != nil {
-		return fail(err)
-	}
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			rows.Close()
-			return fail(err)
-		}
-		known[key] = true
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return fail(err)
 	}
 
 	upsert, err := tx.PrepareContext(ctx, `
-		INSERT INTO titles (source_id, kind, source_key, category_id, name, folded, year, rating, poster, container, file,
+		INSERT INTO titles (id, source_id, kind, source_key, category_id, name, folded, year, rating, poster, container, file,
 			added_at, summary, adult, position, generation, missing_since)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-		ON CONFLICT (source_id, kind, source_key) DO UPDATE SET
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+		ON CONFLICT (id) DO UPDATE SET
 			category_id = excluded.category_id,
 			name = excluded.name,
 			folded = excluded.folded,
@@ -279,12 +266,13 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		if err != nil {
 			return fail(err)
 		}
-		if _, err := upsert.ExecContext(ctx, sourceID, kind, t.Key, category, t.Name, foldedColumn(t.Name), max(0, t.Year),
+		id := ids[t.Key]
+		if _, err := upsert.ExecContext(ctx, id, sourceID, kind, t.Key, category, t.Name, foldedColumn(t.Name), max(0, t.Year),
 			min(max(0, t.Rating), 100), t.Poster, t.Container, t.File, unixOrZero(t.AddedAt), string(summary), t.Adult,
 			i+1, gen); err != nil {
 			return fail(err)
 		}
-		if known[t.Key] {
+		if id.Valid {
 			ch.Updated++
 		} else {
 			ch.Added++
@@ -325,6 +313,29 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		return fail(err)
 	}
 	return ch, nil
+}
+
+// idsByKey returns the IDs of the rows that a query finds, each a source's
+// key and its row's ID. What adds or updates rows by their keys gives each
+// the ID that it has, and NULL to one that is new: left to find by its key
+// that a row is there, SQLite has already taken a new ID for it, and one
+// taken is never given again (D178).
+func idsByKey(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[string]sql.NullInt64, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := map[string]sql.NullInt64{}
+	for rows.Next() {
+		var key string
+		var id sql.NullInt64
+		if err := rows.Scan(&key, &id); err != nil {
+			return nil, err
+		}
+		ids[key] = id
+	}
+	return ids, rows.Err()
 }
 
 // libraryCategories returns the categories that a read of films or of
@@ -901,11 +912,15 @@ func (s *Store) SetSeriesDetails(ctx context.Context, id int64, d TitleDetails, 
 			WHERE title_id = ? AND missing_since IS NULL`, when, id); err != nil {
 			return fail(err)
 		}
+		ids, err := idsByKey(ctx, tx, "SELECT source_key, id FROM episodes WHERE title_id = ?", id)
+		if err != nil {
+			return fail(err)
+		}
 		upsert, err := tx.PrepareContext(ctx, `
-			INSERT INTO episodes (title_id, source_key, season, number, name, container, duration, plot, picture,
+			INSERT INTO episodes (id, title_id, source_key, season, number, name, container, duration, plot, picture,
 				file, position, missing_since)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-			ON CONFLICT (title_id, source_key) DO UPDATE SET
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+			ON CONFLICT (id) DO UPDATE SET
 				season = excluded.season, number = excluded.number, name = excluded.name,
 				container = excluded.container, duration = excluded.duration, plot = excluded.plot,
 				picture = excluded.picture, file = excluded.file, position = excluded.position, missing_since = NULL`)
@@ -919,7 +934,7 @@ func (s *Store) SetSeriesDetails(ctx context.Context, id int64, d TitleDetails, 
 				continue
 			}
 			listed[e.Key] = true
-			if _, err := upsert.ExecContext(ctx, id, e.Key, max(0, e.Season), max(0, e.Number), e.Name, e.Container,
+			if _, err := upsert.ExecContext(ctx, ids[e.Key], id, e.Key, max(0, e.Season), max(0, e.Number), e.Name, e.Container,
 				max(0, e.Duration), e.Plot, e.Picture, e.File, i+1); err != nil {
 				return fail(err)
 			}
