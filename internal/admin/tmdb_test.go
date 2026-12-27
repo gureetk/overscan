@@ -19,7 +19,7 @@ func (f *fakeFolders) ReadFoldersAgain(context.Context) { f.reads++ }
 
 func (f *fakeFolders) FillPictures(context.Context) { f.pictures++ }
 
-// TestTMDB saves, checks and removes TMDB's key from the Settings page and
+// TestTMDB saves, checks and removes TMDB's key from the Film details page and
 // the API, which never gives the key back, and reads the folders again when
 // the key or the language changes (D88).
 func TestTMDB(t *testing.T) {
@@ -40,8 +40,8 @@ func TestTMDB(t *testing.T) {
 	defer srv.Close()
 	ta.tmdbBase = srv.URL + "/3"
 
-	page := ta.do("GET", "/admin/settings", nil, c).Body.String()
-	mustContain(t, "off", page, "Details from TMDB", "Off: films and series in folders show what",
+	page := ta.do("GET", "/admin/settings/details", nil, c).Body.String()
+	mustContain(t, "off", page, "Your TMDB key", "None yet, so films and series in folders show what",
 		"This product uses the TMDB API but is not endorsed or certified by TMDB.")
 
 	rec := ta.do("POST", "/admin/settings/tmdb", lineupForm(csrf, "", "key", "a-wrong-key", "language", "en-GB"), c, hx...)
@@ -52,8 +52,8 @@ func TestTMDB(t *testing.T) {
 		t.Errorf("kept a refused key")
 	}
 	rec = ta.do("POST", "/admin/settings/tmdb", lineupForm(csrf, "", "key", "made-up-key", "language", "en-GB"), c, hx...)
-	mustContain(t, "saved", rec.Body.String(), "TMDB&#39;s key is saved.", `<span class="badge ok">On</span>`,
-		"None has been looked up yet", `value="en-GB"`, "Remove the key")
+	mustContain(t, "saved", rec.Body.String(), "TMDB&#39;s key is saved.",
+		"A key is set. None of your folders' titles has been looked up yet", `value="en-GB"`, "Remove the key")
 	if key, _ := ta.st.TMDBKey(ctx); key != "made-up-key" {
 		t.Errorf("key %q", key)
 	}
@@ -98,14 +98,14 @@ func TestTMDB(t *testing.T) {
 	}
 	reads := folders.reads
 	rec = ta.do("POST", "/admin/settings/tmdb", lineupForm(csrf, "", "remove", "1"), c, hx...)
-	mustContain(t, "removed", rec.Body.String(), "TMDB&#39;s key is removed.", `<span class="badge">Off</span>`)
+	mustContain(t, "removed", rec.Body.String(), "TMDB&#39;s key is removed.", "None yet, so")
 	if folders.reads != reads+1 {
 		t.Errorf("%d reads of the folders after removing the key, from %d", folders.reads, reads)
 	}
 }
 
 // TestTMDBPictures turns TMDB's pictures for providers' films and series
-// on and off from the Settings page and the API (D143).
+// on and off from the Film details page and the API (D143).
 func TestTMDBPictures(t *testing.T) {
 	ta := newTestAdmin(t)
 	folders := &fakeFolders{}
@@ -115,20 +115,20 @@ func TestTMDBPictures(t *testing.T) {
 	hx := []string{"HX-Request", "true"}
 	ctx := context.Background()
 
-	page := ta.do("GET", "/admin/settings", nil, c).Body.String()
-	mustContain(t, "off", page, "Pictures for providers' films and series",
-		"Off: films and series of Xtream servers and Stalker portals show their sources' pictures.")
+	page := ta.do("GET", "/admin/settings/details", nil, c).Body.String()
+	mustContain(t, "off", page, "Fill in a provider&#39;s missing posters",
+		`id="tmdb-pictures" name="pictures" value="1" aria-describedby`)
 	rec := ta.do("POST", "/admin/settings/tmdb-pictures", lineupForm(csrf, "", "pictures", "1"), c, hx...)
 	mustContain(t, "on", rec.Body.String(), "whose pictures want replacing take TMDB&#39;s",
-		"On, once TMDB's key is saved")
+		"It begins once your key is saved.")
 	if on, err := ta.st.TMDBPictures(ctx); !on || err != nil || folders.pictures != 1 {
 		t.Errorf("on: %v, %v, %d runs", on, err, folders.pictures)
 	}
 	if err := ta.st.SetTMDBKey(ctx, "made-up-key"); err != nil {
 		t.Fatal(err)
 	}
-	page = ta.do("GET", "/admin/settings", nil, c).Body.String()
-	mustContain(t, "with a key", page, "looked up in the background. 0 titles show TMDB's now.")
+	page = ta.do("GET", "/admin/settings/details", nil, c).Body.String()
+	mustContain(t, "with a key", page, "0 titles show TMDB's now.")
 
 	var got apiSettings
 	rec = ta.apiDo("PATCH", "settings", `{"tmdb_pictures": false}`, c, h...)

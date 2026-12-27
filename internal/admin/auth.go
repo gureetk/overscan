@@ -337,7 +337,7 @@ func (a *Admin) signOut(w http.ResponseWriter, r *http.Request, s store.AdminSes
 
 // passwordPage shows the form that changes the password.
 func (a *Admin) passwordPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	a.render(w, r, http.StatusOK, "password", view{Title: "Password", Section: "settings", Session: &s})
+	a.render(w, r, http.StatusOK, "password", view{Title: "Password", Section: "settings", Page: "sign-in", Session: &s})
 }
 
 // changePassword sets a new password, given the current one, and ends every
@@ -347,7 +347,7 @@ func (a *Admin) changePassword(w http.ResponseWriter, r *http.Request, s store.A
 	addr := clientAddress(r)
 	now := a.now()
 	failed := func(status int, text string) {
-		a.render(w, r, status, "password", view{Title: "Password", Section: "settings", Session: &s, Error: text})
+		a.render(w, r, status, "password", view{Title: "Password", Section: "settings", Page: "sign-in", Session: &s, Error: text})
 	}
 	try, wait, atOnce := a.limit.begin(addr, now)
 	if try == nil {
@@ -403,7 +403,7 @@ func (a *Admin) changePassword(w http.ResponseWriter, r *http.Request, s store.A
 		return
 	}
 	a.log.Info("admin password changed; the other admin sessions ended", "address", addr, "session", s.ID)
-	a.render(w, r, http.StatusOK, "password", view{Title: "Password", Section: "settings", Session: &s,
+	a.render(w, r, http.StatusOK, "password", view{Title: "Password", Section: "settings", Page: "sign-in", Session: &s,
 		Notice: "The password is changed. Every other session is signed out."})
 }
 

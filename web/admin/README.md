@@ -4,12 +4,14 @@ The admin's pages (D14, D44) are Go templates, rendered by `internal/admin` and 
 
 | Path | What |
 | --- | --- |
-| `templates/layout.html` | The layout of every page: the rail, or on a phone the bar along the top and the tabs along the bottom; the alerts, the logo mark and the icons. |
-| `templates/*.html` | One file per page; each defines `content` for the layout. |
+| `templates/layout.html` | The layout of every page: the bar with the tabs, or on a phone the bar with the page's name and the tabs along the bottom; the switch between the pages of a tab; the alerts, the logo mark and the icons. `internal/admin/tabs.go` lists the tabs and which pages belong to each. |
+| `templates/*.html` | One file per page; each defines `content` for the layout, and `side` if a list stands beside it. |
+| `templates/settings-side.html` | The list at the side of the pages of *Settings*, and the row of a setting that is on or off. `internal/admin/settings_pages.go` lists the pages. |
 | `templates/lineup-nav.html` | A part that two pages share rather than a page: the tabs and the lineup picker at the top of *Live TV*'s channels (`lineup.html`) and rules (`rules.html`). |
-| `static/admin.css` | The styles: the TV interface's look (D52, D59), dark or light with the browser. |
-| `static/admin.js` | Small helps that the pages work without: filtering the groups, ticking every channel, marking the channel open in the panel, closing menus and keeping them on the screen, choosing a group on a phone. |
-| `static/fonts/` | Instrument Sans, the same files as the MAG page's (`web/mag/src/assets/fonts`), under the SIL Open Font License 1.1 (`OFL.txt`). |
+| `static/admin.css` | The styles (D187), dark or light with the browser. The colours are named at the top, once for each. |
+| `static/admin.js` | Small helps that the pages work without: filtering the groups, ticking every channel, marking the channel open in the panel, copying an address, closing menus and keeping them on the screen, choosing a group on a phone. |
+| `static/fonts/` | Radio Canada, by the Radio-Canada Project Authors, under the SIL Open Font License 1.1 (`OFL.txt`). `radio-canada.woff2` is made from [the variable font in Google Fonts](https://github.com/google/fonts/tree/main/ofl/radiocanada) with fontTools: the normal width alone, the weights from 400 to 700, and the Latin letters, accents and marks. |
+| `static/lockup.svg` | The mark and the name, `docs/logo/overscan-lockup-on-dark.svg` with its coordinates rounded, for the bar and the sign-in page (Apache-2.0). |
 | `static/icon.svg` | The Overscan icon from `docs/logo`, as the favicon (Apache-2.0). |
 | `static/vendor/` | Files from other projects, listed below. |
 

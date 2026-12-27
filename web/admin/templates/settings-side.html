@@ -1,0 +1,31 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The list of the pages of the Settings tab, at their side, and the parts
+     that several of them use. */}}
+{{define "side"}}
+<nav class="side" aria-label="Settings">
+  <ul class="side-list">
+    {{- range settingsPages}}
+    <li><a href="{{.Path}}"{{if eq .Key $.Page}} aria-current="page"{{end}}>{{.Name}}</a></li>
+    {{- end}}
+  </ul>
+  <form method="post" action="/admin/sign-out">
+    <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+    <button class="quiet sign-out" type="submit">Sign out</button>
+  </form>
+</nav>
+{{end}}
+
+{{/* A setting that is on or off, saved as soon as it is changed: .Post is
+     where, .ID and .Name the field's, .On whether it is on, .Label and
+     .Text what it is and does, .Off true where the server cannot. */}}
+{{define "setting-switch"}}
+<form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-trigger="change" hx-target="{{.Target}}" hx-select="{{.Target}}" hx-swap="outerHTML" class="switch-row">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input class="switch" type="checkbox" role="switch" id="{{.ID}}" name="{{.Name}}" value="1"{{if .On}} checked{{end}}{{if .Off}} disabled{{end}} aria-describedby="{{.ID}}-text">
+  <div>
+    <label for="{{.ID}}">{{.Label}}</label>
+    <p id="{{.ID}}-text">{{.Text}}</p>
+    <noscript><button class="small" type="submit">Save</button></noscript>
+  </div>
+</form>
+{{end}}

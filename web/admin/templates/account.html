@@ -64,7 +64,7 @@
     <input type="hidden" name="csrf" value="{{$csrf}}">
     <div>
       <label for="live">Live streams</label>
-      <p id="live-text">As each source sends them, or made H.264 by this server, for a device that cannot play what a source sends, or a network too slow for it. A device's own choice, on the Devices page, comes first. Each stream that this server transcodes counts against the number at a time on the Settings page.{{with .Data.TranscodeNote}} {{.}}{{end}}</p>
+      <p id="live-text">As each source sends them, or made H.264 by this server, for a device that cannot play what a source sends, or a network too slow for it. A device's own choice, on the Devices page, comes first. Each stream that this server transcodes counts against the number at once that <a href="/admin/settings/converting">Converting</a> allows.{{with .Data.TranscodeNote}} {{.}}{{end}}</p>
       <noscript><button class="small" type="submit">Save</button></noscript>
     </div>
     <select id="live" name="output_profile" aria-describedby="live-text">
@@ -193,7 +193,7 @@
     <input type="hidden" name="csrf" value="{{$csrf}}">
     <div>
       <label for="theme">Theme of its boxes</label>
-      <p id="theme-text">Its boxes show it within five minutes. Themes are added on the Settings page.</p>
+      <p id="theme-text">Its boxes show it within five minutes. Themes are added under <a href="/admin/settings/tv">On the TV</a>, in Settings.</p>
       <noscript><button class="small" type="submit">Save</button></noscript>
     </div>
     <select id="theme" name="theme" aria-describedby="theme-text">

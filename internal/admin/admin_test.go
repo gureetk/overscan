@@ -151,7 +151,7 @@ func TestSignIn(t *testing.T) {
 	}
 
 	rec = ta.do("GET", "/admin/", nil, c)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<a href="/admin/settings#account" title="Your account">admin</a>`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<title>Home – Overscan</title>`) {
 		t.Errorf("signed in: status %d, %s", rec.Code, rec.Body)
 	}
 	if rec.Header().Get("Cache-Control") != "no-store" {

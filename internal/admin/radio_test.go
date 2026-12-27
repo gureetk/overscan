@@ -13,7 +13,7 @@ import (
 )
 
 // TestRadio marks radio stations on the Live TV page and in the API, and
-// sets from the Settings page and the API whether boxes show them on their
+// sets from the page On the TV and the API whether boxes show them on their
 // Radio screen alone (D87).
 func TestRadio(t *testing.T) {
 	ta := newTestAdmin(t)
@@ -22,9 +22,8 @@ func TestRadio(t *testing.T) {
 	hx := []string{"HX-Request", "true"}
 	ctx := context.Background()
 
-	page := ta.do("GET", "/admin/settings", nil, c).Body.String()
-	mustContain(t, "no station", page, "None of your sources lists radio stations.", "Radio apart from TV",
-		"Off: boxes show radio stations on their Radio screen, and among the channels of Live TV and the TV Guide too.")
+	page := ta.do("GET", "/admin/settings/tv", nil, c).Body.String()
+	mustContain(t, "no station", page, "None of your sources has radio stations yet.", "Keep radio apart")
 
 	// Bravo becomes a radio station.
 	sources, err := ta.st.Sources(ctx)
@@ -50,7 +49,7 @@ func TestRadio(t *testing.T) {
 
 	rec := ta.do("POST", "/admin/settings/radio", lineupForm(csrf, "", "apart", "1"), c, hx...)
 	mustContain(t, "apart", rec.Body.String(), "Boxes show radio stations on their Radio screen alone.",
-		"Your sources list 1 radio station.", `id="radio-apart" name="apart" value="1" checked`)
+		"Your sources have 1 radio station.", `id="radio-apart" name="apart" value="1" checked`)
 	if on, _ := ta.st.RadioApart(ctx); !on {
 		t.Error("the setting is off")
 	}

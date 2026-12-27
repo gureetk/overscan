@@ -16,9 +16,9 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// Recordings made on the server (D89): the Settings page turns recording on
-// with the room it may take, and lists the recordings to come and the last
-// ones made, which it can call off or delete.
+// Recordings made on the server (D89): the Recordings page turns recording
+// on with the room it may take, and lists the recordings to come and the
+// last ones made, which it can call off or delete.
 
 // Recorder is what the admin needs of the recorder.
 type Recorder interface {
@@ -33,11 +33,11 @@ type Recorder interface {
 // record.
 func (a *Admin) UseRecorder(r Recorder) { a.recorder = r }
 
-// recordingCaps are the rooms, in gigabytes, that the Settings page offers.
+// recordingCaps are the rooms, in gigabytes, that the Recordings page offers.
 var recordingCaps = []int{0, 10, 25, 50, 100, 250, 500}
 
 // recordingHours are the most hours, for a recording that runs until it is
-// stopped, that the Settings page offers (D98).
+// stopped, that the Recordings page offers (D98).
 var recordingHours = []int{1, 2, 3, 4, 6, 8, 12, 24}
 
 func checkRecordUntil(until string) error {
@@ -81,7 +81,7 @@ func (a *Admin) setRecordingHours(ctx context.Context, hours int) error {
 	return nil
 }
 
-// recordingEndForm sets from the Settings page what a recording that a box
+// recordingEndForm sets from the Recordings page what a recording that a box
 // starts on a channel runs until, and how long one that runs until it is
 // stopped may run.
 func (a *Admin) recordingEndForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
@@ -98,15 +98,7 @@ func (a *Admin) recordingEndForm(w http.ResponseWriter, r *http.Request, s store
 	if r.PostFormValue("until") == store.RecordUntilStopped {
 		done = fmt.Sprintf("A recording that a box starts on a channel runs until it is stopped, or for at most %s.", hoursText(hours))
 	}
-	a.settingsDone(w, r, s, err, done)
-}
-
-// hoursText says a number of hours: "1 hour", "4 hours".
-func hoursText(n int) string {
-	if n == 1 {
-		return "1 hour"
-	}
-	return strconv.Itoa(n) + " hours"
+	a.recordingsDone(w, r, s, err, done)
 }
 
 // recordingSourceName is the name of the folder source that recordings
@@ -211,7 +203,7 @@ func (a *Admin) PrepareRecordings(ctx context.Context) {
 	}
 }
 
-// recordingsForm sets from the Settings page the room that recordings may
+// recordingsForm sets from the Recordings page the room that recordings may
 // take, or turns recording off.
 func (a *Admin) recordingsForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	gb, err := strconv.Atoi(r.PostFormValue("cap"))
@@ -222,11 +214,11 @@ func (a *Admin) recordingsForm(w http.ResponseWriter, r *http.Request, s store.A
 	if gb > 0 {
 		done = fmt.Sprintf("Boxes can record, in up to %d GB.", gb)
 	}
-	a.settingsDone(w, r, s, a.setRecordingsCap(r.Context(), gb), done)
+	a.recordingsDone(w, r, s, a.setRecordingsCap(r.Context(), gb), done)
 }
 
 // recordingAction calls off a recording, or deletes one with its file,
-// from the Settings page.
+// from the Recordings page.
 func (a *Admin) recordingAction(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx := r.Context()
 	switch r.PathValue("action") {
@@ -236,10 +228,10 @@ func (a *Admin) recordingAction(w http.ResponseWriter, r *http.Request, s store.
 		if rec.State == store.RecordingRecording {
 			done = "Stopped " + rec.Title + ". What it recorded is kept."
 		}
-		a.settingsDone(w, r, s, err, done)
+		a.recordingsDone(w, r, s, err, done)
 	case "delete":
 		rec, err := a.deleteRecording(ctx, r.PathValue("id"))
-		a.settingsDone(w, r, s, err, "Deleted "+rec.Title+".")
+		a.recordingsDone(w, r, s, err, "Deleted "+rec.Title+".")
 	default:
 		http.NotFound(w, r)
 	}

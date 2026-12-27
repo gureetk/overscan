@@ -1,21 +1,24 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 {{define "content"}}
-<section class="card sign-in">
-  <div class="sign-in-head">{{template "mark"}}<h1>Overscan</h1></div>
+<section class="sign-in">
+  <img src="{{asset "lockup.svg"}}" width="208" height="42" alt="Overscan">
+  <h1>Sign in</h1>
   {{- if .Data.NoAdmin}}
   <p>No password is set yet. On the server, as the user that runs Overscan, run:</p>
   <pre><code>overscan admin password</code></pre>
-  <p class="hint">Add <code>-config</code> with the server's configuration file if it has one. Then reload this page.</p>
+  <p>Add <code>-config</code> with the server's configuration file if it has one. Then reload this page.</p>
   {{- else}}
   {{template "alerts" .}}
   <form method="post" action="/admin/sign-in" class="stack">
     <input type="hidden" name="next" value="{{.Data.Next}}">
-    <label for="username">Username</label>
+    <label for="username">User name</label>
     <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required value="{{.Data.Username}}"{{if not .Data.Username}} autofocus{{end}}>
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required{{if .Data.Username}} autofocus{{end}}>
     <button type="submit" class="primary">Sign in</button>
   </form>
+  <p>Forgotten the password? On the server, run <code>overscan admin password</code>.</p>
   {{- end}}
+  <footer class="foot">Overscan {{.Version}}</footer>
 </section>
 {{end}}

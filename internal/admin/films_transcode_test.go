@@ -33,9 +33,9 @@ func TestFilmsTranscoding(t *testing.T) {
 		t.Fatalf("the profile: %d %s", rec.Code, rec.Body)
 	}
 
-	// The Transcoding page's card.
-	page := ta.do("GET", "/admin/transcoding", nil, c).Body.String()
-	mustContain(t, "the Transcoding page", page, `<h2 id="films-title">Films and series</h2>`, `action="/admin/transcoding/films"`,
+	// The Converting page's row.
+	page := ta.do("GET", "/admin/settings/converting", nil, c).Body.String()
+	mustContain(t, "the Converting page", page, `<label for="films-transcode">Films and series</label>`, `action="/admin/transcoding/films"`,
 		"As needed: a film or an episode is transcoded only when the box cannot play its video")
 	rec = ta.do("POST", "/admin/transcoding/films", lineupForm(csrf, "", "transcode", "always:small"), c, hx...)
 	mustContain(t, "every film", rec.Body.String(), "Films and series are transcoded always, with small, where their shelves and titles say nothing of their own.",

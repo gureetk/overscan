@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Small helps for the admin's pages, which work without them: filtering
 // the lineup's groups and a source's categories, ticking every channel or
-// every category shown, marking the channel open in the panel, closing
-// menus and keeping them on the screen, and choosing a group on a phone.
+// every category shown, marking the channel open in the panel, copying an
+// address, closing menus and keeping them on the screen, and choosing a
+// group on a phone.
 // Listeners sit on the document, so they keep working when htmx replaces
 // part of a page.
 "use strict";
@@ -52,6 +53,37 @@ document.addEventListener("click", (e) => {
         box.checked = on;
       }
     }
+  }
+});
+
+// A button that copies its text, and says so. A page that came over plain
+// HTTP has no clipboard of its own, so a field that is selected stands in.
+document.addEventListener("click", async (e) => {
+  const button = e.target.closest("button[data-copy]");
+  if (!button) {
+    return;
+  }
+  const text = button.dataset.copy;
+  let done = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    done = true;
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.className = "sr";
+    button.after(field);
+    field.select();
+    done = document.execCommand("copy");
+    field.remove();
+    button.focus();
+  }
+  const label = button.querySelector("span");
+  if (label) {
+    label.textContent = done ? "Copied" : "Not copied";
+    setTimeout(() => {
+      label.textContent = "Copy";
+    }, 2000);
   }
 });
 

@@ -107,7 +107,7 @@ func TestGuidesPage(t *testing.T) {
 	c, csrf, f := ta.withGuides()
 	ctx := context.Background()
 	body := ta.do("GET", "/admin/guides", nil, c).Body.String()
-	mustContain(t, "the empty page", body, `<a href="/admin/guides" aria-current="page" title="Guides">`, "<h1>Guides</h1>",
+	mustContain(t, "the empty page", body, `<a href="/admin/guides" aria-current="page">Guides</a>`, "<h1>Guides</h1>",
 		"No guides of your own yet", "Add a guide", `name="address"`)
 
 	// Add one through the form.

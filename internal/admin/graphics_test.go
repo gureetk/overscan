@@ -91,10 +91,10 @@ func TestGraphicsPage(t *testing.T) {
 	ta.log = slog.New(slog.NewTextHandler(&logs, nil))
 	csrf := h[1]
 	hx := []string{"HX-Request", "true"}
-	page := func() string { return ta.do("GET", "/admin/transcoding", nil, c).Body.String() }
+	page := func() string { return ta.do("GET", "/admin/settings/converting", nil, c).Body.String() }
 
 	// Without the hub's graphics, none.
-	mustContain(t, "without graphics", page(), `<h2 id="graphics-title">Graphics</h2>`,
+	mustContain(t, "without graphics", page(), `<h2 id="graphics-title">Graphics card</h2>`,
 		"This server has not tested its graphics, so ffmpeg transcodes in software.")
 
 	g := &fakeGraphics{}
@@ -117,19 +117,19 @@ func TestGraphicsPage(t *testing.T) {
 		"Fails</span> Encode HEVC<code>[hevc_vaapi @ 0x1] No usable encoding entrypoint found for profile VAProfileHEVCMain (17).</code>",
 		"It took 3.2s, and opened no channel.", "Test again")
 	// Transcoding in software is off: the graphics alone.
-	mustContain(t, "graphics alone", body, "This server transcodes up to 2 streams at a time, on its graphics; transcoding with its processor is off on the Settings page.")
+	mustContain(t, "graphics alone", body, "This server converts up to 2 streams at a time, on its graphics; converting with its processor is off.")
 	if err := ta.st.SetTranscodes(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	ta.UseStreams(transcoder{convert: true, encoder: hub.Encoder{H264: true}})
-	mustContain(t, "both", page(), "This server transcodes up to 2 streams at a time on its graphics, and 1 more with its processor where its graphics are busy.")
+	mustContain(t, "both", page(), "This server converts up to 2 streams at a time on its graphics, and 1 more with its processor where its graphics are busy.")
 
 	// One at a time, then off.
 	rec := ta.do("POST", "/admin/transcoding/graphics", lineupForm(csrf, "", "at_once", "1"), c, hx...)
 	mustContain(t, "one", rec.Body.String(), "The graphics transcode up to 1 stream at a time.", `<option value="1" selected>1 at a time</option>`)
 	rec = ta.do("POST", "/admin/transcoding/graphics", lineupForm(csrf, "", "at_once", "0"), c, hx...)
 	mustContain(t, "off", rec.Body.String(), "The graphics transcode nothing", "Off: streams are transcoded in software",
-		"This server transcodes up to 1 stream at a time, with its processor")
+		"This server converts up to 1 stream at a time, with its processor")
 	if rec := ta.do("POST", "/admin/transcoding/graphics", lineupForm(csrf, "", "at_once", "9"), c, hx...); rec.Code != http.StatusBadRequest {
 		t.Errorf("9 at a time: %d", rec.Code)
 	}

@@ -2,7 +2,7 @@
 
 What a household does with Overscan, task by task: where in the admin each is done, and which page says more. [trying-it.md](trying-it.md) walks through all of it in order, and [troubleshooting.md](troubleshooting.md) starts from what goes wrong.
 
-The admin is at `http://<server>:8080/admin/`. Its pages are *Overview*, *Sources*, *Guides*, *Live TV*, *Movies*, *Series*, *Own channels*, *Devices*, *Accounts*, *Capture log* and *Settings*. Commands run as the user that runs the server: on a service install, `sudo runuser -u overscan -- overscan …`, which reads `/etc/overscan/overscan.yaml`; with Docker, `docker compose exec overscan overscan …`. `overscan help` lists the commands.
+The admin is at `http://<server>:8080/admin/`. Its tabs are *Home*; *Channels*, with *Live TV* and the channels *Made here*; *Library*, with *Films* and *Series*; *Recordings*; *People*, with *Devices* and *Accounts*; *Sources*, with *Guides* and *Logos*; and *Settings*, whose pages are listed at its side. *Add* at the top adds a device, a person, a source, a guide or a channel of your own from anywhere. On a phone the tabs are along the bottom, the last three under *More*. Times are by the server's clock. Commands run as the user that runs the server: on a service install, `sudo runuser -u overscan -- overscan …`, which reads `/etc/overscan/overscan.yaml`; with Docker, `docker compose exec overscan overscan …`. `overscan help` lists the commands.
 
 ## Install it
 
@@ -86,8 +86,8 @@ Some providers give one picture to every channel that lacks a logo. *Logos* → 
 - **Find and replace** in the names of every group, with the pencil beside *Groups*, or of every shelf, beside *Shelves* on *Movies* and *Series*: to take a provider's prefix out of all of them, for example (D137).
 - **Rules** change many channels at once and keep doing so: hide a category, rename, renumber, give a logo, use another channel's guide or move its times, merge the copies of a channel ([rules.md](rules.md)).
 - **Backups** play in a channel's place when its own stream cannot start: a channel's panel, *Backups* (D109).
-- **Transcoding:** *Settings* → *Transcoding* makes profiles of your own, of a codec, a largest size, a quality, a highest bit rate, the pictures a second, deinterlacing, HDR made SDR and the sound, and says whether live TV is transcoded as needed, always with a profile, or never. A group's *Transcoding…* button and a channel's panel say the same for them; the narrowest wins, and *never* wins over every device's profile. Accounts and devices can choose the profiles you make. Transcoding in software needs *Settings* → *Transcode video on this server* on, and the *Overview* shows how fast each transcode goes (D147). The page's *Graphics* card says what the server's graphics can do through VA-API, as tested at start, and how many streams they transcode at a time; [transcoding.md](transcoding.md) says how to give Overscan its graphics (D148).
-- **Channels that fail:** a channel whose stream failed to start the last time someone played it is marked *Failed to start*, and listed on *Overview* → *Channels that failed*, where it can be hidden until it plays again, one at a time or all at once; a channel's panel, *Its stream*, does the same. A hidden channel shows again by itself once its stream plays, as another channel's backup or a merged copy. A stream plays once it shows that it is MPEG-TS: what a source sends in its place, such as an error page, does not count. Overscan learns this only as people watch, and never opens a channel to test it (D138).
+- **Transcoding:** *Settings* → *Converting* makes profiles of your own, of a codec, a largest size, a quality, a highest bit rate, the pictures a second, deinterlacing, HDR made SDR and the sound, and says whether live TV is transcoded as needed, always with a profile, or never. A group's *Transcoding…* button and a channel's panel say the same for them; the narrowest wins, and *never* wins over every device's profile. Accounts and devices can choose the profiles you make. Transcoding in software needs *Conversions at once, on the processor* there at one or more, and *Home* shows how fast each transcode goes (D147). The page's *Graphics card* says what the server's graphics can do through VA-API, as tested at start, and how many streams they transcode at a time; [transcoding.md](transcoding.md) says how to give Overscan its graphics (D148).
+- **Channels that fail:** a channel whose stream failed to start the last time someone played it is marked *Failed to start*, and listed on *Home* → *Channels that failed*, where it can be hidden until it plays again, one at a time or all at once; a channel's panel, *Its stream*, does the same. A hidden channel shows again by itself once its stream plays, as another channel's backup or a merged copy. A stream plays once it shows that it is MPEG-TS: what a source sends in its place, such as an error page, does not count. Overscan learns this only as people watch, and never opens a channel to test it (D138).
 - **What a stream holds:** a channel shows its picture's resolution once it has played, such as 1080i or 2160p HDR10, and its panel the codecs and frame rate; a merge rule can show first *The best picture seen* (D138).
 - **Several lineups,** such as one for children: *Lineups* → copy; each account chooses the one its devices see (D106).
 - **A lineup of your own groups** starts empty and holds only what its groups take: *Lineups* → *New lineup of your own groups*, optionally merging the copies of a channel from the start; add a group, then tick the categories it takes, from any source, with its *Categories…* button. A channel that a source adds to one of them joins at the next refresh, numbered after the last. The top of each lineup's page says which accounts see it, and through what (D136).
@@ -100,9 +100,9 @@ Some providers give one picture to every channel that lacks a logo. *Logos* → 
 On the MAG box, set the portal to `http://<server>:8080/c/` and restart the portal. It shows a six-digit code: approve it on *Devices* (or `overscan devices approve <code>`). The box then shows Home, and comes back after a restart without another approval ([trying-it.md](trying-it.md), section 3).
 
 - **Profiles** for each person who watches, with their own favourites and resume points, and a PIN if you like: *Devices* → *Profiles*.
-- **The parental PIN** and locks: *Settings*, and the lock on a group, a channel, a shelf or a title.
+- **The parental PIN** and locks: *Settings* → *Parental lock*, and the lock on a group, a channel, a shelf or a title.
 - **Messages** to one box or every box: *Devices* → *Messages*.
-- **A theme** for the boxes: *Settings* → *Themes* ([themes.md](themes.md)).
+- **A theme** for the boxes: *Settings* → *On the TV* ([themes.md](themes.md)).
 
 ## Add a Stalker app
 
@@ -118,21 +118,21 @@ VLC, Kodi, TiviMate and other players read an account's M3U playlist and XMLTV g
 
 ## Record and pause
 
-- **Recordings:** *Settings* → *Recordings*, give them room. A box then records from the guide, from *Live TV* and full screen (green or REC), or by time from its *Recordings* screen. They play on *Movies* → *Recordings*.
-- **Pause live TV:** *Settings* → *Pause live TV*, how much to keep.
-- **The shared tuner:** *Settings* → *Shared tuner* lets screens and recordings on the same channel share one connection to its source, which matters for a source that allows one stream. Whether your provider allows it is between you and them.
+- **Recordings:** *Recordings*, give them room. A box then records from the guide, from *Live TV* and full screen (green or REC), or by time from its *Recordings* screen. They play on *Movies* → *Recordings*.
+- **Pause live TV:** *Settings* → *Playback* → *Pause live TV*, how much to keep.
+- **The shared tuner:** *Settings* → *Playback* → *One stream for boxes on the same channel* lets screens and recordings on the same channel share one connection to its source, which matters for a source that allows one stream. Whether your provider allows it is between you and them.
 
 ## Films and series
 
 The films and series of Xtream servers, Stalker portals, Jellyfin, Plex and folders appear on the boxes' *Movies* and *Series*, and on the admin's pages of the same names, where shelves and titles can be hidden or locked.
 
-- **What a box cannot play** goes through ffmpeg: *Settings* → *Converting and transcoding* says what may be converted or transcoded, and on which server.
-- **What is transcoded:** *Settings* → *Transcoding* → *Films and series* says whether films and series are transcoded for the boxes as needed, always with a profile, or never, and *always* for players and Stalker clients too, which can seek in such a transcode; a shelf's *Transcoding…* button, and *Transcoding* in the bar of ticked titles, say the same for them. The narrowest wins, and a series' episodes follow it. On the server's graphics where they make the profile's codec ([transcoding.md](transcoding.md), D150).
+- **What a box cannot play** goes through ffmpeg: *Settings* → *Playback* → *Change sound that a box cannot play* for its sound, and *Settings* → *Converting* for its video, on this server or on a Jellyfin server.
+- **What is transcoded:** *Settings* → *Converting* → *Films and series* says whether films and series are transcoded for the boxes as needed, always with a profile, or never, and *always* for players and Stalker clients too, which can seek in such a transcode; a shelf's *Transcoding…* button, and *Transcoding* in the bar of ticked titles, say the same for them. The narrowest wins, and a series' episodes follow it. On the server's graphics where they make the profile's codec ([transcoding.md](transcoding.md), D150).
 - **The playback check,** in the box's own *Settings* → *Playback Check*, measures what that box plays.
-- **Details from TMDB** for a folder's titles, with a key of your own: *Settings*.
+- **Details from TMDB** for a folder's titles, with a key of your own: *Settings* → *Film details*.
 - **One poster for each film and series**, the same on every box and in every player: its source's, from its list or, where that one is missing, does not load or is a placeholder that many titles share, from its details once a box or a player has opened it. A title with only a placeholder has none, and shows its name (D179).
 - **Missing posters looked up in the background,** for an Xtream server: *Sources* → its card → *Look them up in the background*, off at first. Overscan then asks the server about its films and series without a poster, one every 2 seconds at the most, beginning with what was added last, and shows the posters that the answers name. It waits while someone watches that source, and rests for an hour after a failure. Some providers may not like so many questions in a row, and a long list takes hours (D183).
-- **Pictures from TMDB** for the films and series of Xtream servers and Stalker portals, once that key is saved: *Settings* → *Pictures for providers' films and series*, off at first. A title whose source gives it no poster that can be shown takes TMDB's, looked up in the background; its own comes back once it loads (D143).
+- **Pictures from TMDB** for the films and series of Xtream servers and Stalker portals, once that key is saved: *Settings* → *Film details* → *Fill in a provider's missing posters*, off at first. A title whose source gives it no poster that can be shown takes TMDB's, looked up in the background; its own comes back once it loads (D143).
 
 ## Channels of your own
 
@@ -141,7 +141,7 @@ The films and series of Xtream servers, Stalker portals, Jellyfin, Plex and fold
 - **Make one:** *Own channels* → *Make a channel*, with a name, a number, a transcoding profile and its pictures a second; then, on its page, add films, series, seasons, episodes or shelves, in the order they should play.
 - **Its guide** is its schedule, a week ahead, in every output: the box's guide, Stalker clients, the XMLTV guides and the Xtream login.
 - **Accounts with only some sources** see such channels when *overscan* is ticked on their page, and play one when the sources of what it plays are ticked too.
-- **Each channel watched takes one transcode,** however many screens watch it: *Settings* → *Transcode video on this server*, or the graphics.
+- **Each channel watched takes one transcode,** however many screens watch it: *Settings* → *Converting* → *Conversions at once, on the processor*, or the graphics.
 
 ## Back up, upgrade, go back, remove
 
@@ -158,9 +158,9 @@ Overscan speaks plain HTTP. If you put a reverse proxy with TLS in front of it o
 
 ## When something goes wrong
 
-- **What is playing:** *Overview* → *Playing now*, each stream with what it holds, and *Stop* to end one that a forgotten player holds; a recording is called off on *Settings* → *Recordings* instead (D138).
+- **What is playing:** *Home* → *Playing now*, each stream with what it holds, and *Stop* to end one that a forgotten player holds; a recording is called off on *Recordings* instead (D138).
 - **The log:** `journalctl -u overscan -f` on a service install, `docker compose logs -f` with Docker. Each line says what happened in plain words.
-- **The support bundle,** on *Settings*: the settings, the lineup's counts and the log's last lines, without addresses, logins or most of each MAC address, to read or to attach to a report.
-- **The capture log:** what Stalker clients and players asked for that Overscan does not answer.
+- **The support bundle,** on *Settings* → *Help*: the settings, the lineup's counts and the log's last lines, without addresses, logins or most of each MAC address, to read or to attach to a report.
+- **The requests that Overscan did not understand,** on *Settings* → *Help*, the capture log: what Stalker clients and players asked for that Overscan does not answer.
 - **A channel:** `overscan debug channel <number>` checks what its source sends and what a player gets ([trying-it.md](trying-it.md), section 6).
 - **By symptom:** [troubleshooting.md](troubleshooting.md).

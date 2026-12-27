@@ -71,7 +71,7 @@ func TestDevicesPage(t *testing.T) {
 		t.Errorf("waiting list: status %d, %q", rec.Code, body)
 	}
 	// With it comes the bar's count, which htmx puts in place.
-	if !strings.Contains(body, `<a id="nav-devices" hx-swap-oob="true"`) || !strings.Contains(body, `<a id="tab-devices" hx-swap-oob="true"`) ||
+	if !strings.Contains(body, `<a id="nav-people" hx-swap-oob="true"`) || !strings.Contains(body, `<a id="tab-people" hx-swap-oob="true"`) ||
 		!strings.Contains(body, `title="2 waiting for approval"`) {
 		t.Errorf("the waiting list brings no count for the bar: %q", body)
 	}

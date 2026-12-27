@@ -12,7 +12,7 @@
 </div>
 {{template "alerts" .}}
 {{- if not .Data.CanTranscode}}
-<p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>This server transcodes nothing now, so the channel cannot start. Turn on <em>Transcode video on this server</em> on the <a href="/admin/settings">Settings</a> page, or give Overscan the server's graphics.</p>
+<p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>This server transcodes nothing now, so the channel cannot start. Let it convert at least one stream at once under <a href="/admin/settings/converting">Converting</a>, or give Overscan its graphics card.</p>
 {{- end}}
 <section class="card" id="own-on" aria-labelledby="own-on-title">
   <h2 id="own-on-title">On now and next</h2>

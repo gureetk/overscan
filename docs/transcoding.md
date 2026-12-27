@@ -4,7 +4,7 @@ Overscan sends a channel as its source sends it, unless something says to make i
 
 ## Profiles
 
-A profile says what a transcode makes. Overscan has three of its own, which never change: *source* (as the source sends it), *h264-720p* and *h264-1080p*. *Settings* → *Transcoding* → *Make a profile* makes others, of:
+A profile says what a transcode makes. Overscan has three of its own, which never change: *source* (as the source sends it), *h264-720p* and *h264-1080p*. *Settings* → *Converting* → *Make a profile* makes others, of:
 
 - a codec: H.264, which plays nearly everywhere, or HEVC, which takes about half the bit rate for the same picture, and far more of a processor to make;
 - a largest size: the source's, or at most 1080, 720 or 576 lines; a picture is never made larger;
@@ -17,7 +17,7 @@ Accounts and devices choose profiles on their own pages, as before.
 
 ## What is transcoded
 
-Live TV as a whole (*Settings* → *Transcoding*), a group (its *Transcoding…* button on *Live TV*) and a channel (its panel, or *More* for the ticked channels) are each:
+Live TV as a whole (*Settings* → *Converting*), a group (its *Transcoding…* button on *Live TV*) and a channel (its panel, or *More* for the ticked channels) are each:
 
 - *as needed*: a device's or account's profile decides, as before;
 - *always*, with a profile: devices and players that would get the channel as its source sends it get it transcoded; a device or account whose own profile transcodes keeps its own, since it says what the device can take;
@@ -25,15 +25,15 @@ Live TV as a whole (*Settings* → *Transcoding*), a group (its *Transcoding…*
 
 The narrowest setting wins: a channel's over its group's, and a group's over live TV's. A channel's setting belongs to the channel at its source, so it holds in every lineup. Recordings, and `overscan debug channel`, always get the source's stream.
 
-Every transcode takes one of a number at a time, and a stream that finds none free plays as its source sends it; the log says so. A device that changes channel starts the next transcode before it ends the one that it leaves, so the server may run its number and one for a moment (D169). In software, that number is *Settings* → *Transcode video on this server*, which films and series share. On graphics, it is the *Graphics* card's.
+Every transcode takes one of a number at a time, and a stream that finds none free plays as its source sends it; the log says so. A device that changes channel starts the next transcode before it ends the one that it leaves, so the server may run its number and one for a moment (D169). In software, that number is *Conversions at once, on the processor* there, which films and series share. On graphics, it is the *Graphics* card's.
 
 Players that get a channel as HLS ([outputs.md](outputs.md), *HLS for players*) share its transcode: one for each channel and profile, however many of them watch, which takes one of the number at a time and ends with its last player. Each box and each player that gets one stream has a transcode of its own (D155).
 
 ## Films and series
 
-Films and series as a whole (*Settings* → *Transcoding* → *Films and series*), a shelf (its *Transcoding…* button on *Movies* or *Series*) and a title (tick it, then *Transcoding* in the bar) are each:
+Films and series as a whole (*Settings* → *Converting* → *Films and series*), a shelf (its *Transcoding…* button on *Movies* or *Series*) and a title (tick it, then *Transcoding* in the bar) are each:
 
-- *as needed*: a film or an episode whose video the box cannot play, as its playback check says, is transcoded to H.264: by a Jellyfin source's own transcoder where *Let Jellyfin transcode* is on, and else by Overscan's ffmpeg where *Transcode video on this server* or the graphics allow; as before;
+- *as needed*: a film or an episode whose video the box cannot play, as its playback check says, is transcoded to H.264: by a Jellyfin source's own transcoder where *Let Jellyfin convert its own films* is on, and else by Overscan's ffmpeg where *Conversions at once, on the processor* or the graphics allow; as before;
 - *always*, with a profile: the box, the players and the Stalker clients get it transcoded with the profile, whether or not they could play it as it is. Its sound goes as the profile says, as far as the box plays it: AAC where the box plays AAC, and else Dolby Digital;
 - *never*: Overscan's ffmpeg does not transcode its video, even where the box may not play it; the log says so. A Jellyfin server still transcodes it where *Let Jellyfin transcode* is on, and its sound is still converted where *Convert sound a box cannot play* is on.
 
@@ -49,13 +49,13 @@ A channel of your own ([channels.md](channels.md)) is always transcoded, with th
 
 ## Smoothness
 
-A transcode that cannot keep up with its stream stutters on the screen for as long as it plays. The *Overview* shows how fast each one goes, as seconds of video made each second: about *1.00x* keeps up. Below that for half a minute, while the stream waits to go in, it shows *Falls behind*, and the log says `ffmpeg transcodes a live stream more slowly than it comes`. A smaller size, at most 30 pictures a second, H.264 rather than HEVC, or the graphics take less of the processor.
+A transcode that cannot keep up with its stream stutters on the screen for as long as it plays. *Home* shows how fast each one goes, as seconds of video made each second: about *1.00x* keeps up. Below that for half a minute, while the stream waits to go in, it shows *Falls behind*, and the log says `ffmpeg transcodes a live stream more slowly than it comes`. A smaller size, at most 30 pictures a second, H.264 rather than HEVC, or the graphics take less of the processor.
 
 ## Graphics
 
 Where the server has graphics that VA-API drives, which covers Intel graphics from Broadwell on and AMD graphics, ffmpeg can transcode on them, which takes far less of the processor. NVIDIA graphics are not used yet.
 
-When it starts, Overscan tests what the graphics can do, with pictures that ffmpeg makes and never a channel: which codecs they make, in which mode, and whether they keep to a bit rate; which codecs they decode; and whether they deinterlace, scale and map HDR10 to SDR. *Settings* → *Transcoding* → *Graphics* says what it found, step by step, and *Test again* tests again, after a change to the server. On the command line, `overscan gpu`, run as the user that the server runs as, does the same test and prints it.
+When it starts, Overscan tests what the graphics can do, with pictures that ffmpeg makes and never a channel: which codecs they make, in which mode, and whether they keep to a bit rate; which codecs they decode; and whether they deinterlace, scale and map HDR10 to SDR. *Settings* → *Converting* → *Graphics* says what it found, step by step, and *Test again* tests again, after a change to the server. On the command line, `overscan gpu`, run as the user that the server runs as, does the same test and prints it.
 
 Then:
 

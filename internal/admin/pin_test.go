@@ -121,8 +121,8 @@ func TestLockAndPINForms(t *testing.T) {
 		return rec.Body.String()
 	}
 
-	mustContain(t, "the settings", ta.do("GET", "/admin/settings", nil, c).Body.String(),
-		`<h2 id="pin-title">Parental PIN</h2>`, "and set a PIN that boxes ask for", `action="/admin/settings/pin"`)
+	mustContain(t, "the settings", ta.do("GET", "/admin/settings/parental", nil, c).Body.String(),
+		"<h1>Parental lock</h1>", "Not set. Lock a channel or a group", `action="/admin/settings/pin"`)
 
 	send("/admin/lineup/channels", lineupForm(csrf, "", "action", "lock", "ids", fmt.Sprint(chs["Delta"].ID)), http.StatusOK,
 		"Locked 1 channel.", `<span class="badge locked" title="It needs the parental PIN to play">`,
@@ -139,14 +139,14 @@ func TestLockAndPINForms(t *testing.T) {
 		t.Error("the group's own view marks its channels as locked by the group")
 	}
 	mustContain(t, "every channel", ta.do("GET", "/admin/lineup", nil, c).Body.String(), `title="Its group is locked: it needs the parental PIN to play"`)
-	mustContain(t, "the settings", ta.do("GET", "/admin/settings", nil, c).Body.String(),
-		"Not set, so the 2 locks do nothing yet.")
+	mustContain(t, "the settings", ta.do("GET", "/admin/settings/parental", nil, c).Body.String(),
+		"Without a PIN, the 2 locks you have set do nothing.")
 
 	send("/admin/settings/pin", lineupForm(csrf, "", "pin", "12"), http.StatusBadRequest, "A PIN has 4 to 8 digits.")
 	send("/admin/settings/pin", lineupForm(csrf, "", "pin", "12 34"), http.StatusBadRequest, "A PIN has only digits")
 	send("/admin/settings/pin", lineupForm(csrf, ""), http.StatusBadRequest, "Type the new PIN.")
 	page = send("/admin/settings/pin", lineupForm(csrf, "", "pin", "1357"), http.StatusOK,
-		"Set the PIN.", `<span class="badge ok">Set</span>`, "There are 2 locks.", "Remove the PIN")
+		"Set the PIN.", "Set, and asked for by 2 locks.", "Remove the PIN")
 	if strings.Contains(page, "do nothing") {
 		t.Error("with a PIN, the settings still say that the locks do nothing")
 	}

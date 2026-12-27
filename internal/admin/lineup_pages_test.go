@@ -44,7 +44,7 @@ func TestLineupPage(t *testing.T) {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
 	mustContain(t, "the page", rec.Body.String(),
-		`<a href="/admin/lineup" aria-current="page" title="Live TV">`, `<h2 id="channels-title">All channels</h2>`,
+		`<a href="/admin/lineup" aria-current="page">Live TV</a>`, `<h2 id="channels-title">All channels</h2>`,
 		`<span class="g-name">News</span>`, `<span class="g-name">Sports</span>`,
 		"Alpha", "Bravo", "Charlie", "Delta", "1–4 of 4")
 

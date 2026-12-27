@@ -1,15 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 {{define "content"}}
 <div id="capture-main">
+<p class="crumbs"><a href="/admin/settings/help">Help</a></p>
 <div class="page-head">
   <div>
-    <h1>Capture log</h1>
-    <p class="lead">Requests from boxes and clients that Overscan does not support yet, counted by kind. They show what to build next. Each keeps its last example, with credentials and tokens taken out.</p>
+    <h1>Requests Overscan did not understand</h1>
+    <p class="lead">What boxes and apps asked for that Overscan does not support yet, counted by kind. They show what to build next. Each keeps its last example, with credentials and tokens taken out.</p>
   </div>
   {{- if .Data}}
-  <form method="post" action="/admin/capture/clear" hx-post="/admin/capture/clear" hx-target="#capture-main" hx-select="#capture-main" hx-swap="outerHTML" hx-confirm="Clear the capture log? Overscan starts counting again." class="clear-log">
+  <form method="post" action="/admin/capture/clear" hx-post="/admin/capture/clear" hx-target="#capture-main" hx-select="#capture-main" hx-swap="outerHTML" hx-confirm="Clear the list? Overscan starts counting again." class="clear-log">
     <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-    <button type="submit">Clear the log</button>
+    <button type="submit">Clear the list</button>
   </form>
   {{- end}}
 </div>

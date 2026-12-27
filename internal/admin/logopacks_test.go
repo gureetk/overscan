@@ -85,7 +85,7 @@ func TestLogosPage(t *testing.T) {
 	}
 
 	body := ta.do("GET", "/admin/logos", nil, c).Body.String()
-	mustContain(t, "the empty page", body, `<a href="/admin/logos" aria-current="page" title="Logos">`, "<h1>Logos</h1>",
+	mustContain(t, "the empty page", body, `<a href="/admin/logos" aria-current="page">Logos</a>`, "<h1>Logos</h1>",
 		"No logo packs yet.", `name="first" value="provider" checked`, `name="first" value="pack" checked`, "4 channels in your lineups: 4 without a logo, so that devices show the name.")
 
 	// What is no pack is refused, and not kept.

@@ -6,7 +6,7 @@
     <p class="lead">The boxes and players that use Overscan. A new one waits here until you approve it.</p>
   </div>
 </div>
-<div id="device-sections" hx-select-oob="#nav-devices,#tab-devices">
+<div id="device-sections" hx-select-oob="#nav-people,#tab-people">
 {{template "alerts" .}}
 <section class="card pair" aria-labelledby="pair-title">
   <div class="pair-main">
@@ -113,7 +113,7 @@
 {{end}}
 
 {{/* What the waiting list's refresh brings: the list, and the rail's and tabs' counts. */}}
-{{define "waiting-refresh"}}{{template "waiting" .}}{{template "nav-devices-oob" .}}{{end}}
+{{define "waiting-refresh"}}{{template "waiting" .}}{{template "nav-people-oob" .}}{{end}}
 
 {{define "known"}}
 <section id="known" class="card" aria-labelledby="known-title">

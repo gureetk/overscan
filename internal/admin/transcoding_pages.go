@@ -15,7 +15,8 @@ import (
 	"overscan.gureet.ca/internal/streamprofile"
 )
 
-// The Transcoding page (D147): what is transcoded of live TV as a whole,
+// The Converting page of the Settings tab (D147, D187): how many streams
+// this server transcodes at a time and on what, what is transcoded of live TV as a whole,
 // and of films and series as a whole (D150), and the profiles, fixed and
 // made by the administrator. Groups and channels say their own on Live
 // TV, shelves and titles on Movies and Series.
@@ -110,6 +111,9 @@ func (transcodeProfileForm) RateLabel(kbps int) string {
 
 type transcodingData struct {
 	CanTranscode bool
+	CanConvert   bool   // there is an ffprobe too, which films and episodes need (D73)
+	ToneMap      bool   // its ffmpeg maps a high dynamic range to the standard one
+	Servers      bool   // films whose video a box cannot play go through their source's server (D71, D78)
 	Missing      string // what this server's ffmpeg lacks to transcode, "" if nothing
 	HEVC         bool   // its ffmpeg has libx265
 	AtOnce       int    // D73's number at a time, 0 for off
@@ -139,10 +143,10 @@ func (d transcodingData) Capacity() string {
 	case !g.On():
 		return ""
 	case d.CanTranscode && d.AtOnce > 0:
-		return "This server transcodes up to " + streams(g.AtOnce) + " at a time on its graphics, and " +
+		return "This server converts up to " + streams(g.AtOnce) + " at a time on its graphics, and " +
 			strconv.Itoa(d.AtOnce) + " more with its processor where its graphics are busy."
 	}
-	return "This server transcodes up to " + streams(g.AtOnce) + " at a time, on its graphics; transcoding with its processor is off on the Settings page."
+	return "This server converts up to " + streams(g.AtOnce) + " at a time, on its graphics; converting with its processor is off."
 }
 
 // LiveValue is live TV's setting as its select names it.
@@ -152,10 +156,14 @@ func (d transcodingData) LiveValue() string { return transcodeValue(d.Live) }
 func (d transcodingData) VODValue() string { return transcodeValue(d.VOD) }
 
 func (a *Admin) transcodingData(ctx context.Context, form transcodeProfileForm, editing bool) (transcodingData, error) {
-	can, _, missing := a.transcoder()
-	d := transcodingData{CanTranscode: can, Missing: missing, Form: form, Editing: editing}
+	can, toneMap, missing := a.transcoder()
+	d := transcodingData{CanTranscode: can, ToneMap: toneMap, Missing: missing, Form: form, Editing: editing}
+	d.CanConvert = a.streams != nil && a.streams.CanConvert()
 	var err error
 	if d.AtOnce, err = a.store.Transcodes(ctx); err != nil {
+		return d, err
+	}
+	if d.Servers, err = a.store.ServerTranscodes(ctx); err != nil {
 		return d, err
 	}
 	if d.Graphics, err = a.graphicsData(ctx); err != nil {
@@ -210,7 +218,7 @@ func (a *Admin) showTranscoding(w http.ResponseWriter, r *http.Request, s store.
 		http.Error(w, "Something went wrong; the server's log says what.", http.StatusInternalServerError)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "Transcoding", "settings", &s, d
+	v.Title, v.Section, v.Page, v.Session, v.Data = "Converting, Settings", "settings", "converting", &s, d
 	if editing {
 		v.Title = "Change " + form.Was
 	}
@@ -257,11 +265,17 @@ func (a *Admin) transcodingDone(w http.ResponseWriter, r *http.Request, s store.
 		a.log.Error("cannot change transcoding", "error", err)
 		a.showTranscoding(w, r, s, http.StatusInternalServerError, form, editing, view{Error: "Something went wrong; the server's log says what."})
 	case r.Header.Get("HX-Request") == "true":
-		w.Header().Set("HX-Replace-Url", "/admin/transcoding")
+		w.Header().Set("HX-Replace-Url", "/admin/settings/converting")
 		a.showTranscoding(w, r, s, http.StatusOK, transcodeProfileForm{P: newTranscodeProfile()}, false, view{Notice: notice})
 	default:
-		http.Redirect(w, r, "/admin/transcoding", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/settings/converting", http.StatusSeeOther)
 	}
+}
+
+// convertingDone is transcodingDone for the page's settings, which keep
+// nothing typed.
+func (a *Admin) convertingDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, err error, notice string) {
+	a.transcodingDone(w, r, s, err, notice, transcodeProfileForm{P: newTranscodeProfile()}, false)
 }
 
 // addTranscodeProfileForm makes a profile from the page's form.

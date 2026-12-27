@@ -3,7 +3,7 @@
 <div id="overview" hx-get="/admin/" hx-trigger="every 15s" hx-select="#overview" hx-swap="outerHTML">
 <div class="page-head">
   <div>
-    <h1>Overview</h1>
+    <h1>Home</h1>
     <p class="lead">Overscan {{.Version}}, running for {{.Data.Uptime}}.</p>
   </div>
   <p class="hint">Updates every 15 seconds</p>
@@ -79,7 +79,7 @@
         <strong>The lineup's {{if eq .Data.Locks 1}}lock does{{else}}{{.Data.Locks}} locks do{{end}} nothing yet</strong>
         <span>There is no parental PIN, so boxes play locked channels without one.</span>
       </div>
-      <div class="todo-actions"><a class="button" href="/admin/settings">Set a PIN</a></div>
+      <div class="todo-actions"><a class="button" href="/admin/settings/parental">Set a PIN</a></div>
     </li>
   {{- end}}
   {{- if .Data.RepairWaits}}
@@ -89,7 +89,7 @@
         <strong>Every channel is to be repaired, but there is no ffmpeg</strong>
         <span>Streams play as they are until ffmpeg is installed on the server and Overscan restarts.</span>
       </div>
-      <div class="todo-actions"><a class="button" href="/admin/settings">See Settings</a></div>
+      <div class="todo-actions"><a class="button" href="/admin/settings/playback">See Playback</a></div>
     </li>
   {{- end}}
   {{- if not .Data.Ended.IsZero}}
@@ -99,7 +99,7 @@
         <strong>The household's account has ended</strong>
         <span>Its end date was {{.Data.EndedText}}. Its boxes play nothing, and its Stalker clients are refused, until it has a later end date or none.</span>
       </div>
-      <div class="todo-actions"><a class="button" href="/admin/settings#household">See Settings</a></div>
+      <div class="todo-actions"><a class="button" href="/admin/accounts/1#account-end">Change its end</a></div>
     </li>
   {{- end}}
   {{- if not .Data.Sources}}
@@ -179,9 +179,9 @@
   <section class="card side-card" aria-labelledby="capture-title">
     <span class="tile-icon">{{template "i-capture"}}</span>
     <div>
-      <h2 id="capture-title">Capture log</h2>
-      <p>{{if .Data.Captured}}{{.Data.Captured}} {{plural .Data.Captured "kind"}} of request that Overscan does not support yet.{{else}}No unsupported requests so far.{{end}}</p>
-      <a href="/admin/capture">See the capture log</a>
+      <h2 id="capture-title">Requests not understood</h2>
+      <p>{{if .Data.Captured}}{{.Data.Captured}} {{plural .Data.Captured "kind"}} of request that Overscan does not support yet.{{else}}None so far.{{end}}</p>
+      <a href="/admin/capture">See the requests</a>
     </div>
   </section>
   <section class="card side-card" aria-labelledby="bundle-title">

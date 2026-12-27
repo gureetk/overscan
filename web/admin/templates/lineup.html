@@ -66,7 +66,7 @@
 </div>
 {{template "alerts" .}}
 {{- if and .Data.Locks (not .Data.PINSet)}}
-<p class="alert error locks-notice">The lineup's {{if eq .Data.Locks 1}}lock does{{else}}{{.Data.Locks}} locks do{{end}} nothing until there is a parental PIN. <a href="/admin/settings">Set one in Settings</a>.</p>
+<p class="alert error locks-notice">The lineup's {{if eq .Data.Locks 1}}lock does{{else}}{{.Data.Locks}} locks do{{end}} nothing until there is a parental PIN. <a href="/admin/settings/parental">Set one in Settings</a>.</p>
 {{- end}}
 <div class="lineup">
   <aside class="card groups-panel" aria-labelledby="groups-title">
@@ -268,7 +268,7 @@
           </select>
           <button type="submit" class="primary">Save</button>
         </form>
-        <p class="hint">For the group's channels that say nothing of their own. Never sends them as their sources send them to every device; always transcodes them with the profile for devices that would get them as they are. <a href="/admin/transcoding">Transcoding</a> has the profiles.</p>
+        <p class="hint">For the group's channels that say nothing of their own. Never sends them as their sources send them to every device; always transcodes them with the profile for devices that would get them as they are. <a href="/admin/settings/converting">Converting</a> has the profiles.</p>
       </div>
     </details>
     <a class="button small{{if and .D.Current.OwnGroups (not .G.Categories)}} primary{{end}}" href="{{.D.View.CategoriesURL .G.ID}}">{{template "i-lineup"}}Categories…</a>
@@ -492,7 +492,7 @@
         <option value="{{.Value}}"{{if eq .Value $tv}} selected{{end}}>{{.Label}}</option>
         {{- end}}
       </select>
-      <p class="hint" id="entry-transcode-text">Never sends it as its source sends it to every device, whatever their profiles; always transcodes it with the profile for devices that would get it as it is. It belongs to the channel at its source, so it holds in every lineup. <a href="/admin/transcoding">Transcoding</a> has the profiles.</p>
+      <p class="hint" id="entry-transcode-text">Never sends it as its source sends it to every device, whatever their profiles; always transcodes it with the profile for devices that would get it as it is. It belongs to the channel at its source, so it holds in every lineup. <a href="/admin/settings/converting">Converting</a> has the profiles.</p>
     </div>
     <div class="form-buttons">
       <button type="submit" class="primary">Save</button>

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 {{define "content"}}
-<section class="card narrow">
+<section class="{{if .Session}}card narrow{{else}}sign-in{{end}}">
   <h1>{{.Title}}</h1>
   <p>{{.Data}}</p>
   <p><a href="/admin/">Back to the admin</a></p>

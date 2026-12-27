@@ -27,35 +27,38 @@ func TestTranscodeSetting(t *testing.T) {
 	c, h := ta.withLineup()
 	csrf := h[1]
 	hx := []string{"HX-Request", "true"}
-	settings := func() string { return ta.do("GET", "/admin/settings", nil, c).Body.String() }
+	playback := func() string { return ta.do("GET", "/admin/settings/playback", nil, c).Body.String() }
+	converting := func() string { return ta.do("GET", "/admin/settings/converting", nil, c).Body.String() }
 
 	// Without ffmpeg, or with one that lacks libx264, it cannot.
-	mustContain(t, "the settings without ffmpeg", settings(), `<h2 id="transcode-title">Converting and transcoding</h2>`,
-		"There is no ffmpeg, or no ffprobe, to run, so films and episodes go to boxes as they are.",
+	mustContain(t, "Converting without ffmpeg", converting(), "<h1>Converting</h1>",
+		"This server cannot convert pictures: it lacks an ffmpeg with libx264, so every stream plays as its source sends it.",
 		`<select id="transcode" name="at_once" aria-describedby="transcode-text" disabled>`,
-		`<input class="switch" type="checkbox" id="convert" name="convert" value="1" checked disabled aria-describedby="convert-text">`,
-		`<option value="0" selected>Off</option>`, "Off: films and episodes whose video a box cannot play")
+		`<option value="0" selected>None: it is off</option>`)
+	mustContain(t, "Playback without ffmpeg", playback(), "There is no ffmpeg to run, so streams play as they are.",
+		`<input class="switch" type="checkbox" role="switch" id="convert" name="convert" value="1" checked disabled aria-describedby="convert-text">`)
 	// With ffmpeg and libx264 but no ffprobe, live channels can be
-	// transcoded: the setting is open, and the Transcoding page does not
+	// transcoded: the setting is open, and the Converting page does not
 	// say that the server cannot. Films and episodes still need ffprobe.
 	ta.UseStreams(transcoder{encoder: hub.Encoder{H264: true, ToneMap: true}})
-	mustContain(t, "the settings without ffprobe", settings(), "There is no ffmpeg, or no ffprobe, to run, so films and episodes go to boxes as they are.",
+	page := converting()
+	mustContain(t, "Converting without ffprobe", page, "There is no ffprobe to run, so films and episodes go to boxes as they are.",
 		`<select id="transcode" name="at_once" aria-describedby="transcode-text">`)
-	if page := ta.do("GET", "/admin/transcoding", nil, c).Body.String(); strings.Contains(page, "This server cannot transcode") {
-		t.Errorf("the Transcoding page, with ffmpeg but no ffprobe: %s", page)
+	if strings.Contains(page, "This server cannot convert") {
+		t.Errorf("the Converting page, with ffmpeg but no ffprobe: %s", page)
 	}
 	ta.UseStreams(transcoder{convert: true})
-	mustContain(t, "the settings without libx264", settings(), "This server's ffmpeg has no libx264, so it can convert sound but not transcode video.",
-		`<input class="switch" type="checkbox" id="convert" name="convert" value="1" checked aria-describedby="convert-text">`)
+	mustContain(t, "Converting without libx264", converting(), "it lacks an ffmpeg with libx264")
+	mustContain(t, "Playback without libx264", playback(),
+		`<input class="switch" type="checkbox" role="switch" id="convert" name="convert" value="1" checked aria-describedby="convert-text">`)
 	ta.UseStreams(transcoder{convert: true, encoder: hub.Encoder{H264: true}})
-	mustContain(t, "the settings without zscale", settings(), "This server's ffmpeg has no zscale filter, so HDR video it transcodes comes out washed out.",
+	mustContain(t, "Converting without zscale", converting(), "This server's ffmpeg has no zscale filter, so HDR pictures that it converts come out washed out.",
 		`<select id="transcode" name="at_once" aria-describedby="transcode-text">`)
 
 	ta.UseStreams(transcoder{convert: true, encoder: hub.Encoder{H264: true, ToneMap: true}})
 	rec := ta.do("POST", "/admin/settings/transcode", lineupForm(csrf, "", "at_once", "2"), c, hx...)
-	mustContain(t, "turned on", rec.Body.String(), "This server transcodes up to 2 films at a time whose video a box cannot play.",
-		"ffmpeg can convert sound, transcode with libx264, and map HDR to SDR", `<option value="2" selected>2 at a time</option>`,
-		"come to it as 1080p H.264 that this server's ffmpeg makes as they play, 2 at a time.")
+	mustContain(t, "turned on", rec.Body.String(), "This server converts up to 2 streams at a time with its processor.",
+		"This server converts up to 2 streams at a time, with its processor", `<option value="2" selected>2</option>`)
 	if n, err := ta.st.Transcodes(context.Background()); err != nil || n != 2 {
 		t.Errorf("transcodes %d, %v", n, err)
 	}
@@ -64,7 +67,7 @@ func TestTranscodeSetting(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%q: status %d", bad, rec.Code)
 		}
-		mustContain(t, "a bad choice", rec.Body.String(), "Choose how many films at a time, from none to 3.")
+		mustContain(t, "a bad choice", rec.Body.String(), "Choose how many streams at a time, from none to 3.")
 	}
 	rec = ta.do("POST", "/admin/settings/transcode", lineupForm(csrf, "", "at_once", "0"), c, hx...)
 	mustContain(t, "turned off", rec.Body.String(), "Films whose video a box cannot play go to it as they are.")
@@ -92,7 +95,7 @@ func TestTranscodeSetting(t *testing.T) {
 
 // TestConversionSwitches turns off, and on again, the conversion of films
 // whose sound a box cannot play, and Jellyfin's transcoding of those whose
-// video it cannot (D78), from the Settings page and in the API.
+// video it cannot (D78), from the Playback and Converting pages and in the API.
 func TestConversionSwitches(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, h := ta.withLineup()
@@ -101,20 +104,18 @@ func TestConversionSwitches(t *testing.T) {
 	ta.UseStreams(transcoder{convert: true, encoder: hub.Encoder{H264: true, ToneMap: true}})
 	ctx := context.Background()
 
-	rec := ta.do("GET", "/admin/settings", nil, c)
-	mustContain(t, "at first", rec.Body.String(),
-		`<input class="switch" type="checkbox" id="convert" name="convert" value="1" checked aria-describedby="convert-text">`,
-		`<input class="switch" type="checkbox" id="server-transcode" name="server" value="1" checked aria-describedby="server-transcode-text">`,
-		"goes through ffmpeg, which copies its picture and converts its sound to Dolby Digital.",
-		"A Jellyfin server transcodes its own films and episodes whose video a box cannot play")
+	mustContain(t, "Playback at first", ta.do("GET", "/admin/settings/playback", nil, c).Body.String(),
+		`<input class="switch" type="checkbox" role="switch" id="convert" name="convert" value="1" checked aria-describedby="convert-text">`,
+		"the sound becomes Dolby Digital, and the picture stays as it is.")
+	mustContain(t, "Converting at first", ta.do("GET", "/admin/settings/converting", nil, c).Body.String(),
+		`<input class="switch" type="checkbox" role="switch" id="server-transcode" name="server" value="1" checked aria-describedby="server-transcode-text">`)
 
-	rec = ta.do("POST", "/admin/settings/convert", lineupForm(csrf, ""), c, hx...)
+	rec := ta.do("POST", "/admin/settings/convert", lineupForm(csrf, ""), c, hx...)
 	mustContain(t, "convert off", rec.Body.String(), "Films whose sound or file a box cannot play go to it as they are, from their next start.",
-		`<input class="switch" type="checkbox" id="convert" name="convert" value="1" aria-describedby="convert-text">`,
-		"Off: films and episodes whose sound or file a box cannot play go to it as they are")
+		`<input class="switch" type="checkbox" role="switch" id="convert" name="convert" value="1" aria-describedby="convert-text">`)
 	rec = ta.do("POST", "/admin/settings/server-transcode", lineupForm(csrf, ""), c, hx...)
 	mustContain(t, "server off", rec.Body.String(), "Films of Jellyfin servers whose video a box cannot play go to it as they are, from their next start.",
-		"Off: Jellyfin's films and episodes whose video a box cannot play go to it as they are.")
+		`id="server-transcode" name="server" value="1" aria-describedby`)
 	if on, err := ta.st.ConvertsSound(ctx); err != nil || on {
 		t.Errorf("converts %v, %v", on, err)
 	}

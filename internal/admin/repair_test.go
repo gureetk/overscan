@@ -143,8 +143,8 @@ func TestRepairForms(t *testing.T) {
 		t.Errorf("a bad choice: status %d", rec.Code)
 	}
 
-	// The default, from the Settings page.
-	mustContain(t, "the settings", ta.do("GET", "/admin/settings", nil, c).Body.String(),
+	// The default, from the Playback page.
+	mustContain(t, "the settings", ta.do("GET", "/admin/settings/playback", nil, c).Body.String(),
 		`id="repair-all" name="default" value="1" aria-describedby`, "There is no ffmpeg to run")
 	send("/admin/settings/repair", lineupForm(csrf, "", "default", "1"), "Every channel is repaired now, unless it is set not to be.",
 		`id="repair-all" name="default" value="1" checked aria-describedby`)
@@ -158,9 +158,9 @@ func TestRepairForms(t *testing.T) {
 		t.Error("Delta is repaired with the default off")
 	}
 
-	// HLS too, from the Settings page.
-	mustContain(t, "the settings", ta.do("GET", "/admin/settings", nil, c).Body.String(),
-		`id="repair-hls" name="hls" value="1" aria-describedby`, "Off: a channel whose address is HLS plays as HLS")
+	// HLS too, from the Playback page.
+	mustContain(t, "the settings", ta.do("GET", "/admin/settings/playback", nil, c).Body.String(),
+		`id="repair-hls" name="hls" value="1" aria-describedby`, "Without this, repair cannot reach it.")
 	send("/admin/settings/repair-hls", lineupForm(csrf, "", "hls", "1"),
 		"Repaired channels whose address is HLS are made one stream and repaired, from their next start.",
 		`id="repair-hls" name="hls" value="1" checked aria-describedby`, "comes to boxes as one stream")
@@ -180,6 +180,7 @@ func TestRepairForms(t *testing.T) {
 	}
 	send("/admin/lineup/channels", lineupForm(csrf, "", "action", "repair", "ids", fmt.Sprint(chs["Delta"].ID)))
 	mustContain(t, "the page", ta.do("GET", "/admin/lineup", nil, c).Body.String(), `title="Its stream goes through ffmpeg">`)
-	mustContain(t, "the settings", ta.do("GET", "/admin/settings", nil, c).Body.String(),
-		"only the channels set to be repaired go through ffmpeg", `<i class="dot ok" aria-hidden="true"></i>ffmpeg is ready`)
+	if strings.Contains(ta.do("GET", "/admin/settings/playback", nil, c).Body.String(), "There is no ffmpeg to run") {
+		t.Error("with ffmpeg, the Playback page still says there is none")
+	}
 }

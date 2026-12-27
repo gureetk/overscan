@@ -137,7 +137,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/sources/{id}/move", a.page(a.movePage))
 	mux.Handle("POST /admin/sources/{id}/move", a.pageWithin(maxMoveFormBytes, a.moveForm))
 	mux.Handle("POST /admin/sources/{id}/{action}", a.page(a.sourceAction))
-	mux.Handle("GET /admin/transcoding", a.page(a.transcodingPage))
+	mux.Handle("GET /admin/transcoding", a.page(movedTo("/admin/settings/converting")))
 	mux.Handle("POST /admin/transcoding", a.page(a.addTranscodeProfileForm))
 	mux.Handle("POST /admin/transcoding/live", a.page(a.liveTranscodeForm))
 	mux.Handle("POST /admin/transcoding/films", a.page(a.vodTranscodeForm))
@@ -212,13 +212,14 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/capture", a.page(a.capturePage))
 	mux.Handle("POST /admin/capture/clear", a.page(a.clearCapture))
 	mux.Handle("GET /admin/settings", a.page(a.settingsPage))
+	mux.Handle("GET /admin/settings/{page}", a.page(a.settingsPage))
+	mux.Handle("GET /admin/settings/converting", a.page(a.transcodingPage))
 	mux.Handle("POST /admin/settings/repair", a.page(a.repairForm))
 	mux.Handle("POST /admin/settings/repair-hls", a.page(a.repairHLSForm))
 	mux.Handle("POST /admin/settings/transcode", a.page(a.transcodeForm))
 	mux.Handle("POST /admin/settings/convert", a.page(a.convertForm))
 	mux.Handle("POST /admin/settings/server-transcode", a.page(a.serverTranscodeForm))
 	mux.Handle("POST /admin/settings/pin", a.page(a.pinForm))
-	mux.Handle("POST /admin/settings/expiry", a.page(a.expiryForm))
 	mux.Handle("POST /admin/settings/themes", a.page(a.themeForm))
 	mux.Handle("POST /admin/settings/themes/choose", a.page(a.themeChoiceForm))
 	mux.Handle("POST /admin/settings/themes/{id}/remove", a.page(a.themeRemoveForm))
@@ -231,6 +232,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/settings/tmdb-pictures", a.page(a.tmdbPicturesForm))
 	mux.Handle("POST /admin/settings/recordings", a.page(a.recordingsForm))
 	mux.Handle("POST /admin/settings/recordings/end", a.page(a.recordingEndForm))
+	mux.Handle("GET /admin/recordings", a.page(a.recordingsPage))
 	mux.Handle("POST /admin/recordings/{id}/{action}", a.page(a.recordingAction))
 	mux.Handle("GET /admin/support-bundle", a.page(a.supportBundle))
 	mux.Handle("GET /admin/{$}", a.page(a.home))
@@ -257,29 +259,33 @@ func securityHeaders(h http.Handler) http.Handler {
 // view is what a page template gets.
 type view struct {
 	Title   string
-	Section string              // the part of the admin the page belongs to
+	Section string              // the part of the admin the page belongs to, which says its tab
+	Page    string              // the page, where its tab lists its pages at their side
+	Index   bool                // the page is the tab's first, which on a phone is the list itself
 	Session *store.AdminSession // nil when signed out
 	Version string
 	Error   string // what went wrong with the last action
 	Notice  string // what the last action did
 	Data    any    // the page's own
-	Pending int    // devices waiting for approval, for the rail
-	Uptime  string // how long the server has run, for the rail
+	Pending int    // devices waiting for approval, for the People tab
+	Uptime  string // how long the server has run
 }
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "health", "settings", "transcoding",
+var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "health", "settings", "recordings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
 var pageParts = map[string][]string{"lineup": {"lineup-nav", "replace-form"}, "rules": {"lineup-nav"}, "library": {"replace-form"},
-	"accounts": {"account-parts"}, "account": {"account-parts"}, "own-channel": {"own-parts"}, "own-block": {"own-parts"}}
+	"accounts": {"account-parts"}, "account": {"account-parts"}, "own-channel": {"own-parts"}, "own-block": {"own-parts"},
+	"settings": {"settings-side"}, "transcoding": {"settings-side"}, "capture": {"settings-side"}, "password": {"settings-side"}}
 
 func (a *Admin) parsePages() map[string]*template.Template {
 	funcs := template.FuncMap{"asset": a.assetPath, "csrfHeaders": csrfHeaders, "ago": ago, "dict": dict, "count": count, "plural": plural, "initial": initial, "size": sizeText,
 		"sub": func(a, b int) int { return a - b }, "abs": func(n int) int { return max(n, -n) }, "inc": func(n int) int { return n + 1 },
-		"orderText": orderText}
+		"orderText": orderText, "tabs": func() []tab { return tabs }, "settingsPages": func() []settingsPage { return settingsPages },
+		"at": func(t time.Time, layout string) string { return t.Local().Format(layout) }}
 	pages := map[string]*template.Template{}
 	for _, name := range pageNames {
 		files := []string{"admin/templates/layout.html", "admin/templates/" + name + ".html"}

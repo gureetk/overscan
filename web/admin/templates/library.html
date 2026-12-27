@@ -10,7 +10,7 @@
 <div id="library-main">
 {{template "alerts" .}}
 {{- if and .Data.Locks (not .Data.PINSet)}}
-<p class="alert error locks-notice">The {{if eq .Data.Locks 1}}lock on a shelf or a title does{{else}}{{.Data.Locks}} locks on shelves and titles do{{end}} nothing until there is a parental PIN. <a href="/admin/settings">Set one in Settings</a>.</p>
+<p class="alert error locks-notice">The {{if eq .Data.Locks 1}}lock on a shelf or a title does{{else}}{{.Data.Locks}} locks on shelves and titles do{{end}} nothing until there is a parental PIN. <a href="/admin/settings/parental">Set one in Settings</a>.</p>
 {{- end}}
 <div class="lineup library">
   <aside class="card groups-panel" aria-labelledby="shelves-title">
@@ -131,7 +131,7 @@
             </select>
             <button type="submit" name="action" value="transcode" class="primary">Set</button>
           </div>
-          <p class="hint">Never: this server does not transcode their video, even where a box may not play it. Always: the boxes, the players and the Stalker clients get them transcoded with the profile, whether or not they could play them as they are. A series' episodes follow it. <a href="/admin/transcoding">Transcoding</a> has the profiles.</p>
+          <p class="hint">Never: this server does not transcode their video, even where a box may not play it. Always: the boxes, the players and the Stalker clients get them transcoded with the profile, whether or not they could play them as they are. A series' episodes follow it. <a href="/admin/settings/converting">Converting</a> has the profiles.</p>
         </div>
       </details>
       <button type="reset" class="icon untick" aria-label="Untick all" title="Untick all">{{template "i-close"}}</button>
@@ -207,7 +207,7 @@
           </select>
           <button type="submit" class="primary">Save</button>
         </form>
-        <p class="hint">For the shelf's titles that say nothing of their own. Never: this server does not transcode their video. Always: the boxes, the players and the Stalker clients get them transcoded with the profile, whether or not they could play them as they are. <a href="/admin/transcoding">Transcoding</a> has the profiles.</p>
+        <p class="hint">For the shelf's titles that say nothing of their own. Never: this server does not transcode their video. Always: the boxes, the players and the Stalker clients get them transcoded with the profile, whether or not they could play them as they are. <a href="/admin/settings/converting">Converting</a> has the profiles.</p>
       </div>
     </details>
   </div>

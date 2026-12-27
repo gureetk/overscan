@@ -157,7 +157,7 @@ func importNotice(got []store.LineupImport) string {
 	}
 	if left.Transcodes > 0 {
 		text += " " + count(left.Transcodes) + " " + plural(left.Transcodes, "group") + " named a profile that this server lacks, and " +
-			map[bool]string{true: "is", false: "are"}[left.Transcodes == 1] + " transcoded as needed: make the profile on the Transcoding page, and choose it again."
+			map[bool]string{true: "is", false: "are"}[left.Transcodes == 1] + " transcoded as needed: make the profile under Converting, in Settings, and choose it again."
 	}
 	if left.Logos > 0 {
 		text += " " + count(left.Logos) + " " + plural(left.Logos, "channel") + " had a logo from a logo pack that this server lacks, or that lacks it, and " +
