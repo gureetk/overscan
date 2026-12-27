@@ -107,7 +107,15 @@ servers and Stalker portals can take TMDB's pictures where theirs are missing,
 do not load or are placeholders; and a source's channels can move to another
 provider's sources, keeping their numbers, groups and favourites.
 
-The pre-releases of 1.5.0 add channels of the household's own: each plays the
+The pre-releases of 2.0.0 hold everything that those of 1.3, 1.4 and 1.5 added,
+and a new admin. Its seven tabs are arranged by what a household has and who
+gets it. It has a TV guide that records a programme, every week or as a whole
+series; one search from every page; rules that show what they will do before
+they are saved; an *Undo* for a change to many channels at once; backups that
+the page makes, schedules and puts back; and *Watch here*, which plays a channel
+or a film in the browser.
+
+The pre-releases of 1.5.0 added channels of the household's own: each plays the
 films and series picked for it from Jellyfin and Plex servers and folders, in
 order and around the clock, with a guide a week ahead, as one stream that one
 transcode makes for every screen on it, only while someone watches

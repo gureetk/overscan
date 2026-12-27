@@ -720,7 +720,32 @@ A household makes channels of its own from its libraries: each plays the films a
 - a file that cannot be read gives the card for its time, and the channel goes on;
 - and memory stays within section 15's budgets, with a channel's ffmpeg measured and written down.
 
-*Status:* planned in detail (D157, D158). Its first phase, a channel that plays what is picked, in order, is in place (v1.5.0-alpha.1, D161), and so are its second, the guide and a schedule that keeps its place (v1.5.0-alpha.2, D162), and its third, orders and blocks by time of day (v1.5.0-alpha.4, D163). v1.5.0-alpha.3 fixes what was built of M10, M11 and M12 before it.
+*Status:* planned in detail (D157, D158). Its first phase, a channel that plays what is picked, in order, is in place (v1.5.0-alpha.1, D161), and so are its second, the guide and a schedule that keeps its place (v1.5.0-alpha.2, D162), and its third, orders and blocks by time of day (v1.5.0-alpha.4, D163). v1.5.0-alpha.3 fixes what was built of M10, M11 and M12 before it. The fixes of the audits, the posters and the logo packs followed, to v1.5.0-alpha.12. v1.5.0 was not published: what is in place goes into v2.0.0, and the phases that are left come after it (D202).
+
+### M13: The admin's second look (L), ending in v2.0.0
+The admin is arranged by what a household has and who gets it, not by how Overscan is built, and does what its pages could only point at before (D187).
+
+- **A look of its own,** after a TV listing: seven tabs along the top, plain pages, and channels, films and people as lists with what is open of them beside the list (D187).
+- **Seven tabs:** *Home*, with what needs the household and what is on (D189); *Channels*, a playlist at a time (D188); *Library* (D192); *Recordings*; *People*, with their devices and apps (D190); *Sources*, with the guides and the logo packs (D191); and *Settings*.
+- **What is new in them:**
+  - names and failover for each category of a playlist (D186);
+  - a TV guide that records a programme (D193), every week or as a whole series (D194);
+  - one search from every page (D195);
+  - what a rule would do, before it is saved (D196);
+  - *Undo* for a change to many at once (D197);
+  - backups made, scheduled, downloaded and put back (D198);
+  - old recordings that make room for new ones (D199);
+  - first steps on a new server (D200);
+  - and *Watch here*, a channel or a film in the page (D201).
+
+*Done when:*
+- a household upgraded from v1.2.0 or from a pre-release since finds everything that it set up, and each of the admin's old addresses leads to where that page went;
+- each page works with a keyboard, on a phone, in the light and in the dark, and without a script wherever a form can do its work;
+- a new server gets from its password to a channel on a TV by what *Home* says alone;
+- a change to many channels, categories, rules or titles can be taken back;
+- and the box's page, the Stalker API, the outputs and the admin API answer as before, with additions.
+
+*Status:* built; its pre-releases are `v2.0.0-alpha.N`.
 
 ---
 
@@ -921,6 +946,8 @@ The reasons behind each decision are in [`decisions.md`](decisions.md).
 - M12 makes channels of the household's own from its libraries, which play films and series around the clock, with a guide, through every output; Overscan still reads what other makers of such channels publish (D157).
 - A channel of the household's own plays on a clock, only while someone watches, as one transcode in one form that all its screens share; providers' films cannot be picked for it (D158).
 - v1.4.0 was not published either; M10 and M11 are released with M12 in v1.5.0, whose pre-releases hold all three (D160).
+- The admin has seven tabs, and a playlist, its categories, people and their devices in place of lineups, groups, accounts and lists of devices, in its pages alone (D187 to D192).
+- v1.5.0 was not published either; v2.0.0 holds M10, M11, what is built of M12, and the admin's second look (D202).
 - The reference client reads Overscan through the Xtream output, without a source type of Overscan's own (open question 2).
 - HDHomeRun emulation waits in the backlog (open question 6).
 
@@ -991,7 +1018,7 @@ Dispatcharr and m3u-editor already import M3U and Xtream and publish M3U, XMLTV,
 
 ## 22. Backlog (after 1.0)
 
-**First: M12** (section 14, D157): channels of the household's own, made from its libraries, under way since v1.5.0-alpha.1. M8 to M11, which came first after 1.0 (D132), are built.
+**First: the rest of M12** (section 14, D157): filler between the programmes of the household's own channels, a channel's mark on its picture, and starting a programme over. M8 to M11, which came first after 1.0 (D132), and M13, the admin's second look, are built.
 
 Then, in no set order: radio and audio clubs · weather and widgets · app launcher · DVB tuner sources · HDHomeRun emulation · multi-room resume · recordings sharing · `/metrics` and Prometheus dashboards · a script for the Proxmox host that makes the container · plugin system · translations · a native integration with the reference client · Ministra-style management REST (moved from M5) · Schedules Direct as a guide source, with the user's own subscription · NVIDIA graphics for transcoding · moving a stream that plays to a backup without the player asking again · HLS for films and episodes, which players seek in by time at a variable rate, beside D151's MPEG-TS at a constant rate · pausing and going back in a live channel over HLS, with a playlist over the pause buffer (D92) · an adaptive ladder of HLS renditions of one channel · HLS of channels whose sources send HLS through the shared tuner, so that their players share one connection too (D153) · for channels of the household's own (D157): breaks within a programme, at its chapter marks; picks by genre or year, and media servers' collections; music and music videos; subtitles drawn into the picture; and files sent as they are where a channel's files are alike.
 
