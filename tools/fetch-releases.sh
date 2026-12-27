@@ -24,7 +24,8 @@ trap 'rm -rf "$work"' EXIT
 # without a pre-release's suffix.
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
 
-# Published releases, newest first, each with whether it is a pre-release.
+# Published releases, each with whether it is a pre-release. GitHub lists them
+# in an order of its own, not by version: v1.5.0-alpha.9 before alpha.12.
 gh api --paginate "repos/$repo/releases?per_page=100" \
 	--jq '.[] | select(.draft | not) | "\(.tag_name) \(.prerelease)"' >"$work/releases"
 
@@ -43,7 +44,7 @@ if [ "${#tags[@]}" -eq 0 ]; then
 	echo "fetch-releases.sh: $repo has no full release from v$first on" >&2
 	exit 1
 fi
-pre=$(awk '$2 == "true" {print $1; exit}' "$work/releases")
+pre=$(awk '$2 == "true" {print $1}' "$work/releases" | sort -V | tail -n 1)
 if [ -n "$pre" ]; then
 	base=${pre#v}
 	base=${base%%-*}
