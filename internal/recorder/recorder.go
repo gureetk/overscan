@@ -65,6 +65,8 @@ type Recorder struct {
 	dir   string
 	now   func() time.Time
 
+	room sync.Mutex // held while old recordings make room
+
 	mu      sync.Mutex
 	running map[int64]context.CancelFunc
 	wg      sync.WaitGroup
@@ -264,7 +266,7 @@ func (r *Recorder) start(ctx context.Context, rec store.Recording, limit int64) 
 	until := r.until(ctx, rec)
 	r.log.Info("a recording began", "title", rec.Title, "channel", rec.Channel,
 		"until", until.UTC().Format(time.DateTime))
-	r.run(ctx, rec, entry, r.fileFor(f, limit, used), false, until)
+	r.run(ctx, rec, entry, r.fileFor(ctx, f, limit, used), false, until)
 }
 
 // create makes the file that a recording is written to, and returns it with
@@ -329,12 +331,13 @@ func (r *Recorder) resume(ctx context.Context, rec store.Recording, limit int64)
 	until := r.until(ctx, rec)
 	r.log.Info("a recording goes on after the server's restart", "title", rec.Title, "channel", rec.Channel,
 		"until", until.UTC().Format(time.DateTime))
-	r.run(ctx, rec, entry, r.fileFor(f, limit, used), true, until)
+	r.run(ctx, rec, entry, r.fileFor(ctx, f, limit, used), true, until)
 }
 
 // ready checks that a recording can be made: that its account has not
 // ended (D95), that its channel is still in the lineup, that its account
-// uses one of the channel's sources (D114), and that the folder has room.
+// uses one of the channel's sources (D114), and that the folder has room,
+// for which old recordings may go (D199).
 // It returns the channel, the room the folder's files take, and why the
 // recording cannot be made, or an error that a later look may not have.
 func (r *Recorder) ready(ctx context.Context, rec store.Recording, limit int64) (store.PlayableEntry, int64, string, error) {
@@ -360,7 +363,7 @@ func (r *Recorder) ready(ctx context.Context, rec store.Recording, limit int64) 
 	if err := os.MkdirAll(r.dir, 0o750); err != nil {
 		return entry, 0, "the recordings folder cannot be made: " + err.Error(), nil
 	}
-	used, err := folderSize(r.dir)
+	used, err := r.makeRoom(ctx, limit)
 	if err != nil {
 		return entry, 0, "the recordings folder cannot be read: " + err.Error(), nil
 	}
@@ -425,11 +428,11 @@ func (r *Recorder) until(ctx context.Context, rec store.Recording) time.Time {
 }
 
 // fileFor returns f as a recording's file, which stops taking bytes once
-// the folder's files take limit.
-func (r *Recorder) fileFor(f *os.File, limit, used int64) *file {
-	return &file{f: f, room: limit - used, full: func() bool {
-		n, err := folderSize(r.dir)
-		return err == nil && n >= limit
+// the folder's files take limit, and no old recording may go (D199).
+func (r *Recorder) fileFor(ctx context.Context, f *os.File, limit, used int64) *file {
+	return &file{f: f, room: limit - used, left: func() (int64, error) {
+		n, err := r.makeRoom(ctx, limit)
+		return limit - n, err
 	}}
 }
 
@@ -592,31 +595,35 @@ func (r *Recorder) finish(ctx context.Context, rec store.Recording, name, why st
 
 // file is a recording's file, which stops taking bytes once the folder's
 // room is used: the room it had at its start, and, as recordings made at
-// the same time share it, the folder's size each checkEvery bytes.
+// the same time share it, what the folder has left each checkEvery bytes,
+// and once that is used.
 type file struct {
 	f     *os.File
-	room  int64
-	full  func() bool // whether the folder has no room left; nil in tests
+	room  int64                 // how many bytes it may hold
+	left  func() (int64, error) // the room that the folder has left; nil in tests
 	n     int64
-	check int64 // when to look at the folder's size again
+	check int64 // when to look at the folder's room again
 	over  bool
 	err   error
 }
 
 // checkEvery is how many bytes a recording writes between looks at the
-// folder's size.
+// folder's room.
 const checkEvery = 64 << 20
 
 func (o *file) Write(p []byte) (int, error) {
 	if o.over || o.err != nil {
 		return 0, errors.New("the recording stopped")
 	}
-	if o.n+int64(len(p)) > o.room || (o.full != nil && o.n >= o.check && o.full()) {
+	if o.left != nil && (o.n >= o.check || o.n+int64(len(p)) > o.room) {
+		if left, err := o.left(); err == nil {
+			o.room = o.n + max(0, left)
+		}
+		o.check = o.n + checkEvery
+	}
+	if o.n+int64(len(p)) > o.room {
 		o.over = true
 		return 0, errors.New("the recordings folder is full")
-	}
-	if o.n >= o.check {
-		o.check = o.n + checkEvery
 	}
 	n, err := o.f.Write(p)
 	o.n += int64(n)

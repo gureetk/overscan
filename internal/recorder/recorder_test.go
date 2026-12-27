@@ -486,9 +486,9 @@ func TestFileRoom(t *testing.T) {
 	}
 
 	// Recordings made at the same time share the folder's room: each looks
-	// at its size as it goes.
-	looks, full := 0, false
-	o = &file{f: f, room: 1 << 40, full: func() bool { looks++; return full }}
+	// at what is left as it goes.
+	looks, left := 0, int64(1<<40)
+	o = &file{f: f, room: left, left: func() (int64, error) { looks++; return left, nil }}
 	chunk := make([]byte, 1<<20)
 	for range 2 * checkEvery / len(chunk) {
 		if _, err := o.Write(chunk); err != nil {
@@ -498,7 +498,7 @@ func TestFileRoom(t *testing.T) {
 	if looks != 2 {
 		t.Errorf("%d looks at the folder in %d bytes", looks, o.n)
 	}
-	full = true
+	left = 0
 	for o.n < 3*checkEvery {
 		if _, err := o.Write(chunk); err != nil {
 			break
@@ -506,6 +506,21 @@ func TestFileRoom(t *testing.T) {
 	}
 	if !o.over || o.n != 2*checkEvery {
 		t.Errorf("a full folder: over %v at %d bytes", o.over, o.n)
+	}
+
+	// Once its room is used, it looks whether the folder has more, as when
+	// an old recording went.
+	left = 1 << 20
+	o = &file{f: f, room: 1 << 20, left: func() (int64, error) { return left, nil }}
+	o.check = checkEvery
+	for range 2 {
+		if _, err := o.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left = -1
+	if _, err := o.Write(chunk); err == nil || !o.over || o.n != 2<<20 {
+		t.Errorf("no more room: over %v at %d bytes", o.over, o.n)
 	}
 }
 

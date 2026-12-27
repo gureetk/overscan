@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,6 +27,7 @@ type fakeRecorder struct {
 	cancelled []int64
 	changed   int
 	woken     int
+	used      int64        // the room taken, 3 MB unless it is set
 	st        *store.Store // what RepeatFrom schedules in
 }
 
@@ -38,7 +40,7 @@ func (f *fakeRecorder) RepeatFrom(ctx context.Context, repeat store.RecordingRep
 }
 
 func (f *fakeRecorder) Dir() string { return f.dir }
-func (f *fakeRecorder) Used() int64 { return 3 << 20 }
+func (f *fakeRecorder) Used() int64 { return cmp.Or(f.used, 3<<20) }
 func (f *fakeRecorder) Cancel(id int64) bool {
 	f.cancelled = append(f.cancelled, id)
 	return true

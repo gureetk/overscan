@@ -141,6 +141,9 @@ type Recording struct {
 	// RepeatID is the repeat that scheduled it, 0 for one that somebody
 	// asked for by itself (D194, schema 70).
 	RepeatID int64
+	// Keep is set for one that is not deleted to make room for others
+	// (D199, schema 71).
+	Keep bool
 }
 
 // Exact reports whether a recording runs exactly from its start to its
@@ -157,13 +160,15 @@ func (r Recording) Kept() bool {
 // ErrRecorded says that a programme to come has been recorded already.
 var ErrRecorded = errors.New("store: recorded already")
 
-const recordingColumns = `id, account_id, device_id, entry_id, channel, title, start, stop, state, file, size, error, created_at, dir, until_stopped, timed, repeat_id`
+const recordingColumns = `id, account_id, device_id, entry_id, channel, title, start, stop, state, file, size, error, created_at, dir, until_stopped, timed, repeat_id, keep`
 
-func scanRecording(row rowScanner) (Recording, error) {
+// scanRecording reads recordingColumns, and what else the query has after
+// them.
+func scanRecording(row rowScanner, more ...any) (Recording, error) {
 	var r Recording
 	var start, stop, created int64
-	err := row.Scan(&r.ID, &r.AccountID, &r.DeviceID, &r.EntryID, &r.Channel, &r.Title, &start, &stop, &r.State,
-		&r.File, &r.Size, &r.Error, &created, &r.Dir, &r.UntilStopped, &r.Timed, &r.RepeatID)
+	err := row.Scan(append([]any{&r.ID, &r.AccountID, &r.DeviceID, &r.EntryID, &r.Channel, &r.Title, &start, &stop, &r.State,
+		&r.File, &r.Size, &r.Error, &created, &r.Dir, &r.UntilStopped, &r.Timed, &r.RepeatID, &r.Keep}, more...)...)
 	r.Start, r.Stop, r.CreatedAt = time.Unix(start, 0), time.Unix(stop, 0), time.Unix(created, 0)
 	return r, err
 }

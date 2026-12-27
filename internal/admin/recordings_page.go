@@ -29,6 +29,7 @@ type recordingRow struct {
 	store.Recording
 	For    string // the device that asked for it, or the account
 	Repeat string // "every week" or "whole series" for one of a recording that repeats
+	Seen   bool   // somebody watched it to the end
 	now    time.Time
 }
 
@@ -85,6 +86,44 @@ func (r recordingRow) Trouble() string {
 	return "Cut short: " + r.Error
 }
 
+// Fate says what holds for one that was made: that somebody watched it, and
+// that it is kept, or "".
+func (r recordingRow) Fate() string {
+	switch {
+	case r.File == "":
+		return ""
+	case r.Seen && r.Keep:
+		return "Watched, and kept"
+	case r.Seen:
+		return "Watched"
+	case r.Keep:
+		return "Kept"
+	}
+	return ""
+}
+
+// goneRow is a recording that was deleted to make room, as the page names
+// it.
+type goneRow struct {
+	store.GoneRecording
+	now time.Time
+}
+
+// Text says what it was, and when and why it went.
+func (g goneRow) Text() string {
+	text := dayText(g.Start, g.now) + " from " + g.Channel
+	if g.Watched {
+		text += ", watched"
+	} else {
+		text += ", not watched to the end"
+	}
+	return text + ". Deleted " + whenText(g.At, g.now) + "."
+}
+
+// shownGone is how many of the recordings deleted to make room the page
+// names.
+const shownGone = 20
+
 // recordingsData is what the Recordings page shows.
 type recordingsData struct {
 	CanRecord bool   // this server records programmes
@@ -96,10 +135,13 @@ type recordingsData struct {
 	Upcoming  []recordingRow
 	Repeats   []repeatRow
 	Recent    []recordingRow
+	Full      string    // what happens when they take all their room (D199)
+	Stuck     bool      // they take it, and nothing goes to make some
+	Gone      []goneRow // those that went to make room
 }
 
-// Full reports whether the recordings take all their room.
-func (d recordingsData) Full() bool { return d.Cap > 0 && d.Used >= int64(d.Cap)<<30 }
+// Goes reports whether old recordings go when there is no room.
+func (d recordingsData) Goes() bool { return d.Full != store.RecordingsFullStop }
 
 // UsedPercent is how much of the room is used, to 100.
 func (d recordingsData) UsedPercent() int {
@@ -149,8 +191,26 @@ func (a *Admin) recordingsData(ctx context.Context) (recordingsData, error) {
 	if d.Hours, err = a.store.RecordingHours(ctx); err != nil {
 		return d, err
 	}
+	if d.Full, err = a.store.RecordingsFull(ctx); err != nil {
+		return d, err
+	}
+	now := a.now()
 	if a.recorder != nil {
 		d.CanRecord, d.Dir, d.Used = true, a.recorder.Dir(), a.recorder.Used()
+		if d.Stuck, err = a.recordingsStuck(ctx, d.Cap, d.Used, now); err != nil {
+			return d, err
+		}
+	}
+	gone, err := a.store.GoneRecordings(ctx, now, shownGone)
+	if err != nil {
+		return d, err
+	}
+	for _, g := range gone {
+		d.Gone = append(d.Gone, goneRow{g, now})
+	}
+	seen, err := a.watchedRecordings(ctx)
+	if err != nil {
+		return d, err
 	}
 	upcoming, err := a.store.Recordings(ctx, shownRecordings, store.RecordingScheduled, store.RecordingRecording)
 	if err != nil {
@@ -172,7 +232,6 @@ func (a *Admin) recordingsData(ctx context.Context) (recordingsData, error) {
 	for _, acct := range accounts {
 		names[acct.ID] = acct.Name
 	}
-	now := a.now()
 	if d.Repeats, err = a.repeatRows(ctx, names, now); err != nil {
 		return d, err
 	}
@@ -183,7 +242,7 @@ func (a *Admin) recordingsData(ctx context.Context) (recordingsData, error) {
 	rows := func(recs []store.Recording) []recordingRow {
 		out := make([]recordingRow, len(recs))
 		for i, rec := range recs {
-			out[i] = recordingRow{Recording: rec, For: devices[rec.DeviceID], Repeat: kinds[rec.RepeatID], now: now}
+			out[i] = recordingRow{Recording: rec, For: devices[rec.DeviceID], Repeat: kinds[rec.RepeatID], Seen: seen[rec.ID], now: now}
 			if out[i].For == "" {
 				out[i].For = names[rec.AccountID]
 			}
@@ -192,6 +251,29 @@ func (a *Admin) recordingsData(ctx context.Context) (recordingsData, error) {
 	}
 	d.Upcoming, d.Recent = rows(upcoming), rows(recent)
 	return d, nil
+}
+
+// watchedRecordings returns the IDs of the recordings that somebody has
+// watched to the end.
+func (a *Admin) watchedRecordings(ctx context.Context) (map[int64]bool, error) {
+	if a.recorder == nil {
+		return nil, nil
+	}
+	return a.store.WatchedRecordings(ctx, a.recorder.Dir())
+}
+
+// recordingsStuck reports whether the recordings take all of their room, gb
+// gigabytes, and no old one may go to make some.
+func (a *Admin) recordingsStuck(ctx context.Context, gb int, used int64, now time.Time) (bool, error) {
+	if gb == 0 || used < int64(gb)<<30 {
+		return false, nil
+	}
+	full, err := a.store.RecordingsFull(ctx)
+	if err != nil {
+		return false, err
+	}
+	spare, err := a.store.SpareRecordings(ctx, a.recorder.Dir(), full, now)
+	return len(spare) == 0, err
 }
 
 // recordingsPage shows the Recordings page.

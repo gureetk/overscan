@@ -549,6 +549,7 @@ input.switch:checked::before { transform: translateX(1.125rem); }
 .stack button { align-self: flex-start; margin-top: 1rem; }
 .stack input, .stack select { width: 100%; }
 .stack .num-input { width: 8rem; }
+.stack + .stack { margin-top: 1rem; }
 .stack label.check input { width: 1.125rem; }
 .row-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; margin: 0; }
 .row-form input:not([type="checkbox"]) { flex: 1 1 10rem; min-width: 0; }
@@ -678,6 +679,8 @@ table.list { width: 100%; border-collapse: collapse; }
 .facts-list dd.warn { color: var(--warn); }
 .facts-list + h2, form + .panel.backups { margin-top: 2rem; }
 .settings > .page-head > div:not(:only-child) { flex: 1 1 18rem; }
+.gone { margin-top: 0.75rem; }
+.gone > li + li { margin-top: 0.75rem; }
 .backup-rows { margin: 0; padding: 0; list-style: none; }
 .backup-rows > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
 .backup-rows p { margin: 0.125rem 0 0; color: var(--text2); font-size: 0.9375rem; overflow-wrap: anywhere; }

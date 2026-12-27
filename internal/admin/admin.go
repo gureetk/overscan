@@ -281,6 +281,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/settings/tmdb", a.page(a.tmdbForm))
 	mux.Handle("POST /admin/settings/tmdb-pictures", a.page(a.tmdbPicturesForm))
 	mux.Handle("POST /admin/settings/recordings", a.page(a.recordingsForm))
+	mux.Handle("POST /admin/settings/recordings/full", a.page(a.recordingsFullForm))
 	mux.Handle("POST /admin/settings/recordings/end", a.page(a.recordingEndForm))
 	mux.Handle("GET /admin/recordings", a.page(a.recordingsPage))
 	mux.Handle("POST /admin/recordings/{id}/{action}", a.page(a.recordingAction))

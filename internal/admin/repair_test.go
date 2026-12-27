@@ -49,7 +49,7 @@ func TestRepairInTheAPI(t *testing.T) {
 	settings := func(rec *httptest.ResponseRecorder) (bool, bool) {
 		var got map[string]any
 		err := json.Unmarshal(rec.Body.Bytes(), &got)
-		return got["repair_default"] == true, err == nil && rec.Code == http.StatusOK && len(got) == 25 && got["gpu_transcodes"] == 2.0 &&
+		return got["repair_default"] == true, err == nil && rec.Code == http.StatusOK && len(got) == 26 && got["recordings_full"] == "stop" && got["gpu_transcodes"] == 2.0 &&
 			got["backup_every"] == "never" && got["backup_keep"] == 7.0 &&
 			got["outputs"] == false && fmt.Sprint(got["live_transcode"]) == "map[mode:as_needed profile:<nil>]" &&
 			fmt.Sprint(got["vod_transcode"]) == "map[mode:as_needed profile:<nil>]" && got["outputs_anywhere"] == false && got["guide_placeholders"] == 0.0 &&
