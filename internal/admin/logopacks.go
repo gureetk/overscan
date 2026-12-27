@@ -64,6 +64,19 @@ func (a *Admin) channelLogo(w http.ResponseWriter, r *http.Request, _ store.Admi
 	a.channelLogos(w, r)
 }
 
+// UseTitlePosters gives the admin what serves the posters of films and
+// series, for its pages; what artwork.TitlePosters does.
+func (a *Admin) UseTitlePosters(serve http.HandlerFunc) { a.titlePosters = serve }
+
+// titlePoster serves a title's poster, whether or not devices see it.
+func (a *Admin) titlePoster(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {
+	if a.titlePosters == nil {
+		http.NotFound(w, r)
+		return
+	}
+	a.titlePosters(w, r)
+}
+
 // packPath returns the path of a pack's file, which the store keeps as its
 // place in the folder of packs.
 func (a *Admin) packPath(file string) string {

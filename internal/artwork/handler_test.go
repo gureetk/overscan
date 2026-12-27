@@ -135,6 +135,64 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+// TestTitlePosters gives the admin's pages the poster of every title that
+// they list, hidden ones too, which devices are not given (D192).
+func TestTitlePosters(t *testing.T) {
+	p := newProvider(t)
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), store.FileName), quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	st.UseKey(secrets.NewRandomBox())
+	src, err := st.AddSource(ctx, source.Settings{Name: "main", Type: source.TypeXtream, URL: "http://provider.example", Username: "u", Password: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ApplyLibrary(ctx, src, store.KindMovie, nil, []store.LibraryTitle{
+		{Key: "1", Name: "The Long Field", Poster: p.URL + "/logo.png"}, {Key: "2", Name: "Paper Lanterns"}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	titles, _, err := st.AdminTitles(ctx, store.TitleQuery{Kind: store.KindMovie}, 0, 10)
+	if err != nil || len(titles) != 2 {
+		t.Fatalf("titles %+v, %v", titles, err)
+	}
+	lanterns, field := titles[0].ID, titles[1].ID
+	if _, err := st.SetTitlesHidden(ctx, []int64{field}, true); err != nil {
+		t.Fatal(err)
+	}
+	cache := New(t.TempDir(), quiet(), "test")
+	mux := http.NewServeMux()
+	mux.Handle("GET /admin/library/posters/{id}/{key}", TitlePosters(st, cache, quiet()))
+	mux.Handle("/", Handler(st, cache, quiet()))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	for path, want := range map[string]int{
+		AdminPosterPath(field, p.URL+"/logo.png"):                      http.StatusOK,
+		TitlePath(PosterKind, field, p.URL+"/logo.png"):                http.StatusNotFound,
+		AdminPosterPath(field, "http://elsewhere.example/old.png"):     http.StatusNotFound,
+		fmt.Sprintf("/admin/library/posters/%d/%s", lanterns, Key("")): http.StatusNotFound,
+		"/admin/library/posters/999999/" + Key(p.URL+"/logo.png"):      http.StatusNotFound,
+		"/admin/library/posters/x/y":                                   http.StatusNotFound,
+	} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d, want %d", path, resp.StatusCode, want)
+		}
+		if kept := resp.Header.Get("Cache-Control"); want == http.StatusOK && !strings.HasPrefix(kept, "private, ") {
+			t.Errorf("%s: kept as %q", path, kept)
+		}
+	}
+	if path := AdminPosterPath(1, ""); path != "" {
+		t.Errorf("the path of no poster: %q", path)
+	}
+}
+
 // A source kept to public addresses (D121) has no logo fetched from the
 // server's own networks, such as the fixture's provider on the loopback
 // address.

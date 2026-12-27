@@ -794,8 +794,8 @@ func TestSourceLibraryOnItsPage(t *testing.T) {
 		t.Fatalf("add: status %d, %s", rec.Code, rec.Body)
 	}
 	mustContain(t, "not read", ta.do("GET", sourcePath(added.ID), nil, c).Body.String(),
-		`<th scope="row">Films</th>`, "Overscan reads them when somebody first opens Movies on a TV.",
-		`<th scope="row">Series</th>`, "Overscan reads them when somebody first opens Series on a TV.")
+		`<th scope="row">Films</th>`, "Overscan reads them when somebody first opens Movies on a TV, or the Library here.",
+		`<th scope="row">Series</th>`, "Overscan reads them when somebody first opens Series on a TV, or the Library here.")
 
 	ctx := context.Background()
 	if _, err := ta.st.ApplyLibrary(ctx, added.ID, store.KindMovie, nil, []store.LibraryTitle{
@@ -877,7 +877,7 @@ func TestJellyfinSourceForm(t *testing.T) {
 	body = ta.do("GET", path, nil, c).Body.String()
 	mustContain(t, "its page", body, "A Jellyfin server.", "Check it now",
 		`<span class="line-name">Server</span><span class="line-text">jellyfin.example:8096</span>`, `<option value="0" selected>No limit</option>`,
-		"Overscan reads them when somebody first opens Movies on a TV.",
+		"Overscan reads them when somebody first opens Movies on a TV, or the Library here.",
 		"Its films and series leave the boxes, with how far each profile got in them.")
 	mustNotContain(t, "its page", body, key, `<th scope="row">Channels</th>`, `<th scope="row">Guide</th>`, "Channel numbers", "A new category",
 		"Read it again", "Anna")
@@ -1135,7 +1135,7 @@ func TestStalkerSourceForm(t *testing.T) {
 	body = ta.do("GET", path, nil, c).Body.String()
 	mustContain(t, "its page", body, "A Stalker portal.", `<span class="line-name">Portal</span><span class="line-text">portal.example</span>`,
 		"The subscription is good until 12 March 2027.", "0 read so far", "A page at a time, as TVs browse them.",
-		"Overscan reads them when somebody first opens Series on a TV.")
+		"Overscan reads them when somebody first opens Series on a TV, or the Library here.")
 	mustNotContain(t, "its page", body, "Catch-up times")
 	page := ta.do("GET", path+"/login", nil, c).Body.String()
 	mustContain(t, "the change page", page, "Saved: portal.example. Enter only what changes",

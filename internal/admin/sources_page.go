@@ -516,7 +516,7 @@ func (d sourcePage) libraryRow(row *bringRow, b bringSummary) {
 	case b.OnlyTicked && b.Ticked == 0 && read.Titles == 0:
 		row.Text, row.Note = "None yet", "It brings only the categories that you tick."
 	case read.ReadAt.IsZero():
-		row.Text, row.Note = "Not read yet", "Overscan reads them when somebody first opens "+screen+" on a TV."
+		row.Text, row.Note = "Not read yet", "Overscan reads them when somebody first opens "+screen+" on a TV, or the Library here."
 	case d.IsStalker():
 		// A portal's are read a page at a time as boxes browse them (D77).
 		row.Text, row.Note = count(read.Titles)+" read so far", "A page at a time, as TVs browse them."

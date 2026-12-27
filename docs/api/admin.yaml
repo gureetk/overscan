@@ -3260,13 +3260,29 @@ paths:
       tags: [library]
       operationId: listTitles
       summary: List films or series, hidden ones too
-      description: By name, a page at a time.
+      description: By name unless it is asked for otherwise, a page at a time.
       parameters:
         - name: shelf
           in: query
           description: A shelf's ID, for its titles alone.
           schema:
             type: integer
+        - name: show
+          in: query
+          description: >-
+            For some of them alone: those added in the last 14 days, those
+            that have no poster or one that did not load, or those hidden one
+            by one (D192).
+          schema:
+            type: string
+            enum: [recent, no_poster, hidden]
+        - name: order
+          in: query
+          description: By name, the ones added last first, or by year, the latest first.
+          schema:
+            type: string
+            enum: [name, added, year]
+            default: name
         - name: q
           in: query
           description: A part of the names, whatever its case and accents.

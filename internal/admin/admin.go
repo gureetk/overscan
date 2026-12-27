@@ -60,6 +60,8 @@ type Admin struct {
 	// channelLogos serves the channels' logos to the admin's pages, those of
 	// hidden channels too.
 	channelLogos http.HandlerFunc
+	// titlePosters serves the posters of films and series likewise.
+	titlePosters http.HandlerFunc
 	// uploads is the data directory, in whose folders uploaded files are
 	// kept (D156, D159); "" if the forms take none. uploadLimit is the
 	// largest such file, which a test lowers.
@@ -217,13 +219,20 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/lineup/rules", a.page(a.lineupRoute(a.rulesAction)))
 	mux.Handle("POST /admin/lineup/rules/{id}", a.page(a.lineupRoute(a.rulesAction)))
 	mux.Handle("POST /admin/lineup/rules/{id}/{action}", a.page(a.lineupRoute(a.rulesAction)))
-	for _, k := range []struct{ path, kind string }{{"movies", store.KindMovie}, {"series", store.KindSeries}} {
+	for _, k := range []struct{ path, kind string }{{"movies", store.KindMovie}, {"series", store.KindSeries}, {"library", ""}} {
 		mux.Handle("GET /admin/"+k.path, a.page(a.libraryPage(k.kind)))
+		mux.Handle("GET /admin/"+k.path+"/titles/{id}", a.page(a.titlePanelPage(k.kind)))
+		mux.Handle("POST /admin/"+k.path+"/titles", a.page(a.titlesAction(k.kind)))
+		if k.kind == "" {
+			continue // the lists of films and series together have no shelves
+		}
+		mux.Handle("GET /admin/"+k.path+"/shelves", a.page(a.shelvesPage(k.kind)))
+		mux.Handle("GET /admin/"+k.path+"/shelves/{id}/settings", a.page(a.shelfPanelPage(k.kind)))
 		mux.Handle("POST /admin/"+k.path+"/shelves/{id}/{action}", a.page(a.shelfAction(k.kind)))
 		mux.Handle("POST /admin/"+k.path+"/shelves/replace", a.page(a.replaceShelvesForm(k.kind)))
 		mux.Handle("POST /admin/"+k.path+"/order/reset", a.page(a.shelfOrderReset(k.kind)))
-		mux.Handle("POST /admin/"+k.path+"/titles", a.page(a.titlesAction(k.kind)))
 	}
+	mux.Handle("GET /admin/library/posters/{id}/{key}", a.page(a.titlePoster))
 	// The household's own channels (D157): the list, and a page for each.
 	mux.Handle("GET /admin/channels", a.page(a.ownChannelsPage))
 	mux.Handle("POST /admin/channels", a.page(a.addOwnChannelForm))
@@ -298,13 +307,13 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "lineup-new", "groups", "rules", "library",
+var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "lineup-new", "groups", "rules", "library", "shelves",
 	"source", "source-new", "source-login", "guides", "guide", "guide-new", "guide-channels", "logos", "pack", "pack-new", "logo-channels", "move", "categories",
 	"group-categories", "names", "capture", "settings", "recordings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
-var pageParts = map[string][]string{"library": {"replace-form"},
+var pageParts = map[string][]string{"library": {"library-side"}, "shelves": {"library-side", "replace-form"},
 	"lineup": {"channels-side"}, "lineup-new": {"channels-side"}, "groups": {"channels-side", "replace-form"}, "rules": {"channels-side"},
 	"names": {"channels-side"}, "group-categories": {"channels-side"}, "own-channels": {"channels-side"},
 	"person": {"people-side", "people-parts"}, "person-new": {"people-side"}, "device-new": {"people-side", "people-parts"}, "devices-away": {"people-side"},

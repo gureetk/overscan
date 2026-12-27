@@ -269,6 +269,15 @@ func TitlePath(kind Kind, id int64, address string) string {
 	return "/artwork/" + kind.Name + "/" + strconv.FormatInt(id, 10) + "/" + Key(address)
 }
 
+// AdminPosterPath is the path of a title's poster for the admin's pages,
+// which show the posters of hidden titles too.
+func AdminPosterPath(id int64, address string) string {
+	if address == "" {
+		return ""
+	}
+	return "/admin/library/posters/" + strconv.FormatInt(id, 10) + "/" + Key(address)
+}
+
 // files returns the names of the files that may keep a picture of a kind:
 // a scaled image, or a WebP image as its source sent it, and their content
 // types. A logo's names hold only its key, as they did before other kinds.

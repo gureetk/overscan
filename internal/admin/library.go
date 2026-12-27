@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,13 +16,13 @@ import (
 
 // The films and series that devices see (D79): the administrator hides,
 // renames, locks (D85) and orders their shelves, and hides and locks
-// titles, on the Movies and Series pages and in the API; shelves and titles
-// also say whether they are transcoded (D150). What the API and the pages
-// do goes through the same functions here.
+// titles, on the Library pages and in the API; shelves and titles also say
+// whether they are transcoded (D150). What the API and the pages do goes
+// through the same functions here.
 
 const (
-	// pageTitles is how many titles a page of the Movies or Series page
-	// lists, and maxPageTitles the most the API gives at once.
+	// pageTitles is how many titles the API lists unless it is asked for
+	// another number, and maxPageTitles the most it gives at once.
 	pageTitles    = 100
 	maxPageTitles = 1000
 )
@@ -81,29 +82,29 @@ func (a *Admin) renameShelf(ctx context.Context, kind string, sh store.LibrarySh
 	return nil
 }
 
-// moveShelf moves a shelf by delta places among the shelves, which then
-// keep the order the administrator gave them.
-func (a *Admin) moveShelf(ctx context.Context, kind string, id int64, delta int) error {
+// moveShelf moves a shelf to another place among the shelves, which then
+// keep the order the administrator gave them: to says which, counting from
+// 0, by where the shelf is. It says what it did.
+func (a *Admin) moveShelf(ctx context.Context, kind string, id int64, to func(at int) int) (string, error) {
 	shelves, err := a.store.LibraryShelves(ctx, kind)
 	if err != nil {
-		return err
+		return "", err
 	}
 	at := slices.IndexFunc(shelves, func(sh store.LibraryShelf) bool { return sh.ID == id })
 	if at < 0 {
-		return badEdit(http.StatusNotFound, "not_found", "There is no such shelf.")
+		return "", badEdit(http.StatusNotFound, "not_found", "There is no such shelf.")
 	}
-	to := min(max(at+delta, 0), len(shelves)-1)
-	moved := shelves[at]
-	shelves = slices.Insert(slices.Delete(shelves, at, at+1), to, moved)
+	moved, place := shelves[at], min(max(to(at), 0), len(shelves)-1)
+	shelves = slices.Insert(slices.Delete(shelves, at, at+1), place, moved)
 	keys := make([]string, len(shelves))
 	for i, sh := range shelves {
 		keys[i] = sh.Key
 	}
 	if err := a.store.PlaceShelves(ctx, kind, keys); err != nil {
-		return err
+		return "", err
 	}
-	a.log.Info("a shelf moved in the admin", "kind", kind, "shelf", moved.Own, "place", to+1)
-	return nil
+	a.log.Info("a shelf moved in the admin", "kind", kind, "shelf", moved.Own, "place", place+1)
+	return fmt.Sprintf("%s is number %d now.", moved.Name, place+1), nil
 }
 
 // orderShelves puts the shelves with the given IDs first, in that order,
@@ -391,7 +392,22 @@ func (a *Admin) apiTitles(w http.ResponseWriter, r *http.Request, _ store.AdminS
 		}
 		limit = n
 	}
-	titles, total, err := a.store.AdminTitles(ctx, kind, shelf, q.Get("q"), offset, limit)
+	query := store.TitleQuery{Kind: kind, Shelf: shelf, Text: q.Get("q"), Since: a.now().Add(-recentTitles)}
+	switch list := store.TitleList(q.Get("show")); list {
+	case "", store.TitlesRecent, store.TitlesNoPoster, store.TitlesHidden:
+		query.List = list
+	default:
+		apiError(w, http.StatusBadRequest, "bad_query", "show is recent, no_poster or hidden.")
+		return
+	}
+	switch order := q.Get("order"); order {
+	case "", store.ByName, store.ByAdded, store.ByYear:
+		query.Order = order
+	default:
+		apiError(w, http.StatusBadRequest, "bad_query", "order is name, added or year.")
+		return
+	}
+	titles, total, err := a.store.AdminTitles(ctx, query, offset, limit)
 	if err != nil {
 		a.apiInternal(w, "cannot list the titles", err)
 		return
