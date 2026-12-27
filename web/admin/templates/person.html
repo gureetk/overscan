@@ -244,8 +244,6 @@
 </div>
 {{end}}
 
-{{define "save-without"}}<noscript><button class="small" type="submit">Save</button></noscript>{{end}}
-
 {{/* What a device plays: . is its row of what is on. */}}
 {{define "device-on"}}<div class="playing">{{template "ch-logo" (dict "Path" .Logo "Name" .Name)}}<div><span class="title">{{.Playing}}</span><span class="note{{if .Warn}} warn{{else}} on{{end}}">{{if .Warn}}{{.Warn}}{{else}}{{.PlayingNote}}{{end}}</span></div></div>{{end}}
 

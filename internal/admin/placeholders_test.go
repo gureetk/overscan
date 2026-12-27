@@ -23,13 +23,13 @@ func TestPlaceholders(t *testing.T) {
 	c, csrf, _ := ta.withGuides()
 	ctx := context.Background()
 	body := ta.do("GET", "/admin/guides", nil, c).Body.String()
-	mustContain(t, "at first", body, "Placeholder programmes", `<option value="0" selected>Nothing</option>`,
-		"Off: a channel shows no programme where its guide has none")
+	mustContain(t, "at first", body, "Where a channel has no programme", `<option value="0" selected>Nothing</option>`,
+		"A channel shows no programme where its guide has none, and players show an empty row.")
 
 	hx := []string{"HX-Request", "true"}
 	rec := ta.do("POST", "/admin/guides/placeholders", url.Values{"csrf": {csrf}, "placeholders": {"60"}}, c, hx...)
 	mustContain(t, "hour-long", rec.Body.String(), "Channels show a placeholder in every hour in which they have no programme.",
-		`<option value="60" selected>Hour-long placeholders</option>`, "a programme named after the channel in every hour")
+		`<option value="60" selected>The channel's name, every hour</option>`, "a programme named after the channel in every hour")
 	if block, err := ta.st.Placeholders(ctx); block != time.Hour || err != nil {
 		t.Errorf("after the form: %v, %v", block, err)
 	}

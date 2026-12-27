@@ -3,17 +3,13 @@
      and series, every one or those ticked. */}}
 {{define "content"}}
 {{- $d := .Data}}
-<div id="categories-main">
-<p class="crumbs"><a href="/admin/sources">Sources</a></p>
-<div class="page-head">
-  <div>
-    <h1>What {{$d.Source.Name}} brings</h1>
-    <p class="lead">Overscan reads {{$d.Source.Name}} with the same requests whatever you choose here, and keeps only what it brings: the {{if $d.Source.HasLibrary}}channels, films and series{{else}}channels{{end}} of the categories you tick. What it leaves out is not stored, has no guide and never reaches a device.</p>
-  </div>
-</div>
+{{template "sources-choice" .Side}}
+<p class="crumbs"><a href="/admin/sources/{{$d.Source.ID}}">{{$d.Source.Name}}</a></p>
+<div class="page-top"><h1>What {{$d.Source.Name}} brings</h1></div>
 {{template "alerts" .}}
+<p class="lead">Overscan reads {{$d.Source.Name}} with the same requests whatever you choose here, and keeps only what it brings: the {{if $d.Source.HasLibrary}}channels, films and series{{else}}channels{{end}} of the categories you tick. What it leaves out is not stored, has no guide and never reaches a device.</p>
 {{- if gt (len $d.Kinds) 1}}
-<nav class="lineup-tabs bring-tabs" aria-label="Kinds of category">
+<nav class="views bring-tabs" aria-label="Kinds of category">
   {{- range $d.Kinds}}
   <a href="{{$d.URL .Kind}}"{{if eq .Kind.Path $d.Kind.Path}} aria-current="page"{{end}}>{{.Kind.Tab}}{{if .OnlyTicked}} <span class="count quiet">{{.Ticked}}/{{.Listed}}</span>{{end}}</a>
   {{- end}}
@@ -22,7 +18,7 @@
 
 <section class="card" aria-labelledby="bring-title">
   <h2 id="bring-title" class="sr">{{$d.Kind.Tab}}</h2>
-  <form method="post" action="{{$d.Action}}" hx-post="{{$d.Action}}" hx-target="#categories-main" hx-select="#categories-main" hx-swap="outerHTML" class="bring-form">
+  <form method="post" action="{{$d.Action}}" hx-post="{{$d.Action}}" class="bring-form">
     <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
     <input type="hidden" name="kind" value="{{$d.Kind.Path}}">
     <fieldset class="type-choice">
@@ -66,12 +62,11 @@
   <h2 id="bring-read-title">Read {{if eq $d.Kind.Kind "live"}}its channels{{else}}its {{$d.Kind.Nouns}}{{end}}</h2>
   <p class="hint">{{if $d.LastRead.IsZero}}Not read yet.{{else}}Its categories were last read {{ago $d.LastRead $d.Now}}.{{end}}{{if not $d.Source.Enabled}} {{$d.Source.Name}} is off: turn it on to read it.{{end}}</p>
   {{- if $d.Source.Enabled}}
-  <form method="post" action="{{$d.Action}}/read" hx-post="{{$d.Action}}/read" hx-target="#categories-main" hx-select="#categories-main" hx-swap="outerHTML">
+  <form method="post" action="{{$d.Action}}/read" hx-post="{{$d.Action}}/read">
     <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
     <input type="hidden" name="kind" value="{{$d.Kind.Path}}">
     <button type="submit" class="small">{{template "i-refresh"}}Read them now</button>
   </form>
   {{- end}}
 </section>
-</div>
 {{end}}

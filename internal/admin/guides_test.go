@@ -107,14 +107,16 @@ func TestGuidesPage(t *testing.T) {
 	c, csrf, f := ta.withGuides()
 	ctx := context.Background()
 	body := ta.do("GET", "/admin/guides", nil, c).Body.String()
-	mustContain(t, "the empty page", body, `<a href="/admin/guides" aria-current="page">Guides</a>`, "<h1>Guides</h1>",
-		"No guides of your own yet", "Add a guide", `name="address"`)
+	mustContain(t, "the page without guides", body, "<h1>Every channel's guide</h1>", `<a href="/admin/guides" aria-current="page">`,
+		`href="/admin/guides/new"`, "Add a guide", "4 channels have no programmes")
+	mustContain(t, "the form", ta.do("GET", "/admin/guides/new", nil, c).Body.String(), "It gives programmes to the channels whose own source gives them none.",
+		`name="address"`, `<a href="/admin/guides/new" aria-current="page">`)
 
 	// Add one through the form.
 	hx := []string{"HX-Request", "true"}
 	rec := ta.do("POST", "/admin/guides", url.Values{"csrf": {csrf}, "name": {"extra"}, "address": {secretGuide},
 		"public_only": {"1"}}, c, hx...)
-	mustContain(t, "after adding", rec.Body.String(), "Added extra. Overscan is reading it now", `<h2 id="guide-1-name">extra</h2>`,
+	mustContain(t, "after adding", rec.Body.String(), "Added extra. Overscan is reading it now", "<h1>extra</h1>",
 		"guides.example:8080", "Not read yet")
 	if strings.Contains(rec.Body.String(), "s3cret") {
 		t.Error("the page shows the saved address")
@@ -141,7 +143,7 @@ func TestGuidesPage(t *testing.T) {
 		t.Errorf("no address: status %d", rec.Code)
 	}
 
-	// A read, its result on the card, and a second guide in a file.
+	// A read, its result on its page, and a second guide in a file.
 	if _, err := ta.st.AddGuide(ctx, store.GuideSettings{Name: "second", Address: "/srv/guides/second.xml"}, ta.clock); err != nil {
 		t.Fatal(err)
 	}
@@ -157,18 +159,34 @@ func TestGuidesPage(t *testing.T) {
 	}
 	f.reading = 2
 	body = ta.do("GET", "/admin/guides", nil, c).Body.String()
-	mustContain(t, "with two guides", body, "None of the channels without programmes of their own",
-		"1 channel; it keeps none of their programmes, since none of them fills a channel",
-		"second.xml, a file on this server", "Reading it now", "First: where two guides could fill a channel, this one does",
-		"2nd of 2", "Move down", "Move up")
+	mustContain(t, "with two guides", body, `href="/admin/guides/1">extra</a>`, `href="/admin/guides/2">second</a>`,
+		"None of the channels without programmes of their own", "Reading it now")
+	page := func(id int64) string { return ta.do("GET", guidePath(id), nil, c).Body.String() }
+	mustContain(t, "the first", page(1), "1 channel; it keeps none of their programmes, since none of them fills a channel",
+		"The first of 2. Where two of them have a channel, this one wins.", "Move it down")
+	mustContain(t, "the second", page(2), "second.xml, a file on this server", "The last of 2. Where two of them have a channel, the first one wins.", "Move it up")
 
-	// Its own page changes it, keeping the address unless one is given.
-	body = ta.do("GET", "/admin/guides/1", nil, c).Body.String()
-	mustContain(t, "its page", body, "<h1>Change extra</h1>", "Saved: guides.example:8080", "Leave empty to keep the saved address")
-	rec = ta.do("POST", "/admin/guides/1", url.Values{"csrf": {csrf}, "name": {"first"}, "user_agent": {"Player/2"}}, c, hx...)
-	mustContain(t, "saved", rec.Body.String(), "Saved first.")
+	// Each line of its page saves itself, and leaves the rest alone.
+	set := func(form url.Values) *httptest.ResponseRecorder {
+		form.Set("csrf", csrf)
+		return ta.do("POST", guidePath(1), form, c, hx...)
+	}
+	mustContain(t, "renamed", set(url.Values{"name": {"first"}}).Body.String(), "Saved first.", "<h1>first</h1>")
+	if s, err := ta.st.GuideSettings(ctx, 1); err != nil || s.Address != secretGuide || s.Name != "first" || !s.PublicOnly || s.UserAgent != "" {
+		t.Errorf("after renaming it: %+v, %v", s, err)
+	}
+	mustContain(t, "saved", set(url.Values{"user_agent": {"Player/2"}}).Body.String(), "Saved first.", `value="Player/2"`)
+	mustContain(t, "any address", set(url.Values{"public_only": {"0"}}).Body.String(), `<option value="0" selected>Any address`)
 	if s, err := ta.st.GuideSettings(ctx, 1); err != nil || s.Address != secretGuide || s.Name != "first" || s.UserAgent != "Player/2" || s.PublicOnly {
 		t.Errorf("after saving: %+v, %v", s, err)
+	}
+	if rec := set(url.Values{"name": {"second"}}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another guide has that name.") {
+		t.Errorf("a rename to a name taken: status %d", rec.Code)
+	}
+	rec = set(url.Values{"address": {"guide.xml"}})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "must be an http or https address") ||
+		!strings.Contains(rec.Body.String(), `value="guide.xml"`) {
+		t.Errorf("a bad new address: status %d", rec.Code)
 	}
 	if rec := ta.do("GET", "/admin/guides/99", nil, c); rec.Code != http.StatusNotFound {
 		t.Errorf("no such guide: status %d", rec.Code)
@@ -189,7 +207,7 @@ func TestGuideActions(t *testing.T) {
 		t.Helper()
 		return ta.do("POST", fmt.Sprintf("/admin/guides/%d/%s", id, action), url.Values{"csrf": {csrf}}, c, hx...).Body.String()
 	}
-	mustContain(t, "read now", act(1, "read"), "Read one: it lists 1,200 channels, and fills 34 channels.")
+	mustContain(t, "read now", act(1, "read"), "Read it: it lists 1,200 channels, and fills 34 channels.")
 	f.readErr = errors.New("the guide's server answered 404 Not Found")
 	mustContain(t, "a failed read", act(1, "read"), "The guide could not be read: the guide&#39;s server answered 404 Not Found.")
 	f.readErr = nil
@@ -197,7 +215,7 @@ func TestGuideActions(t *testing.T) {
 	was := guideWait
 	guideWait = 50 * time.Millisecond
 	defer func() { guideWait = was }()
-	mustContain(t, "a slow read", act(1, "read"), "Overscan is still reading one.")
+	mustContain(t, "a slow read", act(1, "read"), "Overscan is still reading it.")
 	f.slow = false
 
 	mustContain(t, "move down", act(1, "down"), "Moved one down.")
@@ -319,8 +337,8 @@ func TestGuidesAPI(t *testing.T) {
 }
 
 // TestSourcesGuidesOnTheGuidesPage shows each source's own guide on the
-// guides page, before those of the household's own, with what it fills,
-// its Read now and its logos.
+// page of every channel's guide, with what it fills; what is done to it is
+// on the source's page.
 func TestSourcesGuidesOnTheGuidesPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, guides := ta.withGuides()
@@ -332,24 +350,25 @@ func TestSourcesGuidesOnTheGuidesPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	card := fmt.Sprintf(`id="source-guide-%d"`, id)
-	readNow := fmt.Sprintf(`action="/admin/guides/sources/%d/read"`, id)
-	body := ta.do("GET", "/admin/guides", nil, c).Body.String()
-	mustContain(t, "a playlist without a guide", body, card, "Its playlist&#39;s guide", "Its playlist names none",
-		"<dd>None: its playlist names no guide</dd>", fmt.Sprintf(`href="/admin/sources#source-%d"`, id), "No guides of your own yet")
-	if strings.Contains(body, readNow) {
-		t.Error("Read now for a playlist that names no guide")
+	if _, err := ta.st.AddGuide(ctx, store.GuideSettings{Name: "extra", Address: secretGuide}, ta.clock); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Index(body, card) > strings.Index(body, "No guides of your own yet") {
+	readNow := fmt.Sprintf(`action="/admin/guides/sources/%d/read"`, id)
+	page := func() string { return ta.do("GET", "/admin/guides", nil, c).Body.String() }
+	its := func() string { return ta.do("GET", sourcePath(id), nil, c).Body.String() }
+	body := page()
+	link := fmt.Sprintf(`<a class="entry-link" href="/admin/sources/%d">main</a>`, id)
+	mustContain(t, "a playlist without a guide", body, link, "None: its playlist names no guide", "4 channels have no programmes")
+	mustNotContain(t, "a playlist without a guide", its(), readNow)
+	if strings.Index(body, link) > strings.Index(body, `href="/admin/guides/1">extra</a>`) {
 		t.Error("the source's guide comes after the guides of the household's own")
 	}
 
 	if err := ta.st.SetListedGuide(ctx, id, secretGuide); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "named, not read", ta.do("GET", "/admin/guides", nil, c).Body.String(), "Not read yet", readNow,
-		"<dd>None yet: it has not been read</dd>", "<dd>At its source&#39;s reads, once it is 12 hours old</dd>",
-		"<dd>First, for its own channels</dd>")
+	mustContain(t, "named, not read", page(), "None yet: it has not been read")
+	mustContain(t, "named, not read", its(), "Not read yet", readNow)
 	gcs, err := ta.st.GuideChannels(ctx, id)
 	if err != nil || len(gcs) < 2 {
 		t.Fatalf("channels %+v, %v", gcs, err)
@@ -366,14 +385,15 @@ func TestSourcesGuidesOnTheGuidesPage(t *testing.T) {
 	if err := w.Commit(ctx, ta.clock.Add(-2*time.Hour), "hash"); err != nil {
 		t.Fatal(err)
 	}
-	body = ta.do("GET", "/admin/guides", nil, c).Body.String()
-	mustContain(t, "read", body, "Read 2 hours ago", fmt.Sprintf("<dd>2 of its %s channels</dd>", count(main.Channels)),
-		"<dd>2 programmes</dd>", "Your sources' guides give 2 channels programmes.")
+	body = page()
+	mustContain(t, "read", body, "2 hours ago", fmt.Sprintf("2 of its %s channels", count(main.Channels)), "2 channels have no programmes")
+	mustContain(t, "read", its(), fmt.Sprintf("2 of the %s channels", count(main.Channels)))
 	if strings.Contains(body, "s3cret") || strings.Contains(body, "guides.example") {
 		t.Error("the page shows the guide's address")
 	}
 	src.readingGuide = id
-	mustContain(t, "reading", ta.do("GET", "/admin/guides", nil, c).Body.String(), "Reading it now")
+	mustContain(t, "reading", page(), "Reading it now")
+	mustContain(t, "reading", its(), "Reading it now")
 	src.readingGuide = 0
 
 	// Read now.
@@ -385,7 +405,7 @@ func TestSourcesGuidesOnTheGuidesPage(t *testing.T) {
 	}
 	src.guideRes = guide.Result{Channels: 2, Programmes: 48}
 	mustContain(t, "read now", act("read", url.Values{}).Body.String(),
-		"Read main&#39;s guide: it gives 2 channels programmes.")
+		"Read its guide: it gives 2 channels programmes.")
 	if len(src.guideReads) != 1 || src.guideReads[0] != id {
 		t.Errorf("reads %v", src.guideReads)
 	}
@@ -400,13 +420,13 @@ func TestSourcesGuidesOnTheGuidesPage(t *testing.T) {
 	was := guideWait
 	guideWait = 50 * time.Millisecond
 	defer func() { guideWait = was }()
-	mustContain(t, "a slow read", act("read", url.Values{}).Body.String(), "Overscan is still reading main&#39;s guide.")
+	mustContain(t, "a slow read", act("read", url.Values{}).Body.String(), "Overscan is still reading its guide.")
 	src.guideSlow = false
 
-	// Its logos, as on the source's card.
+	// Its logos.
 	changes := guides.changed()
 	mustContain(t, "logos", act("logos", url.Values{"guide_logos": {"fill"}}).Body.String(),
-		"The logos of main&#39;s guide: where a channel&#39;s own is missing or does not load.", `<option value="fill" selected>`)
+		"Its guide&#39;s logos: where a channel&#39;s own is missing or does not load.", `<option value="fill" selected>`)
 	if s, _ := ta.st.Source(ctx, id); s.GuideLogos != store.GuideLogosFill || guides.changed() != changes+1 {
 		t.Errorf("logos %q, the guides told of %d changes", s.GuideLogos, guides.changed()-changes)
 	}
@@ -430,20 +450,13 @@ func TestSourcesGuidesOnTheGuidesPage(t *testing.T) {
 		t.Errorf("a source that is not there: status %d", rec.Code)
 	}
 
-	// A source that is off: its card says so, without Read now, and a read
-	// is refused.
+	// A source that is off has nothing to read, and a read is refused.
 	if err := ta.st.SetSourceEnabled(ctx, id, false); err != nil {
 		t.Fatal(err)
 	}
-	body = ta.do("GET", "/admin/guides", nil, c).Body.String()
-	mustContain(t, "off", body, "Its source is off")
-	if strings.Contains(body, readNow) {
-		t.Error("Read now for a source that is off")
-	}
+	mustContain(t, "off", page(), "None while its source is off")
+	mustNotContain(t, "off", its(), readNow)
 	if rec := act("read", url.Values{}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "main is off: turn it on first.") {
 		t.Errorf("a read of a source that is off: status %d", rec.Code)
-	}
-	if strings.Contains(body, "Your sources' guides give") {
-		t.Error("a source that is off counts among what the guides fill")
 	}
 }

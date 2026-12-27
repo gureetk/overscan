@@ -239,9 +239,9 @@ func TestSourceCategoriesPage(t *testing.T) {
 	rec = ta.do("POST", page, form, c, "HX-Request", "true")
 	mustContain(t, "a failed read", rec.Body.String(), "Saved, but reading main again failed, so it takes effect at its next read.")
 
-	// The card on the list sums it up, and links here.
-	body = ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the list", body, "<dt>Categories it brings</dt>", "Live TV: 2 of 2 categories", `href="`+page+`"`)
+	// The source's page sums it up, and links here.
+	body = ta.do("GET", sourcePath(id), nil, c).Body.String()
+	mustContain(t, "the source", body, "All 4, in 2 categories", `href="`+page+`?kind=live"`)
 
 	// Read now, from the page.
 	f.readErr = nil
@@ -285,8 +285,9 @@ func TestAddASourceThatBringsTickedCategories(t *testing.T) {
 	form := sourceFormValues(csrf, "name", "den", "type", "jellyfin", "jf_server", "http://jellyfin.example:8096",
 		"jf_key", "k3y", "bring", "ticked")
 	rec = ta.do("POST", "/admin/sources", form, c, "HX-Request", "true")
-	mustContain(t, "add from the form", rec.Body.String(), "Its films and series bring only the categories you tick")
 	den := ta.sourceID("den")
+	mustContain(t, "add from the form", rec.Body.String(), "None yet", "It brings only the categories that you tick.",
+		`href="`+sourcePath(den)+`/categories?kind=movies"`)
 	if choice, err := ta.st.CategoryChoice(ctx, den, store.KindMovie); err != nil || !choice.OnlyTicked {
 		t.Errorf("den's films: %+v, %v", choice, err)
 	}
@@ -387,7 +388,11 @@ func TestMoreTabIsMarked(t *testing.T) {
 		t.Fatalf("the menu's links: %q", links)
 	}
 	for _, link := range links {
-		_, tabs, _ := strings.Cut(ta.do("GET", link[1], nil, c).Body.String(), `<nav class="tabs"`)
+		rec := ta.do("GET", link[1], nil, c)
+		if to := rec.Header().Get("Location"); to != "" {
+			rec = ta.do("GET", to, nil, c)
+		}
+		_, tabs, _ := strings.Cut(rec.Body.String(), `<nav class="tabs"`)
 		if !strings.Contains(tabs, `<details class="current">`) {
 			t.Errorf("More is not marked on %s", link[1])
 		}

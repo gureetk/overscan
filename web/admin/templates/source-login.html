@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Changing what a source is, and where and with which login it is read
+     (D191). */}}
+{{define "content"}}
+{{template "sources-choice" .Side}}
+<p class="crumbs"><a href="/admin/sources/{{.Data.ID}}">{{.Data.SavedName}}</a></p>
+<div class="page-top"><h1>{{.Data.Title}}</h1></div>
+{{template "alerts" .}}
+<p class="lead">What is saved stays encrypted, and only where it points is shown. Leave a field empty to keep what it holds. Its channels stay as they are in your playlists, wherever it is read from.</p>
+{{template "source-form" .}}
+{{end}}

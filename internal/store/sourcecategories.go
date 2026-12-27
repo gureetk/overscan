@@ -397,6 +397,10 @@ func (s *Store) tickCategories(ctx context.Context, sourceID int64, kind string,
 type CategoryCount struct {
 	Listed int // the categories that its reads listed
 	Ticked int // of those, the ticked ones
+	// Now and NowTicked are the same for its last read alone, which leaves
+	// out those that it is no longer in, and Items the channels or titles in
+	// them then; -1 if the read did not say, as a Stalker portal's.
+	Now, NowTicked, Items int
 	// LastRead is when a read last listed any of them: the last read of
 	// that kind that worked.
 	LastRead time.Time
@@ -406,7 +410,14 @@ type CategoryCount struct {
 // reads listed, and how many are ticked, by source and kind.
 func (s *Store) CategoryCounts(ctx context.Context) (map[int64]map[string]CategoryCount, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT source_id, kind, count(*), COALESCE(sum(ticked), 0), max(listed_at) FROM source_categories GROUP BY source_id, kind`)
+		SELECT c.source_id, c.kind, count(*), COALESCE(sum(c.ticked), 0), last.at, sum(c.listed_at = last.at),
+			COALESCE(sum(c.ticked = 1 AND c.listed_at = last.at), 0),
+			CASE WHEN sum(c.listed_at = last.at AND c.items IS NULL) > 0 THEN -1
+				ELSE sum(CASE WHEN c.listed_at = last.at THEN c.items ELSE 0 END) END
+		FROM source_categories c
+			JOIN (SELECT source_id, kind, max(listed_at) AS at FROM source_categories GROUP BY source_id, kind) last
+				ON last.source_id = c.source_id AND last.kind = c.kind
+		GROUP BY c.source_id, c.kind`)
 	if err != nil {
 		return nil, fmt.Errorf("store: category counts: %w", err)
 	}
@@ -417,7 +428,7 @@ func (s *Store) CategoryCounts(ctx context.Context) (map[int64]map[string]Catego
 		var kind string
 		var c CategoryCount
 		var last string
-		if err := rows.Scan(&id, &kind, &c.Listed, &c.Ticked, &last); err != nil {
+		if err := rows.Scan(&id, &kind, &c.Listed, &c.Ticked, &last, &c.Now, &c.NowTicked, &c.Items); err != nil {
 			return nil, fmt.Errorf("store: category counts: %w", err)
 		}
 		if c.LastRead, err = parseTime(last); err != nil {

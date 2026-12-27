@@ -8,16 +8,12 @@
 
 {{define "logos-list"}}
 {{- $d := .Data}}
-<div id="logo-channels-main">
-<p class="crumbs"><a href="/admin/logos">Logos</a></p>
-<div class="page-head">
-  <div>
-    <h1>Channels and their logos</h1>
-    <p class="lead">The channels that your devices see without a logo, and those whose logo a pack found by their names alone. Choose one from your packs by hand where one is missing or wrong. It stays through your sources' reads, and wins over rules.</p>
-  </div>
-</div>
+{{template "sources-choice" .Side}}
+<p class="crumbs"><a href="/admin/logos">Every channel's logo</a></p>
+<div class="page-top"><h1>Find channels their logo</h1></div>
 {{template "alerts" .}}
-<nav class="lineup-tabs guide-tabs" aria-label="Which channels">
+<p class="lead">Choose a logo from your packs where one is missing or wrong. What you choose stays through your sources' reads, and wins over rules.</p>
+<nav class="views guide-tabs" aria-label="Which channels">
   <a href="{{$d.URL "without" 0}}"{{if eq $d.Show "without"}} aria-current="page"{{end}} title="Channels without a logo">No logo <span class="count quiet">{{count (index $d.Counts "without")}}</span></a>
   <a href="{{$d.URL "by_name" 0}}"{{if eq $d.Show "by_name"}} aria-current="page"{{end}} title="Channels whose logo a pack found by their names alone">By name <span class="count quiet">{{count (index $d.Counts "by_name")}}</span></a>
   <a href="{{$d.URL "by_hand" 0}}"{{if eq $d.Show "by_hand"}} aria-current="page"{{end}} title="Channels whose logo you set by hand">By hand <span class="count quiet">{{count (index $d.Counts "by_hand")}}</span></a>
@@ -36,14 +32,14 @@
     <tbody>
     {{- range $row := $d.Rows}}
       <tr>
-        <td><span class="strong">{{.C.Name}}</span><div class="note">{{if .C.Number}}{{.C.Number}} · {{end}}{{.C.Source}}{{with .C.Match.Category}} · {{.}}{{end}}{{if gt .C.Listed 1}} · in {{.C.Listed}} playlists{{else if $d.Lineups}} · in {{.C.Lineup}}{{end}}</div>
+        <td><span class="strong">{{.C.Name}}</span><div class="note">{{if .C.Number}}{{.C.Number}}, {{end}}{{.C.Source}}{{with .C.Match.Category}}, {{.}}{{end}}{{if gt .C.Listed 1}}, in {{.C.Listed}} playlists{{else if $d.Lineups}}, in {{.C.Lineup}}{{end}}</div>
           {{- if .C.Placeholder}}<div class="note">Shows its provider's logo, which many of its channels share.</div>{{end}}</td>
         <td>
           {{- if eq $d.Show "without"}}
           {{- if .Suggestions}}
           <div class="suggestions">
             {{- range .Suggestions}}
-            <form method="post" action="{{$row.ChooseURL}}" hx-post="{{$row.ChooseURL}}" hx-target="#logo-channels-main" hx-select="#logo-channels-main" hx-swap="outerHTML">
+            <form method="post" action="{{$row.ChooseURL}}" hx-post="{{$row.ChooseURL}}">
               <input type="hidden" name="csrf" value="{{$d.CSRF}}">
               <input type="hidden" name="list" value="{{$d.Query}}">
               <input type="hidden" name="every" value="1">
@@ -62,7 +58,7 @@
         <td class="right">
           <div class="row-actions">
           {{- if and (eq $d.Show "by_hand") (not .C.OwnID)}}
-          <form method="post" action="{{.ChooseURL}}" hx-post="{{.ChooseURL}}" hx-target="#logo-channels-main" hx-select="#logo-channels-main" hx-swap="outerHTML">
+          <form method="post" action="{{.ChooseURL}}" hx-post="{{.ChooseURL}}">
             <input type="hidden" name="csrf" value="{{$d.CSRF}}">
             <input type="hidden" name="list" value="{{$d.Query}}">
             <input type="hidden" name="every" value="1">
@@ -70,7 +66,7 @@
             <button type="submit" class="small" title="Let it find its logo by itself again">Undo</button>
           </form>
           {{- end}}
-          <a class="button small" href="{{.ChooseURL}}?back={{$d.Here}}&amp;every=1">Choose…</a>
+          <a class="button small" href="{{.ChooseURL}}?back={{$d.Here}}&amp;every=1">Choose</a>
           </div>
         </td>
       </tr>
@@ -87,7 +83,7 @@
   {{- end}}
 </section>
 {{- if eq $d.Show "without"}}
-<p class="hint">{{if $d.Packs}}The logos offered have names that are alike. Overscan never uses one by itself, so look before you choose.{{else}}Add a logo pack on the <a href="/admin/logos">Logos</a> page to choose logos from it.{{end}}{{if $d.Lineups}} A choice here goes to every playlist that has the channel, but for those where you set another by hand.{{end}}</p>
+<p class="hint">{{if $d.Packs}}The logos offered have names that are alike. Overscan never uses one by itself, so look before you choose.{{else}}<a href="/admin/logos/new">Add a logo pack</a> to choose logos from it.{{end}}{{if $d.Lineups}} A choice here goes to every playlist that has the channel, but for those where you set another by hand.{{end}}</p>
 {{- else if eq $d.Show "by_name"}}
 <p class="hint">Nothing says which country these channels are from, so a pack found their logos by their names alone. Choose another logo where one is wrong.</p>
 {{- else}}
@@ -100,7 +96,6 @@
   {{- else if eq $d.Show "by_name"}}No logo pack found a channel's logo by its name alone.
   {{- else}}You have not set a channel's logo by hand. Choose one here, or in a channel's panel in Channels.{{end}}</p></section>
 {{- end}}
-</div>
 {{- end}}
 
 {{/* One logo to choose: .O the logo, .D the page's data. Its button sends the
@@ -110,7 +105,7 @@
   <img src="{{.O.PictureURL}}" alt="" class="logo-preview" width="120" height="48" loading="lazy">
   <div class="option-text">
     <strong>{{.O.Name}}</strong>
-    <span class="note">{{.O.Where}} · {{.O.Path}}</span>
+    <span class="note">{{.O.Where}}: {{.O.Path}}</span>
   </div>
   {{- if .O.Current}}
   <span class="badge accent">In use</span>
@@ -138,19 +133,15 @@
 
 {{define "logo-choice"}}
 {{- $d := .Data}}
-<div id="logo-choice-main">
-<p class="crumbs"><a href="/admin/logos">Logos</a> › <a href="{{if $d.FromList}}{{$d.Back}}{{else}}/admin/logos/channels{{end}}">Channels and their logos</a>{{if and $d.Back (not $d.FromList)}} · <a href="{{$d.Back}}">Back to {{$d.BackText}}</a>{{end}}</p>
-<div class="page-head">
-  <div>
-    <h1>The logo of {{$d.Name}}</h1>
-    <p class="lead">{{$d.Lead}}</p>
-  </div>
-</div>
+{{template "sources-choice" .Side}}
+<p class="crumbs">{{if $d.Back}}<a href="{{$d.Back}}">Back to {{$d.BackText}}</a>{{else}}<a href="/admin/logos/channels">Find channels their logo</a>{{end}}</p>
+<div class="page-top"><h1>The logo of {{$d.Name}}</h1></div>
 {{template "alerts" .}}
+<p class="lead">{{$d.Lead}}</p>
 <section class="card logo-field" aria-labelledby="logo-now-title">
   <h2 id="logo-now-title">Its logo now</h2>
   <div class="logo-now">{{with $d.NowURL}}<img src="{{.}}" alt="" class="logo-preview" width="120" height="48">{{end}}<span>{{$d.NowText}}</span></div>
-  <form id="logo-pick" method="post" action="{{$d.URL}}" hx-post="{{$d.URL}}" hx-target="#logo-choice-main" hx-select="#logo-choice-main" hx-swap="outerHTML">
+  <form id="logo-pick" method="post" action="{{$d.URL}}" hx-post="{{$d.URL}}">
     <input type="hidden" name="csrf" value="{{$d.CSRF}}">
     <input type="hidden" name="back" value="{{$d.Back}}">
     {{- if $d.Several}}
@@ -179,18 +170,17 @@
 </section>
 <section class="card" aria-labelledby="find-title">
   <h2 id="find-title">Find a logo</h2>
-  <form method="get" action="{{$d.URL}}" class="row-form find-form" hx-get="{{$d.URL}}" hx-target="#logos-found" hx-swap="outerHTML">
+  <form method="get" action="{{$d.URL}}" class="row-form find-form" hx-get="{{$d.URL}}" hx-target="#logos-found" hx-select="unset" hx-swap="outerHTML">
     {{- if $d.Back}}<input type="hidden" name="back" value="{{$d.Back}}">{{end}}
     {{- if $d.Every}}<input type="hidden" name="every" value="1">{{end}}
     <input type="search" name="find" value="{{$d.Find}}" maxlength="200" placeholder="A name, or a part of one" aria-label="Find a logo by its name"
-      hx-get="{{$d.URL}}" hx-include="closest form" hx-target="#logos-found" hx-swap="outerHTML" hx-trigger="input changed delay:400ms, search">
+      hx-get="{{$d.URL}}" hx-include="closest form" hx-target="#logos-found" hx-select="unset" hx-swap="outerHTML" hx-trigger="input changed delay:400ms, search">
     <button type="submit" class="small">Find</button>
   </form>
   {{template "logos-found" .}}
   <p class="hint">Every logo of the packs that are on, by its file's name and its folder's.</p>
 </section>
 {{- else}}
-<section class="card"><p class="empty">There is no logo pack to choose from. Add one, or turn one on, on the <a href="/admin/logos">Logos</a> page.</p></section>
+<section class="card"><p class="empty">There is no logo pack to choose from. <a href="/admin/logos/new">Add one</a>, or turn one on.</p></section>
 {{- end}}
-</div>
 {{- end}}

@@ -102,8 +102,8 @@ func TestNamesAndFailoverPage(t *testing.T) {
 	panel = ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit%s", shown.ID, in), nil, c, hx...).Body.String()
 	mustContain(t, "the channel's panel", panel, "ON | Harbour News on one", "Its copies play after any above:")
 	mustNotContain(t, "the channel's panel", panel, "A rule ")
-	page = ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the sources' page", page, `name="short_name" maxlength="20" size="12" value="ON" placeholder="one"`)
+	page = ta.do("GET", sourcePath(one), nil, c).Body.String()
+	mustContain(t, "the source's page", page, `name="short_name" maxlength="20" value="ON" placeholder="one"`)
 
 	// A mistake comes back with what was sent, and changes nothing.
 	rec = ta.do("POST", path, lineupForm(csrf, back, "remove", "/(/", "copies", "none"), c, hx...)

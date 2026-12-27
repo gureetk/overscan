@@ -10,8 +10,8 @@ Overscan keeps everything it needs in a few files:
 | `/var/lib/overscan/artwork/` | Copies of channels' logos and of films' and series' pictures, which Overscan fetches again if they are lost. Once a day it lets go of those that nothing names any more, such as a channel's old logo or the pictures of a source that was removed, once they are a day old. They take at most 2 GiB, or what `pictures_limit` sets (D182). |
 | `/var/lib/overscan/check/` | The clips of the playback check (D70), which ffmpeg makes again if they are lost. |
 | `/var/lib/overscan/Recordings/` | The recordings that boxes made (D89), if recording is on. They are not in the database's backups: copy the folder apart to keep them. |
-| `/var/lib/overscan/playlists/` and `/var/lib/overscan/guides/` | The playlist files uploaded on *Sources* (D156) and the guides' files uploaded on *Guides* (D159), each in a folder of its own. They are not in the database's backups: copy the folders apart, or upload the files again after a restore. |
-| `/var/lib/overscan/logo-packs/` | The logo packs uploaded on *Logos* (D184), each in a folder of its own. They are not in the database's backups: copy the folder apart, or after a restore upload each pack again with *Change* on its card, which brings its logos back, those that you chose by hand too. |
+| `/var/lib/overscan/playlists/` and `/var/lib/overscan/guides/` | The playlist files uploaded on *Sources* (D156) and the guides' files uploaded there (D159), each in a folder of its own. They are not in the database's backups: copy the folders apart, or upload the files again after a restore. |
+| `/var/lib/overscan/logo-packs/` | The logo packs uploaded on *Sources* (D184), each in a folder of its own. They are not in the database's backups: copy the folder apart, or after a restore put each pack's file in again on its page, which brings its logos back, those that you chose by hand too. |
 | `/var/lib/overscan/timeshift/` | The timeshift buffers of what boxes watch (D92), while timeshift is on. Nothing to keep: the server empties it as it starts. |
 | `/var/lib/overscan/backups/` | Copies of the database: those that `overscan backup` makes, and those that the server makes itself before an upgrade changes the database's schema, named `before-upgrade-…` (D117), of which it keeps the newest three. |
 
@@ -23,7 +23,7 @@ Copy the key file once and keep the copy apart from the database's backups, for 
 
     cat /var/lib/overscan/secret.key
 
-A backup of the database is only as private as its key: whoever has both can read the sources' logins. Without the key, a restored database keeps everything else, and the admin's *Sources* page asks for each source's address and login again.
+A backup of the database is only as private as its key: whoever has both can read the sources' logins. Without the key, a restored database keeps everything else, and each source's page in *Sources* asks for its address and login again.
 
 ## A copy of the database
 

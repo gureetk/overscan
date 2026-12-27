@@ -1,0 +1,99 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* A logo pack's page (D191): what it holds, which channels show it and
+     which countries' logos fit by a name alone. */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{- $at := printf "/admin/logos/packs/%d" $d.ID}}
+{{template "sources-choice" .Side}}
+<div class="page-top">
+  <h1>{{$d.Name}}</h1>
+  <div class="row-buttons">
+    {{- if not $d.Enabled}}
+    {{template "source-act" (dict "At" (printf "%s/on" $at) "CSRF" $csrf "Label" "Turn it on" "Primary" true)}}
+    {{- end}}
+    <details class="popover right">
+      <summary class="button quiet icon" aria-label="Rename {{$d.Name}}, turn it off or delete it" title="More">{{template "i-more"}}</summary>
+      <div class="menu form-menu">
+        <form method="post" action="{{$at}}" hx-post="{{$at}}" class="row-form">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <input name="name" value="{{$d.Name}}" maxlength="60" aria-label="New name of {{$d.Name}}" required spellcheck="false" autocomplete="off">
+          <button type="submit">Rename</button>
+        </form>
+        <hr>
+        {{- if $d.Enabled}}
+        {{template "source-act" (dict "At" (printf "%s/off" $at) "CSRF" $csrf "Label" "Turn it off" "Menu" true)}}
+        {{- end}}
+        {{template "source-act" (dict "At" (printf "%s/delete" $at) "CSRF" $csrf "Label" "Delete it" "Danger" true "Confirm" $d.DeleteQuestion)}}
+      </div>
+    </details>
+  </div>
+</div>
+{{template "part-alerts" (dict "V" . "Part" "")}}
+<p class="lead">{{$d.AboutText}}</p>
+{{- if $d.Gone}}
+<p class="alert error">Its file is no longer in the data folder, as after a restore: a backup does not hold it. Put it in again below, and its logos come back.</p>
+{{- end}}
+
+<section class="lines source-lines" aria-labelledby="does-title">
+  <h2 id="does-title">What it does</h2>
+  {{template "part-alerts" (dict "V" . "Part" "does")}}
+  <div class="line"><span class="line-name">Shows on</span><span class="line-text">{{$d.ShownLine}}</span><a class="change" href="/admin/logos/channels">Look</a></div>
+  <div class="line"><span class="line-name">Has one for</span><span class="line-text">{{$d.MatchesLine}}</span></div>
+  <div class="line"><span class="line-name">Which logo wins</span><span class="line-text">{{$d.WinsText}}</span><a class="change" href="/admin/logos">Change</a></div>
+  {{- if gt $d.Count 1}}
+  <div class="line top"><span class="line-name">Order</span>
+    <div>
+      <p class="line-says">{{$d.PlaceText}}</p>
+      <div class="row-buttons">
+        {{- if not $d.First}}
+        {{template "source-act" (dict "At" (printf "%s/up" $at) "CSRF" $csrf "Label" "Move it up")}}
+        {{- end}}
+        {{- if not $d.Last}}
+        {{template "source-act" (dict "At" (printf "%s/down" $at) "CSRF" $csrf "Label" "Move it down")}}
+        {{- end}}
+      </div>
+    </div>
+  </div>
+  {{- end}}
+  {{- if $d.Places}}
+  <details class="line-more" id="countries" data-keep-open>
+    <summary class="line"><span class="line-name">Countries</span><span class="line-text">{{$d.TickedLine}}</span><span class="change">Choose</span></summary>
+    <form method="post" action="{{$at}}/countries" hx-post="{{$at}}/countries" class="line-body">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <p class="note">Channels of the same name in two countries often have different logos. Where nothing says which country a channel is from, it takes a logo by its name alone only from the countries ticked here.</p>
+      <input type="search" placeholder="Find a country" aria-label="Find a country" data-filter="#country-list" data-js-only hidden>
+      <ul id="country-list" class="category-list">
+        {{- range $d.Countries}}
+        <li data-name="{{.Name}}">
+          <label class="check"><input type="checkbox" name="country" value="{{.Code}}"{{if .Ticked}} checked{{end}}> <span class="c-name">{{.Name}}</span></label>
+          <span class="items">{{count .Pictures}} {{plural .Pictures "logo"}}{{if .Fits}}, would fit {{count .Fits}} {{plural .Fits "channel"}}{{end}}</span>
+        </li>
+        {{- end}}
+      </ul>
+      <div class="row-buttons"><button type="submit" class="primary">Save the countries</button></div>
+    </form>
+  </details>
+  {{- with $d.Fitting}}
+  <p class="note under-lines">{{.}}</p>
+  {{- end}}
+  {{- end}}
+  <details class="line-more" id="pack-file-more" data-keep-open{{if or $d.Gone $d.Upload}} open{{end}}>
+    <summary class="line"><span class="line-name">File</span><span class="line-text">{{$d.FileName}}, {{$d.HoldsLine}}</span><span class="change">Replace</span></summary>
+    <form method="post" action="{{$at}}" enctype="multipart/form-data" hx-post="{{$at}}" hx-encoding="multipart/form-data" class="line-body body-form">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="pack-file">A newer ZIP file</label>
+      <input id="pack-file" name="pack_file" type="file" accept=".zip,application/zip,application/x-zip-compressed"{{if not $d.Upload}} required{{end}}>
+      {{- if $d.Upload}}
+      <input type="hidden" name="pack_upload" value="{{$d.Upload.Token}}">
+      <p class="note">Uploaded: {{$d.Upload.Name}}, {{$d.Upload.SizeText}}. Saving uses it; choose another file to replace it.</p>
+      {{- end}}
+      <p class="note">It takes the place of the old one, and your channels are matched with its logos at once.</p>
+      <div class="row-buttons"><button type="submit" class="primary">Save</button></div>
+    </form>
+  </details>
+  {{- with $d.LeftOutLine}}
+  <p class="note under-lines">Left out of it, since boxes cannot show them: {{.}}.</p>
+  {{- end}}
+</section>
+{{end}}

@@ -138,7 +138,7 @@
   <ul>
   {{- range $d.Sources}}
     <li>
-      <a href="/admin/sources#source-{{.ID}}">{{.Name}}</a> <span class="muted">{{.Kind}}</span>
+      <a href="/admin/sources/{{.ID}}">{{.Name}}</a> <span class="muted">{{.Kind}}</span>
       <p>{{.BringsText}}</p>
       {{- with .TroubleText}}
       <p class="bad">{{.}}</p>

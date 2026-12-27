@@ -595,8 +595,8 @@ func (a *Admin) showGuideChannels(w http.ResponseWriter, r *http.Request, s stor
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "Channels and their guides · Guides", "guides", &s, d
-	a.render(w, r, status, "guide-channels", v)
+	v.Title, v.Data = "Find channels their guide · Sources", d
+	a.showInSources(w, r, s, status, "guide-channels", allGuidesPath, v)
 }
 
 func (a *Admin) fillGuideChannels(ctx context.Context, d *guideChannelsData) error {
@@ -670,10 +670,10 @@ func backText(back string) string {
 	switch {
 	case strings.HasPrefix(back, "/admin/lineup"):
 		return "Channels"
-	case strings.HasPrefix(back, "/admin/guides/channels"):
-		return "Channels and their guides"
+	case strings.HasPrefix(back, allGuidesPath+"/channels"):
+		return "the list"
 	}
-	return "Back"
+	return "the page before"
 }
 
 func (a *Admin) guideChoicePage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
@@ -708,12 +708,12 @@ func (a *Admin) showGuideChoice(w http.ResponseWriter, r *http.Request, s store.
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "The guide of "+g.Name+" · Guides", "guides", &s, d
+	v.Title, v.Section, v.Session, v.Data = "The guide of "+g.Name+" · Sources", "sources", &s, d
 	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "guide-found" {
 		a.fragment(w, r, status, "guide-channels", "guide-found", v)
 		return
 	}
-	a.render(w, r, status, "guide-channels", v)
+	a.showInSources(w, r, s, status, "guide-channels", allGuidesPath, v)
 }
 
 func (a *Admin) fillGuideChoice(ctx context.Context, d *guideChoiceData) error {

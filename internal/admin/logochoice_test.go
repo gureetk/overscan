@@ -73,10 +73,10 @@ func TestLogoChannelsPage(t *testing.T) {
 	hx := []string{"HX-Request", "true"}
 
 	body := ta.do("GET", "/admin/logos/channels", nil, c).Body.String()
-	mustContain(t, "without a pack", body, "<h1>Channels and their logos</h1>", "No logo packs", `No logo <span class="count quiet">4</span>`, "Add a logo pack on the")
+	mustContain(t, "without a pack", body, "<h1>Find channels their logo</h1>", "No logo packs", `No logo <span class="count quiet">4</span>`, `href="/admin/logos/new"`)
 	pack := ta.withPack(dir, "Made up", "uk/alpha-one-uk.png", "ca/alpha-ca.png", "bravo.png", "zulu.png")
 	body = ta.do("GET", "/admin/logos/channels", nil, c).Body.String()
-	mustContain(t, "with a pack", body, `No logo <span class="count quiet">3</span>`, `By name <span class="count quiet">1</span>`, "Use alpha-ca", "Made up · Canada",
+	mustContain(t, "with a pack", body, `No logo <span class="count quiet">3</span>`, `By name <span class="count quiet">1</span>`, "Use alpha-ca", "Made up, Canada",
 		"/admin/logos/picture?logo=pack%3A"+strconv.FormatInt(pack, 10)+"%2F")
 	mustNotContain(t, "with a pack", body, "in every lineup", "Use zulu")
 	mustContain(t, "found by name alone", ta.do("GET", "/admin/logos/channels?show=by_name", nil, c).Body.String(), "Bravo", "Made up: bravo.png")
@@ -95,7 +95,11 @@ func TestLogoChannelsPage(t *testing.T) {
 		t.Errorf("Alpha shows %q", got)
 	}
 	mustContain(t, "set by hand", ta.do("GET", "/admin/logos/channels?show=by_hand", nil, c).Body.String(), "Alpha", "Made up: ca/alpha-ca.png", ">Undo</button>")
-	mustContain(t, "the Logos page", ta.do("GET", "/admin/logos", nil, c).Body.String(), "1 with a pack&#39;s logo, 1 with one set by hand and 2 without", "You chose 1 of them by hand.", "2 channels show a logo from it now")
+	mustContain(t, "the Logos page", ta.do("GET", "/admin/logos", nil, c).Body.String(), `<th scope="row">A pack</th>
+      <td class="take">1</td>`, `<th scope="row">Chosen by hand</th>
+      <td class="take">1</td>`, `<th scope="row">Nothing</th>
+      <td class="take">2<span class="note">They show their names.</span></td>`)
+	mustContain(t, "the pack's page", ta.do("GET", logoPackPath(pack), nil, c).Body.String(), "2 channels show a logo from it now")
 
 	// Without htmx, the browser goes back to the list.
 	form = url.Values{"csrf": {csrf}, "list": {"show=by_hand"}, "choice": {"auto"}}
@@ -121,7 +125,7 @@ func TestLogoChoicePage(t *testing.T) {
 		target+"?back=", "Choose from a pack")
 
 	body := ta.do("GET", target+"?back="+url.QueryEscape(back), nil, c).Body.String()
-	mustContain(t, "the page", body, "<h1>The logo of Alpha</h1>", "alpha-ca", "Made up · Canada · ca/alpha-ca.png", "Back to Channels", "No logo</button>")
+	mustContain(t, "the page", body, "<h1>The logo of Alpha</h1>", "alpha-ca", "Made up, Canada: ca/alpha-ca.png", "Back to Channels", "No logo</button>")
 	mustNotContain(t, "the page", body, "in every playlist", "Find it by itself")
 
 	body = ta.do("GET", target+"?find=ZULU", nil, c, "HX-Request", "true", "HX-Target", "logos-found").Body.String()
@@ -168,7 +172,7 @@ func TestLogoChoicePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "the Logos page of two lineups", ta.do("GET", "/admin/logos", nil, c).Body.String(), "8 channels in your 2 playlists together: ")
+	mustContain(t, "the Logos page of two lineups", ta.do("GET", "/admin/logos", nil, c).Body.String(), "The numbers count the channels of all your playlists together.")
 	mustContain(t, "with two lineups", ta.do("GET", target+"?every=1", nil, c).Body.String(), `name="every" value="1" checked`, "the playlist Default")
 	if _, body := post(target, url.Values{"choice": {"auto"}, "every": {"1"}}); !strings.Contains(body, "finds its logo by itself again, in 2 playlists.") {
 		t.Errorf("auto: %s", body)
@@ -353,13 +357,13 @@ func TestPackReplacedPicks(t *testing.T) {
 	}
 	rec := ta.sendFileForm("/admin/logos/packs/"+strconv.FormatInt(pack, 10), packFiles.file, url.Values{"csrf": {csrf}, "name": {"Made up"}}, "new.zip",
 		packZIP(t, "ca/alpha-ca.png", "yankee.png"), c)
-	mustContain(t, "replaced", rec.Body.String(), "Replaced Made up", "It lacks the logos that you chose by hand for 1 channel, which will find their logos by themselves again.")
+	mustContain(t, "replaced", rec.Body.String(), "Put the newer file in: it holds 2 logos", "It lacks the logos that you chose by hand for 1 channel, which find theirs by themselves again.")
 	if a, b := ta.logoOf(c, "Alpha"), ta.logoOf(c, "Bravo"); !strings.HasSuffix(a, "/ca/alpha-ca.png") || b != "" {
 		t.Errorf("after it, Alpha shows %q and Bravo %q", a, b)
 	}
 
-	body := ta.do("POST", "/admin/logos/source", url.Values{"csrf": {csrf}, "first": {"guide"}, "placeholders": {"1"}}, c, "HX-Request", "true").Body.String()
-	mustContain(t, "shared logos last", body, `name="placeholders" value="1" checked`, "No provider of yours gives 10 channels the same logo now.")
+	body := ta.do("POST", "/admin/logos/source", url.Values{"csrf": {csrf}, "placeholders": {"1"}}, c, "HX-Request", "true").Body.String()
+	mustContain(t, "shared logos last", body, `<option value="1" selected>Use another if there is one</option>`, "No provider of yours gives 10 channels the same logo now.")
 	if on, err := ta.st.LogoPlaceholders(ctx); err != nil || !on {
 		t.Errorf("shared logos last: %v, %v", on, err)
 	}

@@ -233,7 +233,7 @@ func (a *Admin) needs(ctx context.Context, d homeData) ([]need, error) {
 	var out []need
 	if len(d.Sources) == 0 {
 		out = append(out, need{Title: "Add a source", Text: "A playlist or an Xtream server: Overscan has no channels until it reads one.",
-			Link: "/admin/sources#add-source", Open: "Add a source", Main: true})
+			Link: newSourcePath, Open: "Add a source", Main: true})
 	}
 	for _, acct := range d.Accounts {
 		if acct.ID == householdAccount && acct.Ended(d.Now) {
@@ -270,7 +270,7 @@ func (a *Admin) needs(ctx context.Context, d homeData) ([]need, error) {
 // need is the row of a source that cannot be read as it is, or whose
 // subscription ends; ok is false for one with neither.
 func (s homeSource) need() (n need, ok bool) {
-	n = need{Bad: true, Link: "/admin/sources#source-" + strconv.FormatInt(s.ID, 10), Open: "See the source"}
+	n = need{Bad: true, Link: sourcePath(s.ID), Open: "See the source"}
 	switch {
 	case s.Trouble() && s.AddressLocked():
 		n.Title, n.Text = "Enter the address of "+s.Name+" again", "It was saved with another key file, so Overscan cannot read it."

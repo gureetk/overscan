@@ -115,8 +115,8 @@ func TestUploadPlaylist(t *testing.T) {
 	if err != nil || settings.URL != tested {
 		t.Fatalf("saved %q, %v; want %q", settings.URL, err, tested)
 	}
-	mustContain(t, "the list", rec.Body.String(), "file My_Channels.m3u")
-	mustContain(t, "the source's page", ta.do("GET", fmt.Sprintf("/admin/sources/%d", id), nil, c).Body.String(),
+	mustContain(t, "its page", rec.Body.String(), "My_Channels.m3u")
+	mustContain(t, "its login's page", ta.do("GET", sourcePath(id)+"/login", nil, c).Body.String(),
 		"Saved: file My_Channels.m3u.", "Or upload a playlist file")
 
 	// Mistakes.
@@ -147,8 +147,8 @@ func TestUploadPlaylist(t *testing.T) {
 
 	// A new file replaces the source's, whose folder goes.
 	path := fmt.Sprintf("/admin/sources/%d", id)
-	rec = ta.sendSourceForm(path, sourceFormValues(csrf, "name", "uploaded"), "second.m3u8", playlist, c)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Saved uploaded.") {
+	rec = ta.sendSourceForm(path, sourceFormValues(csrf, "type", "m3u"), "second.m3u8", playlist, c)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Saved. Overscan reads uploaded from there now.") {
 		t.Fatalf("a new file: status %d\n%s", rec.Code, rec.Body)
 	}
 	second, _ := ta.st.SourceSettings(ctx, id)
@@ -159,7 +159,7 @@ func TestUploadPlaylist(t *testing.T) {
 		t.Errorf("the replaced file's folder is still there: %v", err)
 	}
 	// Saving without a file keeps it.
-	ta.sendSourceForm(path, sourceFormValues(csrf, "name", "uploaded", "refresh", "3600"), "", nil, c)
+	ta.sendSourceForm(path, sourceFormValues(csrf, "type", "m3u"), "", nil, c)
 	if kept, _ := ta.st.SourceSettings(ctx, id); kept.URL != second.URL {
 		t.Errorf("saving without a file: %q", kept.URL)
 	}
@@ -186,14 +186,14 @@ func TestUploadPlaylist(t *testing.T) {
 
 	// An address in place of the file, then the deletion of a source with
 	// a file, take the files away.
-	ta.do("POST", path, sourceFormValues(csrf, "name", "uploaded", "url", secretAddress), c)
+	ta.do("POST", path, sourceFormValues(csrf, "type", "m3u", "url", secretAddress), c)
 	if now, _ := ta.st.SourceSettings(ctx, id); now.URL != secretAddress {
 		t.Errorf("an address in place of the file: %q", now.URL)
 	}
 	if _, err := os.Stat(filepath.Dir(second.URL)); !os.IsNotExist(err) {
 		t.Errorf("the file that the address replaced is still there: %v", err)
 	}
-	rec = ta.sendSourceForm(path, sourceFormValues(csrf, "name", "uploaded"), "fourth.m3u", playlist, c)
+	rec = ta.sendSourceForm(path, sourceFormValues(csrf, "type", "m3u"), "fourth.m3u", playlist, c)
 	fourth, _ := ta.st.SourceSettings(ctx, id)
 	if rec.Code != http.StatusOK || filepath.Base(fourth.URL) != "fourth.m3u" {
 		t.Fatalf("a file again: %d %q", rec.Code, fourth.URL)
@@ -287,8 +287,7 @@ func TestUploadGuide(t *testing.T) {
 	if data, err := os.ReadFile(settings.Address); err != nil || !bytes.Equal(data, gz.Bytes()) {
 		t.Errorf("the kept file: %v", err)
 	}
-	mustContain(t, "the list", rec.Body.String(), "guide.xml.gz, a file on this server")
-	mustContain(t, "its page", ta.do("GET", "/admin/guides/1", nil, c).Body.String(), "Saved: file guide.xml.gz.", "Or upload a guide's file",
+	mustContain(t, "its page", rec.Body.String(), "guide.xml.gz, a file on this server", "Or upload its file",
 		`enctype="multipart/form-data"`)
 
 	// Mistakes.
@@ -310,7 +309,7 @@ func TestUploadGuide(t *testing.T) {
 	}
 
 	// A new file, plain XML, replaces it; deleting the guide takes it away.
-	rec = send("/admin/guides/1", "second.xml", xml, "name", "extra")
+	rec = send("/admin/guides/1", "second.xml", xml)
 	second, _ := ta.st.GuideSettings(ctx, 1)
 	if rec.Code != http.StatusOK || filepath.Base(second.Address) != "second.xml" {
 		t.Fatalf("a new file: status %d, %q", rec.Code, second.Address)

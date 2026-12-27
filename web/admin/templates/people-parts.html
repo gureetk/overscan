@@ -93,9 +93,5 @@
 </form>
 {{end}}
 
-{{/* What came of a form, in its part of a person's page: .V is the view,
-     .Part the part. */}}
-{{define "part-alerts"}}{{if eq .V.Data.Typed.Part .Part}}{{template "alerts" .V}}{{end}}{{end}}
-
 {{/* The head of the part for TV apps. */}}
 {{define "tv-app-lead"}}<p class="lead">Most apps ask for a server, a user name and a password. Some take the addresses of a playlist and a guide instead.</p>{{end}}

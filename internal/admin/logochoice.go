@@ -70,7 +70,7 @@ func (r logoRow) PictureURL() string { return packPictureURL(r.Address()) }
 // Where says which pack the logo is in, and of which country it is.
 func (r logoRow) Where() string {
 	if name := logopack.CountryName(r.Place); r.Place != "" && name != "" {
-		return r.Pack + " · " + name
+		return r.Pack + ", " + name
 	}
 	return r.Pack
 }
@@ -205,8 +205,8 @@ func (a *Admin) showLogoChannels(w http.ResponseWriter, r *http.Request, s store
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "Channels and their logos · Logos", "logos", &s, d
-	a.render(w, r, status, "logo-channels", v)
+	v.Title, v.Data = "Find channels their logo · Sources", d
+	a.showInSources(w, r, s, status, "logo-channels", allLogosPath, v)
 }
 
 // logoList reports whether the page has a list named show.
@@ -297,7 +297,6 @@ type logoChoiceData struct {
 	Packs     bool
 	Back      string // the page that the administrator came from, "" if none
 	BackText  string
-	FromList  bool // Back is the list of channels
 	CSRF      string
 	candidate store.LogoCandidate
 }
@@ -327,6 +326,8 @@ func logoBackText(back string) string {
 		return "the channel"
 	case strings.HasPrefix(back, "/admin/lineup"):
 		return "Channels"
+	case strings.HasPrefix(back, allLogosPath+"/channels"):
+		return "the list"
 	}
 	return "the page before"
 }
@@ -340,7 +341,7 @@ func readLogoChoice(r *http.Request, s store.AdminSession) logoChoiceData {
 	}
 	back := safeBack(get("back"))
 	return logoChoiceData{Find: strings.TrimSpace(get("find")), Every: get("every") != "", Back: back, BackText: logoBackText(back),
-		FromList: strings.HasPrefix(back, "/admin/logos/channels"), CSRF: s.CSRFToken}
+		CSRF: s.CSRFToken}
 }
 
 // entryLogo fills the page for a channel in a lineup.
@@ -439,12 +440,12 @@ func (a *Admin) showLogoChoice(w http.ResponseWriter, r *http.Request, s store.A
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "The logo of "+d.Name+" · Logos", "logos", &s, d
+	v.Title, v.Section, v.Session, v.Data = "The logo of "+d.Name+" · Sources", "sources", &s, d
 	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "logos-found" {
 		a.fragment(w, r, status, "logo-channels", "logos-found", v)
 		return
 	}
-	a.render(w, r, status, "logo-channels", v)
+	a.showInSources(w, r, s, status, "logo-channels", allLogosPath, v)
 }
 
 func (a *Admin) logoChoicePage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {

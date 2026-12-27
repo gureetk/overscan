@@ -235,10 +235,10 @@
 <section class="more-ways" aria-labelledby="more-ways-title">
   <h2 id="more-ways-title">If a channel still has nothing</h2>
   {{- if $guide}}
-  <div class="switch-row with-buttons"><div><p>Fill the gaps with the channel's own name, so that the TV has something to show and to record.</p></div><a class="button" href="/admin/guides#placeholders-title">Fill the gaps</a></div>
-  <div class="switch-row with-buttons"><div><p>Add another guide. Its channels are matched with yours by themselves.</p></div><a class="button" href="/admin/guides#add-guide">{{template "i-plus"}}Add a guide</a></div>
+  <div class="switch-row with-buttons"><div><p>Fill the gaps with the channel's own name, so that the TV has something to show and to record.</p></div><a class="button" href="/admin/guides">Fill the gaps</a></div>
+  <div class="switch-row with-buttons"><div><p>Add another guide. Its channels are matched with yours by themselves.</p></div><a class="button" href="/admin/guides/new">{{template "i-plus"}}Add a guide</a></div>
   {{- else}}
-  <div class="switch-row with-buttons"><div><p>{{if $d.CanMatch}}Add another pack of logos. They are matched with your channels by themselves.{{else}}Add a pack of logos. They are matched with your channels by themselves.{{end}}</p></div><a class="button" href="/admin/logos">{{template "i-plus"}}Add a logo pack</a></div>
+  <div class="switch-row with-buttons"><div><p>{{if $d.CanMatch}}Add another pack of logos. They are matched with your channels by themselves.{{else}}Add a pack of logos. They are matched with your channels by themselves.{{end}}</p></div><a class="button" href="/admin/logos/new">{{template "i-plus"}}Add a logo pack</a></div>
   {{- end}}
 </section>
 {{end}}

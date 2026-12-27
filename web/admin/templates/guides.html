@@ -1,242 +1,62 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Every channel's guide (D191): which guides give channels their
+     programmes, how many have none, and what shows then. */}}
 {{define "content"}}
-<div id="guides-main">
-{{- if .Data.Editing}}
-<p class="crumbs"><a href="/admin/guides">Guides</a></p>
-<div class="page-head">
-  <div>
-    <h1>Change {{.Data.Form.Settings.Name}}</h1>
-    <p class="lead">Where Overscan reads this guide. Its address stays encrypted, and the admin shows only where it points; leave it empty to keep it.</p>
-  </div>
-</div>
-{{template "alerts" .}}
-<section class="card form-card">{{template "guide-form" .}}</section>
-{{- else}}
-<div class="page-head">
-  <div>
-    <h1>Guides</h1>
-    <p class="lead">Where your channels' programmes come from: first the guide of each channel's own source, then guides of your own, for the channels whose sources give them none. Overscan reads each XMLTV guide on its schedule, and gives a channel without programmes from its own source those of the guide's channel with its guide ID, or else with its name. Where two of the guides' channels have the name, as the same channel in two countries can, a country tag in the channel's name or category chooses; where none does, the channel gets no guide rather than the wrong one. A guide's address can hold a login, so Overscan keeps it encrypted and shows only where it points.</p>
-  </div>
-  {{- if not .Data.Full}}
-  <a class="button primary" href="#add-guide">{{template "i-plus"}}Add a guide</a>
+{{- $d := .Data}}
+{{template "sources-choice" .Side}}
+<div class="page-top"><h1>Every channel's guide</h1></div>
+{{template "part-alerts" (dict "V" . "Part" "")}}
+<p class="lead">A channel's programmes come from its own source. Where that has none for it, your own guides are asked, the first one first.</p>
+<table class="list brings-list">
+  <thead><tr><th>Guide</th><th>Gives programmes to</th><th>Last read</th><th><span class="sr">Look</span></th></tr></thead>
+  <tbody>
+  {{- range $d.Sources}}
+    <tr>
+      <th scope="row"><a class="entry-link" href="/admin/sources/{{.ID}}">{{.Name}}</a></th>
+      <td class="take">{{if .Enabled}}{{.FillsLine}}{{else}}None while its source is off{{end}}{{if and .Enabled .Guide.Error}}<span class="note bad">Its last read failed: {{.Guide.Error}}</span>{{end}}</td>
+      <td class="last">{{if .Reading}}Reading it now{{else if .HasGuide}}{{.GuideRead}}{{end}}</td>
+      <td class="right"></td>
+    </tr>
   {{- end}}
-</div>
-{{template "alerts" .}}
-<p class="summary-line">
-  {{- if .Data.SourcesFill}}Your sources' guides give {{count .Data.SourcesFill}} {{plural .Data.SourcesFill "channel"}} programmes{{if .Data.Filled}}, and your own guides fill {{count .Data.Filled}} more{{end}}. {{else if .Data.Filled}}Your own guides fill {{count .Data.Filled}} {{plural .Data.Filled "channel"}}. {{end}}
-  {{- if .Data.WithoutGuide}}{{count .Data.WithoutGuide}} {{plural .Data.WithoutGuide "channel"}} of your sources still {{if eq .Data.WithoutGuide 1}}has{{else}}have{{end}} no guide.{{else if .Data.SourceGuides}}Every channel of your sources has a guide.{{end}}
-  <a href="/admin/guides/channels">Channels and their guides</a>{{if not .Data.Guides}}: choose a channel's guide by hand, such as another channel's.{{end}}</p>
-{{- range .Data.SourceGuides}}
-{{template "source-guide-card" (dict "G" . "CSRF" $.Session.CSRFToken)}}
+  {{- range $d.Guides}}
+    <tr>
+      <th scope="row"><a class="entry-link" href="/admin/guides/{{.ID}}">{{.Name}}</a></th>
+      <td class="take">{{if .Enabled}}{{.FillsLine}}{{else}}None while it is off{{end}}{{with .ReadError}}<span class="note bad">Its last read failed: {{.}}</span>{{end}}</td>
+      <td class="last">{{if .Reading}}Reading it now{{else}}{{.LastRead}}{{end}}</td>
+      <td class="right"></td>
+    </tr>
+  {{- end}}
+    <tr>
+      <th scope="row">None</th>
+      <td class="take">{{if $d.WithoutGuide}}{{count $d.WithoutGuide}} {{plural $d.WithoutGuide "channel"}} {{if eq $d.WithoutGuide 1}}has{{else}}have{{end}} no programmes{{else}}Every channel has a guide{{end}}</td>
+      <td class="last"></td>
+      <td class="right"><a class="button quiet" href="/admin/guides/channels">{{if $d.WithoutGuide}}Find theirs{{else}}Look{{end}}</a></td>
+    </tr>
+  </tbody>
+</table>
+{{- if not $d.Guides}}
+<p><a class="button" href="/admin/guides/new">{{template "i-plus"}}Add a guide</a></p>
 {{- end}}
-{{- range .Data.Guides}}
-{{template "guide-card" (dict "G" . "CSRF" $.Session.CSRFToken)}}
-{{- else}}
-<section class="card"><p class="empty">No guides of your own yet. Add one below: the address of an XMLTV guide, gzip or not, or a guide's file to upload.{{if .Data.WithoutGuide}} {{count .Data.WithoutGuide}} {{plural .Data.WithoutGuide "channel"}} of your sources {{if eq .Data.WithoutGuide 1}}has{{else}}have{{end}} no guide now.{{end}}</p></section>
-{{- end}}
-{{- if not .Data.Full}}
-<section class="card form-card" id="add-guide" aria-labelledby="add-guide-title">
-  <h2 id="add-guide-title">Add a guide</h2>
-  <p class="hint">Overscan reads it as soon as it is added, and then every 12 hours.</p>
-  {{template "guide-form" .}}
-</section>
-{{- end}}
-<section class="card" aria-labelledby="placeholders-title">
-  <h2 id="placeholders-title">Placeholder programmes</h2>
-  <form method="post" action="/admin/guides/placeholders" hx-post="/admin/guides/placeholders" hx-trigger="change" hx-target="#guides-main" hx-select="#guides-main" hx-swap="outerHTML" class="switch-row with-select">
+
+<section class="lines source-lines" aria-labelledby="empty-title">
+  <h2 id="empty-title">Where a channel has no programme</h2>
+  {{template "part-alerts" (dict "V" . "Part" "all")}}
+  <form method="post" action="/admin/guides/placeholders" hx-post="/admin/guides/placeholders" hx-trigger="change" class="line">
     <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-    <div>
-      <label for="placeholders">Where a channel has no programme</label>
-      <p id="placeholders-text">{{.Data.PlaceholdersText}}</p>
-      <noscript><button class="small" type="submit">Save</button></noscript>
-    </div>
-    <select id="placeholders" name="placeholders" aria-describedby="placeholders-text">
-      <option value="0"{{if eq .Data.Placeholders 0}} selected{{end}}>Nothing</option>
-      <option value="30"{{if eq .Data.Placeholders 30}} selected{{end}}>Half-hour placeholders</option>
-      <option value="60"{{if eq .Data.Placeholders 60}} selected{{end}}>Hour-long placeholders</option>
-      <option value="120"{{if eq .Data.Placeholders 120}} selected{{end}}>Two-hour placeholders</option>
-      <option value="180"{{if eq .Data.Placeholders 180}} selected{{end}}>Three-hour placeholders</option>
-    </select>
+    <label for="placeholders">The guide shows</label>
+    <div><select id="placeholders" name="placeholders" aria-describedby="placeholders-text">
+      <option value="0"{{if eq $d.Placeholders 0}} selected{{end}}>Nothing</option>
+      <option value="30"{{if eq $d.Placeholders 30}} selected{{end}}>The channel's name, every half hour</option>
+      <option value="60"{{if eq $d.Placeholders 60}} selected{{end}}>The channel's name, every hour</option>
+      <option value="120"{{if eq $d.Placeholders 120}} selected{{end}}>The channel's name, every two hours</option>
+      <option value="180"{{if eq $d.Placeholders 180}} selected{{end}}>The channel's name, every three hours</option>
+    </select>{{template "save-without"}}
+    <p class="note" id="placeholders-text">{{$d.PlaceholdersText}}</p></div>
   </form>
 </section>
-{{- end}}
-</div>
+
+<details class="more-about">
+  <summary>How a channel finds its programmes in your own guides</summary>
+  <p>By its guide ID, or else by its name. Where two of the guide's channels have the name, as the same channel in two countries can, a country in the channel's name or category chooses. Where nothing does, the channel gets no guide rather than the wrong one, and you can <a href="/admin/guides/channels">choose it by hand</a>.</p>
+</details>
 {{end}}
-
-{{define "guide-card"}}
-<section class="card source{{if not .G.Enabled}} is-off{{end}}" id="guide-{{.G.ID}}" aria-labelledby="guide-{{.G.ID}}-name">
-  <div class="source-head">
-    <h2 id="guide-{{.G.ID}}-name">{{.G.Name}}</h2>
-    <span class="badge">XMLTV guide</span>
-    {{- if not .G.Enabled}}
-    <span class="state-line"><i class="dot off" aria-hidden="true"></i>Off</span>
-    {{- else if .G.Reading}}
-    <span class="state-line"><i class="dot" aria-hidden="true"></i>Reading it now</span>
-    {{- else if .G.AddressLocked}}
-    <span class="state-line bad"><i class="dot bad" aria-hidden="true"></i>Enter its address again</span>
-    {{- else if .G.ReadError}}
-    <span class="state-line bad"><i class="dot bad" aria-hidden="true"></i>Its last read failed</span>
-    {{- else if .G.ReadAt.IsZero}}
-    <span class="state-line"><i class="dot" aria-hidden="true"></i>Not read yet</span>
-    {{- else}}
-    <span class="state-line"><i class="dot ok" aria-hidden="true"></i>Read {{.G.LastRead}}</span>
-    {{- end}}
-    <div class="source-actions">
-      {{- if .G.Enabled}}
-      {{template "guide-action" (dict "ID" .G.ID "Action" "read" "Label" "Read now" "Icon" true "CSRF" .CSRF)}}
-      {{- else}}
-      {{template "guide-action" (dict "ID" .G.ID "Action" "on" "Label" "Turn on" "Primary" true "CSRF" .CSRF)}}
-      {{- end}}
-      <a class="button small" href="/admin/guides/{{.G.ID}}">Change</a>
-      <details class="popover">
-        <summary class="button small icon" aria-label="More for {{.G.Name}}: move it, turn it off, remove it" title="Move, turn off, remove">{{template "i-more"}}</summary>
-        <div class="menu">
-          {{- if not .G.First}}
-          {{template "guide-action" (dict "ID" .G.ID "Action" "up" "Label" "Move up" "Menu" true "CSRF" .CSRF)}}
-          {{- end}}
-          {{- if not .G.Last}}
-          {{template "guide-action" (dict "ID" .G.ID "Action" "down" "Label" "Move down" "Menu" true "CSRF" .CSRF)}}
-          {{- end}}
-          {{- if .G.Enabled}}
-          {{template "guide-action" (dict "ID" .G.ID "Action" "off" "Label" "Turn off" "Menu" true "CSRF" .CSRF)}}
-          {{- end}}
-          {{template "guide-action" (dict "ID" .G.ID "Action" "delete" "Label" "Remove" "Menu" true "Danger" true "CSRF" .CSRF "Confirm" .G.DeleteQuestion)}}
-        </div>
-      </details>
-    </div>
-  </div>
-  {{- if .G.ReadError}}
-  <p class="alert error">The last read failed: {{.G.ReadError}}</p>
-  {{- end}}
-  <dl class="facts">
-    <div><dt>{{if .G.IsFile}}File{{else}}Address{{end}}</dt><dd>
-      {{- if .G.AddressLocked}}<span class="badge blocked">Enter it again</span><div class="note">It was saved with another key file.</div>
-      {{- else}}{{.G.HostText}}{{end}}</dd></div>
-    <div><dt>Fills</dt><dd>{{.G.FillsLine}}</dd></div>
-    <div><dt>Lists</dt><dd>{{.G.ListsLine}}</dd></div>
-    <div><dt>Last read</dt><dd>{{.G.LastRead}}</dd></div>
-    <div><dt>Read</dt><dd>Every 12 hours</dd></div>
-    <div><dt>Its logos</dt><dd>{{.G.LogosText}}</dd></div>
-    {{- with .G.Order}}
-    <div><dt>Order</dt><dd>{{.}}</dd></div>
-    {{- end}}
-  </dl>
-</section>
-{{end}}
-
-{{define "source-guide-card"}}
-<section class="card source{{if not .G.Enabled}} is-off{{end}}" id="source-guide-{{.G.ID}}" aria-labelledby="source-guide-{{.G.ID}}-name">
-  <div class="source-head">
-    <h2 id="source-guide-{{.G.ID}}-name">{{.G.Name}}</h2>
-    <span class="badge">{{.G.Badge}}</span>
-    {{- if not .G.Enabled}}
-    <span class="state-line"><i class="dot off" aria-hidden="true"></i>Its source is off</span>
-    {{- else if not .G.HasGuide}}
-    <span class="state-line"><i class="dot off" aria-hidden="true"></i>Its playlist names none</span>
-    {{- else if .G.Reading}}
-    <span class="state-line"><i class="dot" aria-hidden="true"></i>Reading it now</span>
-    {{- else if .G.Guide.Error}}
-    <span class="state-line bad"><i class="dot bad" aria-hidden="true"></i>Its last read failed</span>
-    {{- else if .G.Guide.ReadAt.IsZero}}
-    <span class="state-line"><i class="dot" aria-hidden="true"></i>Not read yet</span>
-    {{- else}}
-    <span class="state-line"><i class="dot ok" aria-hidden="true"></i>Read {{.G.GuideRead}}</span>
-    {{- end}}
-    <div class="source-actions">
-      {{- if and .G.Enabled .G.HasGuide}}
-      <form method="post" action="/admin/guides/sources/{{.G.ID}}/read" hx-post="/admin/guides/sources/{{.G.ID}}/read" hx-target="#guides-main" hx-select="#guides-main" hx-swap="outerHTML">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button type="submit" class="small">{{template "i-refresh"}}Read now</button>
-      </form>
-      {{- end}}
-      <a class="button small" href="/admin/sources#source-{{.G.ID}}">Its source</a>
-    </div>
-  </div>
-  {{- if .G.Guide.Error}}
-  <p class="alert error">The last read failed: {{.G.Guide.Error}}</p>
-  {{- end}}
-  <dl class="facts">
-    <div><dt>Fills</dt><dd>{{.G.FillsLine}}</dd></div>
-    {{- if .G.HasGuide}}
-    <div><dt>Keeps</dt><dd>{{.G.ProgrammesLine}}</dd></div>
-    <div><dt>Last read</dt><dd>{{.G.GuideRead}}</dd></div>
-    <div><dt>Read</dt><dd>{{.G.ReadLine}}</dd></div>
-    <div class="wide"><dt>Its logos</dt><dd>
-      <form method="post" action="/admin/guides/sources/{{.G.ID}}/logos" hx-post="/admin/guides/sources/{{.G.ID}}/logos" hx-target="#guides-main" hx-select="#guides-main" hx-swap="outerHTML" class="inline-form">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <select name="guide_logos" aria-label="How the logos of {{.G.Name}}'s guide are used" data-autosubmit>
-          <option value="none"{{if eq .G.GuideLogos "none"}} selected{{end}}>Not used</option>
-          <option value="fill"{{if eq .G.GuideLogos "fill"}} selected{{end}}>Where a channel's own is missing or does not load</option>
-          <option value="first"{{if eq .G.GuideLogos "first"}} selected{{end}}>Before a channel's own</option>
-        </select>
-        <button type="submit" class="small js-hide">Save</button>
-      </form>
-    </dd></div>
-    <div><dt>Order</dt><dd>First, for its own channels</dd></div>
-    {{- end}}
-  </dl>
-</section>
-{{end}}
-
-{{define "guide-action"}}
-<form method="post" action="/admin/guides/{{.ID}}/{{.Action}}" hx-post="/admin/guides/{{.ID}}/{{.Action}}" hx-target="#guides-main" hx-select="#guides-main" hx-swap="outerHTML"{{with .Confirm}} hx-confirm="{{.}}"{{end}}>
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <button type="submit" class="{{if not .Menu}}small{{end}}{{if .Primary}} primary{{end}}{{if .Danger}} danger{{end}}">{{if .Icon}}{{template "i-refresh"}}{{end}}{{.Label}}</button>
-</form>
-{{- end}}
-
-{{define "guide-form"}}
-{{- $f := .Data.Form}}
-<form method="post" action="{{if $f.ID}}/admin/guides/{{$f.ID}}{{else}}/admin/guides{{end}}" enctype="multipart/form-data" hx-post="{{if $f.ID}}/admin/guides/{{$f.ID}}{{else}}/admin/guides{{end}}" hx-encoding="multipart/form-data" hx-target="#guides-main" hx-select="#guides-main" hx-swap="outerHTML" class="source-form">
-  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-  <div class="form-grid">
-    <div class="field">
-      <label for="guide-name">Name</label>
-      <input id="guide-name" name="name" value="{{$f.Settings.Name}}" maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" required spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="Such as extra">
-      <p class="hint">Lower-case letters, digits, hyphens and underscores. The log names the guide by it.</p>
-    </div>
-    <div class="field">
-      <label for="guide-address">Address</label>
-      <input id="guide-address" name="address" value="{{if and (not $f.ID) (not $f.UsesUpload)}}{{$f.Settings.Address}}{{end}}" maxlength="4096" spellcheck="false" autocapitalize="none" autocomplete="off"
-        {{- if $f.ID}} placeholder="Leave empty to keep the saved address"{{else}} placeholder="http://guide.example/guide.xml.gz"{{end}}>
-      <p class="hint">
-        {{- if not $f.ID}}An http or https address of an XMLTV guide, gzip or not, or the absolute path of a guide's file on this server.
-        {{- else if $f.AddressLocked}}The saved address was encrypted with another key file, so it cannot be read. Enter it again, or upload its file.
-        {{- else}}Saved: {{$f.Host}}. Enter a new address, or upload a file, only to change it.{{end}}</p>
-    </div>
-    <div class="field">
-      <label for="guide-file">Or upload a guide's file</label>
-      <input id="guide-file" name="guide_file" type="file" accept=".xml,.gz,.xmltv,application/xml,text/xml,application/gzip">
-      {{- if $f.Upload}}
-      <input type="hidden" name="guide_upload" value="{{$f.Upload.Token}}">
-      {{- end}}
-      <p class="hint">
-        {{- if $f.Upload}}Uploaded: {{$f.Upload.Name}}, {{$f.Upload.SizeText}}. {{if $f.ID}}Saving{{else}}Adding{{end}} the guide uses it, unless you enter an address; choose another file to replace it.
-        {{- else}}An XMLTV file, .xml or gzipped .xml.gz, up to 256 MB. Overscan keeps a copy in its data folder; to change the guide, upload the new file here.{{end}}</p>
-    </div>
-    <div class="field">
-      <label for="guide-agent">User agent <span class="muted">(optional)</span></label>
-      <input id="guide-agent" name="user_agent" value="{{$f.Settings.UserAgent}}" maxlength="200" spellcheck="false" autocomplete="off">
-      <p class="hint">For a guide's server that expects a particular player. Leave it empty for Overscan's own.</p>
-    </div>
-    <div class="field">
-      <label for="guide-logos">Its logos</label>
-      <select id="guide-logos" name="logos">
-        {{- $l := $f.Settings.Logos}}
-        <option value="fill"{{if or (eq $l "fill") (eq $l "")}} selected{{end}}>Where a channel's own is missing or does not load</option>
-        <option value="first"{{if eq $l "first"}} selected{{end}}>Before a channel's own</option>
-        <option value="none"{{if eq $l "none"}} selected{{end}}>Not used</option>
-      </select>
-      <p class="hint">The icons that the guide gives its channels, as logos of the channels that it fills.</p>
-    </div>
-    <div class="field wide">
-      <label class="check"><input type="checkbox" name="public_only" value="1"{{if $f.Settings.PublicOnly}} checked{{end}}> Public addresses only</label>
-      <p class="hint">Overscan then refuses every address of this guide that is on your own networks: private, loopback and link-local ones, wherever its address leads. For a guide on the internet; leave it off for one on a server in your home.</p>
-    </div>
-  </div>
-  <div class="form-buttons">
-    <button type="submit" class="primary">{{if $f.ID}}Save{{else}}Add{{end}}</button>
-    {{- if $f.ID}}<a class="button" href="/admin/guides">Cancel</a>{{end}}
-  </div>
-</form>
-{{- end}}

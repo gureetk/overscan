@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The side of the Sources pages (D191): the sources, the household's own
+     guides and the logo packs; and, on a phone, all of it as one choice above
+     the page. */}}
+{{define "side"}}
+{{- $s := .Side}}
+<nav class="side sources-nav" aria-label="Sources">
+  {{- if $s.Sources}}
+  <h2>Channels, films and series</h2>
+  <ul class="side-list two-lines" id="side-sources">{{range $s.Sources}}{{template "source-link" .}}{{end}}</ul>
+  {{- end}}
+  {{- if $s.Guides}}
+  <h2>Guides</h2>
+  <ul class="side-list two-lines" id="side-guides">{{range $s.Guides}}{{template "source-link" .}}{{end}}</ul>
+  {{- end}}
+  {{- if $s.Logos}}
+  <h2>Logos</h2>
+  <ul class="side-list two-lines" id="side-logos">{{range $s.Logos}}{{template "source-link" .}}{{end}}</ul>
+  {{- end}}
+  <ul class="side-list side-end">
+    <li><a class="side-add" href="/admin/sources/new"{{if $s.Adding}} aria-current="page"{{end}}>{{template "i-plus"}}Add a source</a></li>
+  </ul>
+</nav>
+{{end}}
+
+{{define "source-link"}}
+    <li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}><span class="side-name">{{.Name}}</span><span class="aside{{if .Bad}} bad{{end}}">{{.Text}}</span></a></li>
+{{- end}}
+
+{{/* The side as one choice, on a phone: . is the side. Without the script the
+     side itself shows. */}}
+{{define "sources-choice"}}
+<div class="side-choice" data-js-only hidden>
+  <select data-go aria-label="What to show">
+    {{- if .Sources}}
+    <optgroup label="Channels, films and series">{{range .Sources}}{{template "source-option" .}}{{end}}</optgroup>
+    {{- end}}
+    {{- if .Guides}}
+    <optgroup label="Guides">{{range .Guides}}{{template "source-option" .}}{{end}}</optgroup>
+    {{- end}}
+    {{- if .Logos}}
+    <optgroup label="Logos">{{range .Logos}}{{template "source-option" .}}{{end}}</optgroup>
+    {{- end}}
+    <option value="/admin/sources/new"{{if .Adding}} selected{{end}}>Add a source</option>
+  </select>
+</div>
+{{end}}
+
+{{define "source-option"}}<option value="{{.URL}}"{{if .Current}} selected{{end}}>{{or .Full .Name}}: {{.Text}}</option>{{end}}
+
+{{/* What can be added here: . is the address of the page that is open. */}}
+{{define "source-ways"}}
+<nav class="ways-in" aria-label="What to add">
+  <a href="/admin/sources/new"{{if eq . "/admin/sources/new"}} aria-current="page"{{end}}><strong>Channels, films and series</strong><span>A provider, a media server or a folder</span></a>
+  <a href="/admin/guides/new"{{if eq . "/admin/guides/new"}} aria-current="page"{{end}}><strong>A guide</strong><span>What is on, for channels whose source does not say</span></a>
+  <a href="/admin/logos/new"{{if eq . "/admin/logos/new"}} aria-current="page"{{end}}><strong>Logos</strong><span>A ZIP of pictures named after channels</span></a>
+</nav>
+{{end}}
+
+{{/* A button of a page of the tab: .At is what it posts to. */}}
+{{define "source-act"}}
+<form method="post" action="{{.At}}" hx-post="{{.At}}"{{with .Confirm}} hx-confirm="{{.}}"{{end}}>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit"{{if .Danger}} class="quiet danger"{{else if .Menu}} class="quiet"{{else if .Primary}} class="primary"{{end}}{{if .Busy}} hx-disabled-elt="this"{{end}}>{{.Label}}</button>
+</form>
+{{- end}}

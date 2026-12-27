@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"testing"
@@ -50,17 +51,19 @@ func TestPosterLookup(t *testing.T) {
 		return src
 	}
 
-	// Off at first, and only on an Xtream server's card.
-	card := func() string { return ta.do("GET", "/admin/sources", nil, c).Body.String() }
-	mustContain(t, "off", card(), "<dt>Missing posters</dt>", "Looked up when someone opens a title", "Look them up in the background",
-		"about one film or series without a poster every 2 seconds")
+	// Off at first, and only on an Xtream server's page.
+	page := func() string { return ta.do("GET", sourcePath(id), nil, c).Body.String() }
+	set := func(id int64, to string) *httptest.ResponseRecorder {
+		return ta.do("POST", sourcePath(id)+"/posters", url.Values{"csrf": {csrf}, "posters": {to}}, c, hx...)
+	}
+	mustContain(t, "off", page(), "Missing posters", `<option value="0" selected>Look one up when somebody opens its title</option>`,
+		"asks its server about one title every 2 seconds")
 	if src := get(ta.apiDo("PATCH", path, `{"poster_lookup": false}`, c, h...).Body); src.PosterLookup || src.Posters != nil || on() {
 		t.Errorf("off: %+v", src)
 	}
 
-	rec := ta.do("POST", "/admin/sources/"+itoa(id)+"/posters-on", url.Values{"csrf": {csrf}}, c, hx...)
-	mustContain(t, "on", rec.Body.String(), "Overscan looks up the missing posters of films from now on, one title at a time.",
-		"Looked up in the background", "Stop looking them up", "0 titles asked about, 0 posters found, 4 left.")
+	mustContain(t, "on", set(id, "1").Body.String(), "Overscan looks up its missing posters from now on, one title at a time.",
+		`<option value="1" selected>Look them up in the background</option>`, "0 titles asked about, 0 posters found, 4 left.")
 	if !on() {
 		t.Error("it is still off")
 	}
@@ -69,8 +72,7 @@ func TestPosterLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec = ta.do("POST", "/admin/sources/"+itoa(other)+"/posters-on", url.Values{"csrf": {csrf}}, c, hx...)
-	mustContain(t, "without a list yet", rec.Body.String(), ">The lookup starts within a minute.</div>")
+	mustContain(t, "without a list yet", set(other, "1").Body.String(), ">The lookup starts within a minute.</p>")
 	if err := ta.st.SetPosterLookup(ctx, other, false); err != nil {
 		t.Fatal(err)
 	}
@@ -92,14 +94,14 @@ func TestPosterLookup(t *testing.T) {
 		says string
 		want apiPosters
 	}{
-		{library.Lookup{}, "1 title asked about, 1 poster found, 3 left.</div>", apiPosters{}},
-		{library.Lookup{Paused: true}, "3 left. It waits while someone uses the source.</div>", apiPosters{Paused: true}},
+		{library.Lookup{}, "1 title asked about, 1 poster found, 3 left.</p>", apiPosters{}},
+		{library.Lookup{Paused: true}, "3 left. It waits while someone uses the source.</p>", apiPosters{Paused: true}},
 		{library.Lookup{Until: next, Failure: "the server answered 503 Service Unavailable"},
-			"3 left. The server failed, so the lookup goes on in 40 minutes: the server answered 503 Service Unavailable</div>",
+			"3 left. The server failed, so the lookup goes on in 40 minutes: the server answered 503 Service Unavailable</p>",
 			apiPosters{Error: "the server answered 503 Service Unavailable", NextAt: new(string)}},
 	} {
 		lookups.now = tc.now
-		mustContain(t, "the card", card(), tc.says)
+		mustContain(t, "the page", page(), tc.says)
 		if tc.want.NextAt != nil {
 			*tc.want.NextAt = next.Format(time.RFC3339)
 		}
@@ -132,17 +134,16 @@ func TestPosterLookup(t *testing.T) {
 		}
 	}
 	lookups.now = library.Lookup{Until: ta.clock.Add(5*time.Hour + 50*time.Minute)}
-	mustContain(t, "done", card(), "4 titles asked about, 1 poster found, 0 left. It looks for new titles again in 6 hours.</div>")
+	mustContain(t, "done", page(), "4 titles asked about, 1 poster found, 0 left. It looks for new titles again in 6 hours.</p>")
 	if err := ta.st.SetSourceEnabled(ctx, id, false); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "turned off", card(), ">The lookup goes on once the source is on.</div>")
+	mustContain(t, "turned off", page(), ">The lookup goes on once the source is on.</p>")
 	if err := ta.st.SetSourceEnabled(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
 
-	rec = ta.do("POST", "/admin/sources/"+itoa(id)+"/posters-off", url.Values{"csrf": {csrf}}, c, hx...)
-	mustContain(t, "off again", rec.Body.String(), "Overscan no longer looks up the missing posters of films. Those that it found stay.")
+	mustContain(t, "off again", set(id, "0").Body.String(), "Overscan no longer looks up its missing posters in the background. Those that it found stay.")
 	if on() {
 		t.Error("it is still on")
 	}
@@ -159,7 +160,7 @@ func TestPosterLookup(t *testing.T) {
 	if src := get(ta.apiDo("PATCH", "sources/"+itoa(folder), `{"poster_lookup": false}`, c, h...).Body); src.PosterLookup {
 		t.Errorf("a folder: %+v", src)
 	}
-	if rec := ta.do("POST", "/admin/sources/"+itoa(folder)+"/posters-on", url.Values{"csrf": {csrf}}, c, hx...); rec.Code != http.StatusBadRequest {
+	if rec := set(folder, "1"); rec.Code != http.StatusBadRequest {
 		t.Errorf("a folder's: status %d", rec.Code)
 	}
 	if err := ta.st.SetPosterLookup(ctx, folder, true); !errors.Is(err, store.ErrNotFound) {

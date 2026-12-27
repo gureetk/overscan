@@ -99,7 +99,7 @@ hidden until they play again, the admin shows what each stream holds, and the
 
 Since 1.2.0, a household can add XMLTV guides of its own for the channels
 whose sources give none, matched by guide ID and then by name, and choose a
-channel's guide by hand; the *Guides* page shows every guide, the sources'
+channel's guide by hand; one page shows every guide, the sources'
 first, and what each fills. A channel's logo can be set by hand or by a rule,
 and Overscan uses a guide's icon where a channel's own logo does not load.
 Placeholder programmes can fill a guide's gaps; films and series of Xtream

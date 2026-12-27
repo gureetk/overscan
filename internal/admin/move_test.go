@@ -53,10 +53,11 @@ func TestMovePage(t *testing.T) {
 	main := srcs[0].ID
 	page := ta.do("GET", fmt.Sprintf("/admin/sources/%d/move", main), nil, c).Body.String()
 	mustContain(t, "without another source", page, "<h1>Move main's channels</h1>", "There is no other source of channels to move to.")
-	mustContain(t, "the sources page", ta.do("GET", "/admin/sources", nil, c).Body.String(),
-		fmt.Sprintf(`<a href="/admin/sources/%d/move">Move its channels to other sources…</a>`, main))
+	link := fmt.Sprintf(`href="/admin/sources/%d/move">Move its channels to another source</a>`, main)
+	mustNotContain(t, "the source's page", ta.do("GET", sourcePath(main), nil, c).Body.String(), link)
 
 	two := ta.withNewSource()
+	mustContain(t, "the source's page with two", ta.do("GET", sourcePath(main), nil, c).Body.String(), link)
 	path := fmt.Sprintf("/admin/sources/%d/move", main)
 	page = ta.do("GET", path, nil, c).Body.String()
 	mustContain(t, "with two", page, fmt.Sprintf(`<input type="checkbox" name="to" value="%d">`, two), "Find matches")
