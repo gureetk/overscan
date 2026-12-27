@@ -153,8 +153,11 @@ func TestGuideThatCannotBeRecorded(t *testing.T) {
 // ever.
 func TestGuideWhileTheChannelsFail(t *testing.T) {
 	h := newHarness(t)
-	h.r.guide.Interval = time.Second
-	h.r.guide.Retry = 2 * time.Second
+	// The time of a read is kept in whole seconds, so the guide is due again
+	// one to two seconds after it: once the channels fail, and before their
+	// guide stops waiting for them.
+	h.r.guide.Interval = 2 * time.Second
+	h.r.guide.Retry = 3 * time.Second
 	g := &guideSource{}
 	h.loops(g.serve(t), 50*time.Millisecond)
 	waitFor(t, "the guide", func() bool { return g.guides.Load() == 1 })
@@ -163,7 +166,7 @@ func TestGuideWhileTheChannelsFail(t *testing.T) {
 	waitFor(t, "a refresh that fails", func() bool { return g.lists.Load() > before })
 	failed := time.Now()
 	waitFor(t, "the guide without the channels", func() bool { return g.guides.Load() == 2 })
-	if d := time.Since(failed); d < 1500*time.Millisecond {
+	if d := time.Since(failed); d < 2500*time.Millisecond {
 		t.Errorf("the guide was read %v after the channels failed", d)
 	}
 }
