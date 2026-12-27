@@ -6,44 +6,13 @@
 {{define "content"}}
 {{- $d := .Data}}
 {{- $csrf := .Session.CSRFToken}}
-<div id="home" data-poll hx-get="/admin/" hx-trigger="every 15s" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
+<div id="home" hx-select-oob="#nav-people,#tab-people" data-poll hx-get="/admin/" hx-trigger="every 15s" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
 {{template "alerts" .}}
 <section class="needs" aria-labelledby="needs-title">
   <h1 id="needs-title">{{$d.Heading}}</h1>
   {{- if $d.Count}}
   <ul class="need-list">
-  {{- range $d.Waiting}}
-    <li>
-      <div class="need-text">
-        <strong>{{.JoinTitle}}</strong>
-        {{- if .PairingCode}}
-        <span>{{with .Model}}A {{.}} is showing{{else}}It is showing{{end}} <b class="code">{{.Code}}</b> on its TV, and asked to pair {{ago .PairingAt $d.Now}}. Check that the number matches before you let it in.</span>
-        {{- else}}
-        <span>{{with .Model}}{{.}}, {{end}}<span class="mac">{{.MAC}}</span>, seen {{ago .LastSeen $d.Now}}. It shows no code, so let it in only if you know the address.</span>
-        {{- end}}
-      </div>
-      <form method="post" action="{{if .PairingCode}}/admin/devices/pair{{else}}/admin/devices/{{.MAC}}/approve{{end}}" hx-post="{{if .PairingCode}}/admin/devices/pair{{else}}/admin/devices/{{.MAC}}/approve{{end}}" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
-        <input type="hidden" name="csrf" value="{{$csrf}}">
-        <input type="hidden" name="from" value="home">
-        {{- with .PairingCode}}<input type="hidden" name="code" value="{{.}}">{{end}}
-        {{- if and (gt (len $d.Accounts) 1) (eq (print .State) "pending")}}
-        <label for="for-{{.ID}}">for</label>
-        <select id="for-{{.ID}}" name="account" hx-preserve="true">
-          {{- range $d.Accounts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
-        </select>
-        {{- else if .AccountID}}<input type="hidden" name="account" value="{{.AccountID}}">
-        {{- end}}
-        <button class="primary" type="submit">{{if eq .Asks "replace"}}Replace the pairing{{else if eq .Asks "pair"}}Pair it{{else}}Let it in{{end}}</button>
-      </form>
-      {{- if eq (print .State) "pending"}}
-      <form method="post" action="/admin/devices/{{.MAC}}/block" hx-post="/admin/devices/{{.MAC}}/block" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
-        <input type="hidden" name="csrf" value="{{$csrf}}">
-        <input type="hidden" name="from" value="home">
-        <button class="quiet" type="submit">Turn away</button>
-      </form>
-      {{- end}}
-    </li>
-  {{- end}}
+  {{- template "joins" (dict "D" $d "CSRF" $csrf)}}
   {{- range $d.Needs}}
     <li>
       <div class="need-text">

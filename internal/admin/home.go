@@ -860,16 +860,27 @@ func (a *Admin) home(w http.ResponseWriter, r *http.Request, s store.AdminSessio
 }
 
 // showHome renders Home with v's alerts.
+// On a new server, the first steps are there instead (D200).
 func (a *Admin) showHome(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, v view) {
+	if shown, err := a.showFirstSteps(w, r, s, status, nil, v); err != nil {
+		a.homeFailed(w, r, s, err)
+		return
+	} else if shown {
+		return
+	}
 	// Whatever playlist a form was about, Home is about the household's.
 	d, err := a.homeData(context.WithValue(r.Context(), lineupKey{}, int64(0)))
 	if err != nil {
-		a.log.Error("cannot show the admin's first page", "error", err)
-		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
+		a.homeFailed(w, r, s, err)
 		return
 	}
 	v.Title, v.Section, v.Session, v.Data = "Home", "home", &s, d
 	a.render(w, r, status, "home", v)
+}
+
+func (a *Admin) homeFailed(w http.ResponseWriter, r *http.Request, s store.AdminSession, err error) {
+	a.log.Error("cannot show the admin's first page", "error", err)
+	a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 }
 
 // fromHome reports whether a form is one of Home's, which answers with Home.

@@ -32,6 +32,17 @@ type testAdmin struct {
 
 func newTestAdmin(t *testing.T) *testAdmin {
 	t.Helper()
+	ta := newTestServer(t)
+	if err := ta.st.EndFirstSteps(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return ta
+}
+
+// newTestServer is newTestAdmin for a new server, whose Home shows the first
+// steps (D200).
+func newTestServer(t *testing.T) *testAdmin {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	dir := t.TempDir()
 	st, err := store.Open(context.Background(), filepath.Join(dir, store.FileName), log)

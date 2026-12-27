@@ -1,16 +1,18 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 {{/* What a source is and where it is read, to add one or to change that of
-     one. . is the page's view, whose data is the form. */}}
+     one. . is the page's view, whose data is the form. The first source of a
+     new server (D200) is asked for no more than it takes to read it. */}}
 {{define "source-form"}}
 {{- $f := .Data}}
-<form method="post" action="{{if $f.ID}}/admin/sources/{{$f.ID}}{{else}}/admin/sources{{end}}" enctype="multipart/form-data" hx-post="{{if $f.ID}}/admin/sources/{{$f.ID}}{{else}}/admin/sources{{end}}" hx-encoding="multipart/form-data" class="source-form">
+{{- $action := "/admin/sources"}}{{if $f.ID}}{{$action = printf "/admin/sources/%d" $f.ID}}{{else if $f.First}}{{$action = "/admin/first/source"}}{{end}}
+<form method="post" action="{{$action}}" enctype="multipart/form-data" hx-post="{{$action}}"{{if $f.First}} hx-target="#home" hx-select="#home" hx-swap="outerHTML"{{end}} hx-encoding="multipart/form-data" class="source-form">
   <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
   {{- if $f.ID}}
   <details class="more-about kind-more"{{if ne $f.Settings.Type $f.SavedType}} open{{end}}>
     <summary>It is {{$f.SavedKind}}<span class="change">Change that</span></summary>
   {{- end}}
   <fieldset class="type-choice">
-    <legend{{if $f.ID}} class="sr"{{end}}>What it is</legend>
+    <legend{{if or $f.ID $f.First}} class="sr"{{end}}>What it is</legend>
     <label class="type-tile"><input type="radio" name="type" value="m3u"{{if $f.IsM3U}} checked{{end}}><span><strong>M3U playlist</strong><small>An address, or a playlist file to upload</small></span></label>
     <label class="type-tile"><input type="radio" name="type" value="xtream"{{if $f.IsXtream}} checked{{end}}><span><strong>Xtream server</strong><small>An address, a username and a password</small></span></label>
     <label class="type-tile"><input type="radio" name="type" value="stalker"{{if $f.IsStalker}} checked{{end}}><span><strong>Stalker portal</strong><small>A portal's address, and the MAC address of the box it knows</small></span></label>
@@ -27,7 +29,7 @@
   {{- end}}
 
   <div class="form-grid">
-    {{- if not $f.ID}}
+    {{- if not (or $f.ID $f.First)}}
     <div class="field">
       <label for="source-name">Name</label>
       <input id="source-name" name="name" value="{{$f.Settings.Name}}" maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" required spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="Such as main">
@@ -175,7 +177,7 @@
         {{- else}}The folder's absolute path on this server. Overscan reads its films and series, with their .nfo files and pictures, and never changes them. The service must be able to read it, and does not see folders under /home.{{end}}</p>
     </div>
 
-    {{- if not $f.ID}}
+    {{- if not (or $f.ID $f.First)}}
     <div class="field for-categories">
       <label for="source-bring">Categories it brings</label>
       <select id="source-bring" name="bring" aria-describedby="source-bring-text">
@@ -189,6 +191,8 @@
       <input id="source-library-max" class="num-input" name="library_max_connections" type="number" min="0" max="1000" value="{{$f.LibraryLimit}}">
       <p class="hint">How many films and episodes may play from it at the same time; 0 for no limit.</p>
     </div>
+    {{- end}}
+    {{- if not $f.ID}}
 
     <div class="field for-channels">
       <label for="source-max">Streams at once</label>
@@ -198,7 +202,7 @@
     {{- end}}
   </div>
 
-  {{- if not $f.ID}}
+  {{- if not (or $f.ID $f.First)}}
   <details class="more-about for-network"{{if $f.HasMore}} open{{end}}>
     <summary>More about how it is read</summary>
     <div class="form-grid">
@@ -239,10 +243,18 @@
 
   {{- with $f.Found}}<p class="alert notice" role="status">{{.}}</p>{{end}}
   {{- with $f.TestErr}}<p class="alert error" role="alert">{{.}}</p>{{end}}
+  {{- if $f.First}}
+  {{- with .Error}}<p class="alert error" role="alert">{{.}}</p>{{end}}
+  <div class="form-buttons">
+    <button type="submit" class="primary">Check it</button>
+    <span class="hint">Overscan reads its list. It plays nothing.</span>
+  </div>
+  {{- else}}
   <div class="form-buttons">
     <button type="submit" class="primary">{{if $f.ID}}Save{{else}}Add{{end}}</button>
     <button type="submit" name="test" value="1" formnovalidate>Test</button>
     {{- if $f.ID}}<a class="button quiet" href="/admin/sources/{{$f.ID}}">Cancel</a>{{end}}
   </div>
+  {{- end}}
 </form>
 {{- end}}

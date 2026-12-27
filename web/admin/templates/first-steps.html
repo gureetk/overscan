@@ -1,0 +1,140 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The first steps on a new server (D200), which Home shows until they are
+     done: where the TV comes from, what to take of it, the first TV, and a
+     PIN. Those done say what came of them, and one is open. */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+<div id="home" class="first-steps" hx-select-oob="#nav-people,#tab-people"{{if $d.Reads}} data-poll hx-get="/admin/" hx-trigger="every 3s" hx-target="#home" hx-select="#home" hx-swap="outerHTML"{{end}}>
+{{- if lt $d.Step 4}}
+<h1>Let’s get something on the TV</h1>
+<p class="lead">Four steps. You can leave the last one for later.</p>
+{{- else}}
+<h1>That is all a TV needs</h1>
+<p class="lead">One step is left, and it can wait.</p>
+{{- end}}
+<ol class="steps">
+  <li class="{{if eq $d.Step 1}}open{{else}}done{{end}}"{{if eq $d.Step 1}} aria-current="step"{{end}}>
+    {{template "step-mark" (dict "N" 1 "Step" $d.Step)}}
+    <div class="step">
+      <h2>Say where your TV comes from</h2>
+      {{- if eq $d.Step 1}}
+      <p>You can add more later.</p>
+      {{template "source-form" (dict "Data" $d.Form "Session" .Session "Error" .Error)}}
+      {{- else}}
+      <p>{{$d.SourceText}} <a href="/admin/sources/new">Add another</a></p>
+      {{- end}}
+    </div>
+  </li>
+  <li class="{{if eq $d.Step 2}}open{{else if gt $d.Step 2}}done{{else}}later{{end}}"{{if eq $d.Step 2}} aria-current="step"{{end}}>
+    {{template "step-mark" (dict "N" 2 "Step" $d.Step)}}
+    <div class="step">
+      <h2>Choose what to take</h2>
+      {{- if lt $d.Step 2}}
+      <p>Pick the categories you watch. The rest never gets in the way.</p>
+      {{- else if gt $d.Step 2}}
+      <p>{{$d.TakenText}}{{if not $d.Source.LibraryOnly}} <a href="/admin/sources/{{$d.Source.ID}}/categories">Change</a>{{end}}</p>
+      {{- else if $d.Take}}
+      {{- $t := $d.Take}}
+      <p>Pick the categories you watch. The rest never gets in the way, and you can change your mind later.{{if $d.Source.HasLibrary}} Its films and series all come with it.{{end}}</p>
+      {{template "alerts" .}}
+      <form method="post" action="/admin/first/take" hx-post="/admin/first/take" hx-target="#home" hx-select="#home" hx-swap="outerHTML" class="bring-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="source" value="{{$d.Source.ID}}">
+        <div class="bring-tools">
+          <input type="search" placeholder="Filter the categories" aria-label="Filter the categories" data-filter="#category-list" data-js-only hidden>
+          <button type="button" class="small" data-tick-shown="#category-list" data-js-only hidden>Tick those shown</button>
+          <button type="button" class="small" data-untick-shown="#category-list" data-js-only hidden>Untick those shown</button>
+        </div>
+        <ul id="category-list" class="category-list">
+          {{- range $t.Categories}}
+          <li data-name="{{.Label}}">
+            <input type="hidden" name="listed" value="{{.Key}}">
+            <label class="check"><input type="checkbox" name="tick" value="{{.Key}}"> <span class="c-name">{{.Label}}</span></label>
+            <span class="items">{{.ItemsText}}</span>
+          </li>
+          {{- end}}
+        </ul>
+        {{- if $t.More}}<p class="hint">These are the first {{len $t.Categories}} of its {{count $t.Total}} categories.</p>{{end}}
+        <div class="form-buttons">
+          <button type="submit" class="primary">Take those ticked</button>
+          <button type="submit" name="every" value="1">Take them all</button>
+        </div>
+      </form>
+      {{- else if $d.Source.FailText}}
+      <p class="state-line bad" role="status">{{$d.Source.FailText}}</p>
+      <p>Overscan tries again by itself. <a href="/admin/sources/{{$d.Source.ID}}">See the source</a></p>
+      {{- else}}
+      {{template "alerts" .}}
+      <p role="status">Overscan is reading what {{$d.Source.Name}} has. A long list takes a minute.</p>
+      {{- end}}
+    </div>
+  </li>
+  <li class="{{if eq $d.Step 3}}open{{else if gt $d.Step 3}}done{{else}}later{{end}}"{{if eq $d.Step 3}} aria-current="step"{{end}}>
+    {{template "step-mark" (dict "N" 3 "Step" $d.Step)}}
+    <div class="step">
+      <h2>Add your first TV</h2>
+      {{- if lt $d.Step 3}}
+      <p>Give the box an address, and type the six digits it shows.</p>
+      {{- else if gt $d.Step 3}}
+      <p>{{$d.Joined}} <a href="/admin/devices/new">Add another</a></p>
+      {{- else}}
+      {{template "alerts" .}}
+      {{- with $d.Portal}}
+      <p>In the box’s settings, make this its portal address, then restart it.</p>
+      <p class="big-address"><span>{{.}}</span>{{template "copy" .}}</p>
+      {{- end}}
+      <div id="first-waiting" data-poll hx-get="/admin/" hx-trigger="every 5s" hx-target="#first-waiting" hx-select="#first-waiting" hx-swap="outerHTML">
+        {{- if $d.Waiting}}
+        <ul class="need-list">{{template "joins" (dict "D" $d "CSRF" $csrf)}}</ul>
+        {{- end}}
+      </div>
+      <form method="post" action="/admin/devices/pair" hx-post="/admin/devices/pair" hx-target="#home" hx-select="#home" hx-swap="outerHTML" class="join-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="from" value="home">
+        <div class="field">
+          <label for="join-code">Its TV shows six digits. Type them here.</label>
+          <input id="join-code" class="code-field" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000000" required value="{{$d.Typed.Code}}">
+        </div>
+        <div class="field">
+          <label for="join-label">What do you call it?</label>
+          <input id="join-label" name="label" maxlength="100" placeholder="Such as Living room" value="{{$d.Typed.Label}}">
+        </div>
+        <button type="submit" class="primary">Let it in</button>
+      </form>
+      <p><a href="/admin/devices/new?app=1">It is a phone, or a TV with an app</a></p>
+      {{- end}}
+    </div>
+  </li>
+  <li class="{{if eq $d.Step 4}}open{{else}}later{{end}}"{{if eq $d.Step 4}} aria-current="step"{{end}}>
+    {{template "step-mark" (dict "N" 4 "Step" $d.Step)}}
+    <div class="step">
+      <h2>Set a PIN, if you want one</h2>
+      <p>For films or channels that should ask before they play.</p>
+      {{- if eq $d.Step 4}}
+      {{template "alerts" .}}
+      <form method="post" action="/admin/settings/pin" hx-post="/admin/settings/pin" hx-target="#home" hx-select="#home" hx-swap="outerHTML" class="row-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="from" value="home">
+        <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="new-password" placeholder="4 to 8 digits" aria-label="Parental PIN" required>
+        <button type="submit" class="primary">Set the PIN</button>
+      </form>
+      {{- end}}
+    </div>
+  </li>
+</ol>
+<div class="steps-end">
+  {{- if eq $d.Step 1}}
+  <p>Moving from another server? <a href="/admin/settings/backups#file-title">Bring back a backup</a></p>
+  {{- end}}
+  <form method="post" action="/admin/first/done" hx-post="/admin/first/done" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="from" value="home">
+    <button type="submit"{{if lt $d.Step 4}} class="quiet small"{{end}}>{{if lt $d.Step 4}}Leave the steps{{else}}Not now, go to Home{{end}}</button>
+  </form>
+</div>
+</div>
+{{end}}
+
+{{/* The number of a step, or a tick once it is done. */}}
+{{define "step-mark"}}<span class="step-no" aria-hidden="true">{{if lt .N .Step}}<svg class="i" viewBox="0 0 24 24" focusable="false"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>{{else}}{{.N}}{{end}}</span>{{if lt .N .Step}}<span class="sr">Done: </span>{{end}}{{end}}

@@ -94,21 +94,29 @@ func (a *Admin) reloadSources() {
 // that the administrator ticks once its first read lists them (D135), and
 // that read keeps the categories alone.
 func (a *Admin) addSource(ctx context.Context, settings source.Settings, onlyTicked bool) (int64, error) {
+	var kinds []categoryKind
+	if onlyTicked {
+		kinds = sourceKinds(store.Source{Type: settings.WithDefaults().Type})
+	}
+	return a.addSourceTicked(ctx, settings, kinds)
+}
+
+// addSourceTicked adds a source that brings, of the kinds given, only the
+// categories that somebody ticks once they are read.
+func (a *Admin) addSourceTicked(ctx context.Context, settings source.Settings, kinds []categoryKind) (int64, error) {
 	id, err := a.store.AddSource(ctx, settings)
 	if err != nil {
 		return 0, sourceError(err)
 	}
-	if onlyTicked {
+	for _, k := range kinds {
 		// Before the reader hears of the source, so that its first read
 		// keeps to it.
-		for _, k := range sourceKinds(store.Source{Type: settings.WithDefaults().Type}) {
-			if _, err := a.store.SetCategoryChoice(ctx, id, k.Kind, true, false, a.now()); err != nil {
-				a.reloadSources()
-				return id, err
-			}
+		if _, err := a.store.SetCategoryChoice(ctx, id, k.Kind, true, false, a.now()); err != nil {
+			a.reloadSources()
+			return id, err
 		}
 	}
-	a.log.Info("source added in the admin", "source", settings.Name, "only_ticked_categories", onlyTicked)
+	a.log.Info("source added in the admin", "source", settings.Name, "only_ticked_categories", len(kinds) > 0)
 	a.reloadSources()
 	return id, nil
 }
