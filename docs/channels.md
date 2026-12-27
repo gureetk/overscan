@@ -2,7 +2,7 @@
 
 Overscan can make channels of your own from your films and series: each plays what you pick for it, in order, shuffled or with its shows mixed, with blocks of its own at times of day, around the clock, on every box and player, as a channel from a source does. This page says how to make one, how it plays, and what it takes of the server. The decisions behind it are D157, D158 and D161 to D163 in [decisions.md](decisions.md).
 
-This is M12 as far as v1.5.0-alpha.4: channels, their guide, orders and blocks by time of day. Filler between programmes, a mark on the picture, and starting a programme over come in the pre-releases that follow ([plan.md](plan.md), section 14).
+This is M12 as far as it goes in v2.0.0: channels, their guide, orders and blocks by time of day. Filler between programmes, a mark on the picture, and starting a programme over come after it ([plan.md](plan.md), section 14).
 
 ## What it needs
 
