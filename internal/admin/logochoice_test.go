@@ -121,8 +121,8 @@ func TestLogoChoicePage(t *testing.T) {
 		target+"?back=", "Choose from a pack")
 
 	body := ta.do("GET", target+"?back="+url.QueryEscape(back), nil, c).Body.String()
-	mustContain(t, "the page", body, "<h1>The logo of Alpha</h1>", "alpha-ca", "Made up · Canada · ca/alpha-ca.png", "Back to Live TV", "No logo</button>")
-	mustNotContain(t, "the page", body, "in every lineup", "Find it by itself")
+	mustContain(t, "the page", body, "<h1>The logo of Alpha</h1>", "alpha-ca", "Made up · Canada · ca/alpha-ca.png", "Back to Channels", "No logo</button>")
+	mustNotContain(t, "the page", body, "in every playlist", "Find it by itself")
 
 	body = ta.do("GET", target+"?find=ZULU", nil, c, "HX-Request", "true", "HX-Target", "logos-found").Body.String()
 	zulu := choiceOf(t, body, "zulu.png")
@@ -139,7 +139,7 @@ func TestLogoChoicePage(t *testing.T) {
 	if code != http.StatusOK || ta.logoOf(c, "Alpha") != zulu {
 		t.Errorf("zulu chosen: status %d, %q", code, ta.logoOf(c, "Alpha"))
 	}
-	mustContain(t, "zulu chosen", body, "Alpha shows zulu.png from Made up.", "Chosen by hand from the logo pack Made up: zulu.png.", "In use", "Find it by itself", "Back to Live TV")
+	mustContain(t, "zulu chosen", body, "Alpha shows zulu.png from Made up.", "Chosen by hand from the logo pack Made up: zulu.png.", "In use", "Find it by itself", "Back to Channels")
 	mustContain(t, "the panel with it", ta.do("GET", "/admin/lineup/channels/"+strconv.FormatInt(id, 10)+"/edit", nil, c, hx...).Body.String(),
 		`value="pack" checked`, "Chosen by hand from the logo pack Made up: zulu.png.")
 	// The panel's form keeps it.
@@ -168,13 +168,13 @@ func TestLogoChoicePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "the Logos page of two lineups", ta.do("GET", "/admin/logos", nil, c).Body.String(), "8 channels in your 2 lineups together: ")
-	mustContain(t, "with two lineups", ta.do("GET", target+"?every=1", nil, c).Body.String(), `name="every" value="1" checked`, "the lineup Default")
-	if _, body := post(target, url.Values{"choice": {"auto"}, "every": {"1"}}); !strings.Contains(body, "finds its logo by itself again, in 2 lineups.") {
+	mustContain(t, "the Logos page of two lineups", ta.do("GET", "/admin/logos", nil, c).Body.String(), "8 channels in your 2 playlists together: ")
+	mustContain(t, "with two lineups", ta.do("GET", target+"?every=1", nil, c).Body.String(), `name="every" value="1" checked`, "the playlist Default")
+	if _, body := post(target, url.Values{"choice": {"auto"}, "every": {"1"}}); !strings.Contains(body, "finds its logo by itself again, in 2 playlists.") {
 		t.Errorf("auto: %s", body)
 	}
 	bravo := "/admin/logos/channels/" + strconv.FormatInt(ta.entryID(c, "Bravo"), 10)
-	if _, body := post(bravo, url.Values{"choice": {zulu}, "every": {"1"}}); !strings.Contains(body, "Bravo shows zulu.png from Made up, in 2 lineups.") {
+	if _, body := post(bravo, url.Values{"choice": {zulu}, "every": {"1"}}); !strings.Contains(body, "Bravo shows zulu.png from Made up, in 2 playlists.") {
 		t.Errorf("in every lineup: %s", body)
 	}
 	es, _, err := ta.st.LineupEntries(context.Background(), other, store.EntryQuery{Text: "Bravo"})

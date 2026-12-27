@@ -53,6 +53,9 @@ type Admin struct {
 	own      OwnChannels  // keeps the household's own channels laid out; nil for none (D158)
 	packs    LogoPacks    // matches channels with the logo packs; nil if this server cannot (D184)
 	pictures LogoPictures // the packs' logos, to choose from (D185); nil with packs
+	// channelLogos serves the channels' logos to the admin's pages, those of
+	// hidden channels too.
+	channelLogos http.HandlerFunc
 	// uploads is the data directory, in whose folders uploaded files are
 	// kept (D156, D159); "" if the forms take none. uploadLimit is the
 	// largest such file, which a test lowers.
@@ -163,17 +166,22 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/logos/own/{id}", a.page(a.ownLogoPage))
 	mux.Handle("POST /admin/logos/own/{id}", a.page(a.chooseOwnLogoForm))
 	mux.Handle("GET /admin/logos/picture", a.page(a.packPicture))
+	mux.Handle("GET /admin/logos/channel/{id}/{key}", a.page(a.channelLogo))
 	mux.Handle("POST /admin/logos/source", a.page(a.logoSourceForm))
 	mux.Handle("POST /admin/logos/packs", a.pageWithin(a.uploadForm(), a.addPackForm))
 	mux.Handle("GET /admin/logos/packs/{id}", a.page(a.packPage))
 	mux.Handle("POST /admin/logos/packs/{id}", a.pageWithin(a.uploadForm(), a.savePackForm))
 	mux.Handle("POST /admin/logos/packs/{id}/{action}", a.page(a.packAction))
 	mux.Handle("GET /admin/lineup", a.page(a.lineupRoute(a.lineupPage)))
+	mux.Handle("POST /admin/lineup/matches", a.page(a.lineupRoute(a.matchesForm)))
+	mux.Handle("POST /admin/lineup/failing", a.page(a.lineupRoute(a.failingForm)))
 	mux.Handle("GET /admin/lineup/channels/{id}/edit", a.page(a.lineupRoute(a.entryPanel)))
 	mux.Handle("POST /admin/lineup/channels/{id}", a.page(a.lineupRoute(a.saveEntry)))
 	mux.Handle("POST /admin/lineup/channels/{id}/backups", a.page(a.lineupRoute(a.backupsAction)))
 	mux.Handle("POST /admin/lineup/channels/{id}/health", a.page(a.lineupRoute(a.entryHealthForm)))
 	mux.Handle("POST /admin/lineup/channels", a.page(a.lineupRoute(a.changeSome)))
+	mux.Handle("GET /admin/lineup/groups", a.page(a.lineupRoute(a.groupsPage)))
+	mux.Handle("GET /admin/lineup/groups/{id}/settings", a.page(a.lineupRoute(a.groupPanelPage)))
 	mux.Handle("POST /admin/lineup/groups", a.page(a.lineupRoute(a.createGroupForm)))
 	mux.Handle("POST /admin/lineup/groups/{id}/{action}", a.page(a.lineupRoute(a.groupAction)))
 	mux.Handle("POST /admin/lineup/groups/replace", a.page(a.lineupRoute(a.replaceGroupsForm)))
@@ -185,7 +193,9 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/lineup/groups/{id}/names", a.page(a.lineupRoute(a.namesForm)))
 	mux.Handle("GET /admin/lineup/names", a.page(a.lineupRoute(a.namesPage)))
 	mux.Handle("POST /admin/lineup/names", a.page(a.lineupRoute(a.namesForm)))
-	mux.Handle("POST /admin/lineups/{action}", a.page(a.lineupRoute(a.lineupsAction)))
+	mux.Handle("GET /admin/lineups/new", a.page(a.lineupRoute(a.newLineupPage)))
+	mux.Handle("POST /admin/lineups/new", a.page(a.lineupRoute(a.newLineupForm)))
+	mux.Handle("POST /admin/lineups/remove", a.page(a.lineupRoute(a.removeLineupForm)))
 	mux.Handle("GET /admin/lineups/export", a.page(a.exportLineupsForm))
 	mux.Handle("POST /admin/lineups/import", a.pageWithin(maxUploadBytes, a.lineupRoute(a.importLineupsForm)))
 	mux.Handle("GET /admin/lineup/rules", a.page(a.lineupRoute(a.rulesPage)))
@@ -273,12 +283,14 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "health", "settings", "recordings", "transcoding",
+var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "lineup-new", "groups", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "health", "settings", "recordings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
-var pageParts = map[string][]string{"lineup": {"lineup-nav", "replace-form"}, "rules": {"lineup-nav"}, "library": {"replace-form"},
-	"accounts": {"account-parts"}, "account": {"account-parts"}, "own-channel": {"own-parts"}, "own-block": {"own-parts"},
+var pageParts = map[string][]string{"library": {"replace-form"},
+	"lineup": {"channels-side"}, "lineup-new": {"channels-side"}, "groups": {"channels-side", "replace-form"}, "rules": {"channels-side"},
+	"names": {"channels-side"}, "group-categories": {"channels-side"}, "own-channels": {"channels-side"},
+	"accounts": {"account-parts"}, "account": {"account-parts"}, "own-channel": {"channels-side", "own-parts"}, "own-block": {"channels-side", "own-parts"},
 	"settings": {"settings-side"}, "transcoding": {"settings-side"}, "capture": {"settings-side"}, "password": {"settings-side"}}
 
 func (a *Admin) parsePages() map[string]*template.Template {

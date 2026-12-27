@@ -14,7 +14,7 @@ import (
 )
 
 // A group's first number, sorting by name, and find and replace in the
-// names of groups, from the Live TV page and the API (D137).
+// names of groups, from the Channels pages and the API (D137).
 func TestGroupNumbersInTheAdmin(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, h := ta.withLineup()
@@ -23,12 +23,13 @@ func TestGroupNumbersInTheAdmin(t *testing.T) {
 	news := ta.groups(c)["News"]
 	back := url.Values{"group": {fmt.Sprint(news.ID)}}.Encode()
 
-	page := ta.do("GET", "/admin/lineup?"+back, nil, c).Body.String()
-	mustContain(t, "the group's page", page, "Numbers from…", "Sort by name", "Find and replace in the groups")
+	panel := ta.do("GET", fmt.Sprintf("/admin/lineup/groups/%d/settings?", news.ID)+back, nil, c, hx...).Body.String()
+	mustContain(t, "the category's settings", panel, `name="from" type="number"`, "Sort by name")
+	page := ta.do("GET", "/admin/lineup/groups", nil, c).Body.String()
+	mustContain(t, "the page of the categories", page, "Change names", "Replace in every name")
 
 	rec := ta.do("POST", fmt.Sprintf("/admin/lineup/groups/%d/numbers-from", news.ID), lineupForm(csrf, back, "from", "100"), c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "numbered from 100") ||
-		!strings.Contains(rec.Body.String(), "Numbers from 100") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "numbered from 100") {
 		t.Fatalf("numbers from 100: status %d\n%s", rec.Code, rec.Body)
 	}
 	if g := ta.groups(c)["News"]; g.NumbersFrom == nil || *g.NumbersFrom != 100 {
@@ -52,13 +53,13 @@ func TestGroupNumbersInTheAdmin(t *testing.T) {
 
 	// Sort by name.
 	rec = ta.do("POST", fmt.Sprintf("/admin/lineup/groups/%d/sort", news.ID), lineupForm(csrf, back), c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sorted the group") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sorted the category") {
 		t.Errorf("sort: status %d", rec.Code)
 	}
 
 	// Find and replace in the groups' names.
 	rec = ta.do("POST", "/admin/lineup/groups/replace", lineupForm(csrf, back, "find", "/^(sport)s$/", "with", "$1"), c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Renamed 1 group: Sports → Sport.") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Renamed 1 category: Sports → Sport.") {
 		t.Errorf("replace: status %d\n%s", rec.Code, alertsOf(rec.Body.String()))
 	}
 	rec = ta.do("POST", "/admin/lineup/groups/replace", lineupForm(csrf, back, "find", "Sport", "with", "News"), c, hx...)
@@ -150,7 +151,7 @@ func TestMergeRuleSources(t *testing.T) {
 	mustContain(t, "the rules page", page, "Sources to show first", `name="first_source"`)
 	rec := ta.do("POST", "/admin/lineup/rules", lineupForm(csrf, "", "action", "merge", "copies", "guide",
 		"first_source", fmt.Sprint(other), "first_source", fmt.Sprint(main), "first_source", ""), c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "the first from one, then from main, else the first in the lineup") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "the first from one, then from main, else the first in the playlist") {
 		t.Errorf("a merge with sources: status %d\n%s", rec.Code, alertsOf(rec.Body.String()))
 	}
 	rec = ta.apiDo("GET", "lineup/rules", "", c)

@@ -11,7 +11,7 @@
 {{- if .P}}
 <ul class="now-next">
   {{- range $i, $p := .P}}
-  <li><span class="when">{{if and (eq $i 0) (not ($p.Start.After $.Now))}}Now{{else}}{{$p.Start.UTC.Format "15:04"}} UTC{{end}}</span> {{$p.Title}}</li>
+  <li><span class="when">{{if and (eq $i 0) (not ($p.Start.After $.Now))}}Now{{else}}{{at $p.Start "15:04"}}{{end}}</span> {{$p.Title}}</li>
   {{- end}}
 </ul>
 {{- end}}
@@ -24,7 +24,7 @@
 <div class="page-head">
   <div>
     <h1>Channels and their guides</h1>
-    <p class="lead">Where each channel's programmes come from. Choose a channel's guide by hand where nothing fills it, or where a name matched the wrong one. A choice by hand belongs to the channel at its source: it holds in every lineup, stays through its source's reads, and wins over rules and over the guides' own matches.</p>
+    <p class="lead">Where each channel's programmes come from. Choose a channel's guide by hand where nothing fills it, or where a name matched the wrong one. A choice by hand belongs to the channel at its source: it holds in every playlist, stays through its source's reads, and wins over rules and over the guides' own matches.</p>
   </div>
 </div>
 {{template "alerts" .}}
@@ -104,7 +104,7 @@
   {{- if $d.Find}}No channel of this list has a name with “{{$d.Find}}”.
   {{- else if eq $d.Show "without"}}Every channel of your sources has a guide.
   {{- else if eq $d.Show "by_name"}}No guide of yours matches a channel by its name alone.
-  {{- else}}You have not chosen a channel's guide by hand. Choose one here, or from a channel's panel on Live TV.{{end}}</p></section>
+  {{- else}}You have not chosen a channel's guide by hand. Choose one here, or from a channel's panel in Channels.{{end}}</p></section>
 {{- end}}
 </div>
 {{- end}}
@@ -155,7 +155,7 @@
 <div class="page-head">
   <div>
     <h1>The guide of {{$g.Name}}</h1>
-    <p class="lead">From {{$g.Source}}{{with $g.Category}}, in its category {{.}}{{end}}{{with $g.XMLTVID}}, with the guide ID {{.}}{{end}}.{{if $g.Missing}} Its source no longer lists it.{{end}} What you choose here holds in every lineup and wins over rules; a rule that moves its guide's times still moves them.</p>
+    <p class="lead">From {{$g.Source}}{{with $g.Category}}, in its category {{.}}{{end}}{{with $g.XMLTVID}}, with the guide ID {{.}}{{end}}.{{if $g.Missing}} Its source no longer lists it.{{end}} What you choose here holds in every playlist and wins over rules; a rule that moves its guide's times still moves them.</p>
   </div>
 </div>
 {{template "alerts" .}}

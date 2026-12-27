@@ -331,8 +331,8 @@ func TestLeftOutChannels(t *testing.T) {
 	if e := entries["Alpha"]; e.Missing || e.LeftOut {
 		t.Errorf("Alpha %+v", e)
 	}
-	body := ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "Live TV", body, "Left out</span>", "Missing</span>")
+	body := ta.do("GET", "/admin/lineup?show=hidden", nil, c).Body.String()
+	mustContain(t, "the hidden channels", body, "Left out</span>", "Gone</span>")
 }
 
 // TestMoreCategoriesThanThePageShows checks what the page says of a source

@@ -76,7 +76,7 @@
     <li>
       <span class="tile-icon warn">{{template "i-lock"}}</span>
       <div class="todo-text">
-        <strong>The lineup's {{if eq .Data.Locks 1}}lock does{{else}}{{.Data.Locks}} locks do{{end}} nothing yet</strong>
+        <strong>The playlist's {{if eq .Data.Locks 1}}lock does{{else}}{{.Data.Locks}} locks do{{end}} nothing yet</strong>
         <span>There is no parental PIN, so boxes play locked channels without one.</span>
       </div>
       <div class="todo-actions"><a class="button" href="/admin/settings/parental">Set a PIN</a></div>
@@ -125,7 +125,7 @@
   <a class="tile" href="/admin/lineup">
     <span class="tile-label">Channels shown</span>
     <span class="tile-value">{{count .Data.Shown}}</span>
-    <span class="tile-note">of {{count .Data.Channels}}, in {{.Data.Groups}} {{plural .Data.Groups "group"}}</span>
+    <span class="tile-note">of {{count .Data.Channels}}, in {{.Data.Groups}} {{plural .Data.Groups "category"}}</span>
   </a>
   <a class="tile" href="/admin/devices">
     <span class="tile-label">Devices approved</span>

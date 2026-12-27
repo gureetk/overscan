@@ -17,7 +17,7 @@ Accounts and devices choose profiles on their own pages, as before.
 
 ## What is transcoded
 
-Live TV as a whole (*Settings* → *Converting*), a group (its *Transcoding…* button on *Live TV*) and a channel (its panel, or *More* for the ticked channels) are each:
+Live TV as a whole (*Settings* → *Converting*), a group (*Convert*, in its category's settings in *Channels*) and a channel (its panel, or *More* for the ticked channels) are each:
 
 - *as needed*: a device's or account's profile decides, as before;
 - *always*, with a profile: devices and players that would get the channel as its source sends it get it transcoded; a device or account whose own profile transcodes keeps its own, since it says what the device can take;

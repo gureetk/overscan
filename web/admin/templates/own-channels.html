@@ -1,47 +1,41 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The channels made of the household's own films and series (D158). */}}
 {{define "content"}}
-<div id="own-main">
-<div class="page-head">
-  <div>
-    <h1>Own channels</h1>
-    <p class="lead">Channels made of your own films and series, from your Jellyfin and Plex servers and your folders. Each plays what you pick for it, in order and then from the top again, around the clock, on every screen, as a channel from a source does. Nothing runs while nobody watches: the first screen starts it, at the place that the clock has reached, and one transcode makes it for every screen.</p>
-  </div>
-  <a class="button primary" href="#add-own">{{template "i-plus"}}Make a channel</a>
+{{- $d := .Data}}
+{{template "side-choice" $d.Side}}
+<div class="page-top">
+  <h1>Made here</h1>
+  {{- if $d.Channels}}<a class="button" href="#add-own">{{template "i-plus"}}Make a channel</a>{{end}}
 </div>
+<p class="lead">Channels of your own films and series, from your Jellyfin and Plex servers and your folders. Each plays what you pick for it around the clock, and every TV sees the same moment of it. Nothing runs while nobody watches.</p>
 {{template "alerts" .}}
-{{- if not .Data.CanTranscode}}
-<p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>A channel of your own is always transcoded, and this server transcodes nothing now. Let it convert at least one stream at once under <a href="/admin/settings/converting">Converting</a>, or give Overscan its graphics card.</p>
+{{- if not $d.CanTranscode}}
+<p class="state-line warn">A channel made here is always converted, and this server converts nothing now. Let it convert at least one stream at once under <a href="/admin/settings/converting">Converting</a>, or give Overscan its graphics card.</p>
 {{- end}}
-<section class="card" id="own-list" aria-labelledby="own-list-title">
-  <h2 id="own-list-title">Channels <span class="count quiet">{{len .Data.Channels}}</span></h2>
-  {{- if .Data.Channels}}
-  <ul class="account-list">
-    {{- range .Data.Channels}}
-    <li id="own-{{.ID}}">
-      <span class="tile-icon">{{template "i-live"}}</span>
-      <div class="profile-text">
-        <a class="account-link" href="/admin/channels/{{.ID}}">{{.Name}}</a>
-        <span class="muted">{{if .Number}}Would like number {{.Number}} · {{end}}{{.Profile}} at {{.Rate}} · {{if .PickCount}}plays {{.PickCount}} {{plural .PickCount "pick"}}{{else}}plays nothing yet{{end}}</span>
-      </div>
-      <span class="go" aria-hidden="true">{{template "i-chevron-right"}}</span>
-    </li>
-    {{- end}}
-  </ul>
-  {{- else}}
-  <p class="muted">None yet. A new channel joins every lineup, in a group of its own, under the number it would like where that is free.</p>
+{{- if $d.Channels}}
+<table class="list made" id="own-list">
+  <thead><tr><th class="num">No.</th><th>Channel</th><th>What it plays</th><th>Picture</th></tr></thead>
+  <tbody>
+  {{- range $d.Channels}}
+  <tr id="own-{{.ID}}">
+    <td class="num">{{if .Number}}{{.Number}}{{else}}–{{end}}</td>
+    <td class="name"><a class="entry-link" href="/admin/channels/{{.ID}}">{{.Name}}</a></td>
+    <td>{{if .PickCount}}{{.PickCount}} {{plural .PickCount "pick"}}{{else}}<span class="bad">Nothing yet</span>{{end}}</td>
+    <td>{{.Profile}} at {{.Rate}}</td>
+  </tr>
   {{- end}}
-</section>
-<section class="card form-card" id="add-own" aria-labelledby="add-own-title">
-  <h2 id="add-own-title">Make a channel</h2>
-  {{- $c := .Data.Typed}}
-  <form method="post" action="/admin/channels" hx-post="/admin/channels" hx-target="#own-main" hx-select="#own-main" hx-swap="outerHTML" class="source-form">
+  </tbody>
+</table>
+{{- end}}
+<section class="card new-own" id="add-own" aria-labelledby="add-own-title">
+  <h2 id="add-own-title">{{if $d.Channels}}Make another{{else}}Make your first{{end}}</h2>
+  <form method="post" action="/admin/channels" hx-post="/admin/channels" class="source-form">
     <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-    {{template "own-fields" (dict "C" $c "Profiles" .Data.Profiles "Rates" .Data.Rates)}}
-    <div class="form-actions"><button class="primary" type="submit">{{template "i-plus"}}Make the channel</button></div>
+    {{template "own-fields" (dict "C" $d.Typed "Profiles" $d.Profiles "Rates" $d.Rates)}}
+    <div class="form-buttons"><button class="primary" type="submit">Make the channel</button></div>
   </form>
-  <p class="hint">Its page opens once it is made, where you pick what it plays: shelves, series, seasons, films and episodes. A provider's films and series cannot be picked: each would hold one of the provider's connections for as long as the channel is watched.</p>
+  <p class="hint">Then you pick what it plays: shelves, series, seasons, films and episodes. A provider's films and series cannot be picked: each would hold one of the provider's streams for as long as somebody watches. The channel joins every playlist that shows whole sources, in a category of its own.</p>
 </section>
-</div>
 {{end}}
 
 {{define "own-fields"}}
@@ -53,17 +47,17 @@
     <div class="field">
       <label for="own-number">Number</label>
       <input id="own-number" name="number" value="{{if .C.Number}}{{.C.Number}}{{end}}" inputmode="numeric" pattern="[0-9]*" placeholder="None">
-      <p class="hint">The number it would like in each lineup. Where another channel has it, it goes after the highest.</p>
+      <p class="hint">The number it would like. Where another channel has it, it goes after the highest.</p>
     </div>
     <div class="field">
-      <label for="own-profile">Profile</label>
+      <label for="own-profile">Picture</label>
       <select id="own-profile" name="profile">
         {{- $v := .C.Profile}}
         {{- range .Profiles}}
         <option value="{{.Name}}"{{if eq .Name $v}} selected{{end}}>{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}</option>
         {{- end}}
       </select>
-      <p class="hint">What makes its stream. Its largest size is the channel's picture, 1080p where it keeps the source's; a picture of another shape is set in black bars. Its sound is AAC in stereo, or Dolby Digital in 5.1.</p>
+      <p class="hint">The profile that converts it. A film of another shape gets black bars.</p>
     </div>
     <div class="field">
       <label for="own-rate">Pictures a second</label>
@@ -78,7 +72,7 @@
     <div class="field wide">
       <label for="own-logo">Logo</label>
       <input id="own-logo" name="logo" value="{{.C.Logo}}" maxlength="2048" type="url" spellcheck="false" autocapitalize="none" placeholder="An http or https address, or none">
-      <p class="hint">Shown with it in the lineups, and on its card, which is what it shows where nothing can play. The card draws PNG, JPEG and GIF logos, not WebP.</p>
+      <p class="hint">TVs show it with the channel, and on its card where nothing can play. The card draws PNG, JPEG and GIF logos, not WebP.</p>
     </div>
   </div>
 {{end}}

@@ -8,7 +8,7 @@
 <div class="page-head">
   <div>
     <h1>Move {{$d.From.Name}}'s channels</h1>
-    <p class="lead">For a new provider, or a source that replaces this one: each of {{$d.From.Name}}'s channels that another source has, by its guide ID or else by its name, plays from that source in every lineup, and keeps its number, name, group, logo, favourites, locks, backups and guide chosen by hand. Nothing moves until you confirm, and {{$d.From.Name}} stays, with the channels that did not move, until you delete it.</p>
+    <p class="lead">For a new provider, or a source that replaces this one: each of {{$d.From.Name}}'s channels that another source has, by its guide ID or else by its name, plays from that source in every playlist, and keeps its number, name, category, logo, favourites, locks, backups and guide chosen by hand. Nothing moves until you confirm, and {{$d.From.Name}} stays, with the channels that did not move, until you delete it.</p>
   </div>
 </div>
 {{template "alerts" .}}
@@ -33,7 +33,7 @@
 </section>
 {{- end}}
 {{- if $d.Targets}}
-<form method="post" action="/admin/sources/{{$d.From.ID}}/move" hx-post="/admin/sources/{{$d.From.ID}}/move" hx-target="#move-main" hx-select="#sources-main, #move-main" hx-swap="outerHTML" hx-confirm="Move the ticked channels to {{$d.TargetNames}}? Their entries in every lineup play from there, and this cannot be undone here.">
+<form method="post" action="/admin/sources/{{$d.From.ID}}/move" hx-post="/admin/sources/{{$d.From.ID}}/move" hx-target="#move-main" hx-select="#sources-main, #move-main" hx-swap="outerHTML" hx-confirm="Move the ticked channels to {{$d.TargetNames}}? Every playlist plays them from there, and this cannot be undone here.">
   <input type="hidden" name="csrf" value="{{$d.CSRF}}">
   {{- range $d.Targets}}<input type="hidden" name="to" value="{{.ID}}">{{end}}
   <p class="summary-line move-summary">

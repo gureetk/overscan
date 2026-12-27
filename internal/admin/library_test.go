@@ -130,7 +130,7 @@ func TestLibraryPages(t *testing.T) {
 	page = ta.do("GET", "/admin/series", nil, c).Body.String()
 	mustContain(t, "the Series page", page, "<h1>Series</h1>", "<strong>1</strong> of 1 series shown", "Coastline", ">All series<")
 	page = ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "the Live TV page", page, "<h1>Live TV</h1>", "<title>Live TV – Overscan</title>")
+	mustContain(t, "the Channels page", page, `<h1 id="channels-title">All channels</h1>`, "<title>Channels – Overscan</title>")
 }
 
 // TestLibraryAPI does in the API what the Movies and Series pages do.

@@ -50,7 +50,8 @@ func TestChannelHealthPages(t *testing.T) {
 		t.Error("a channel that plays is listed")
 	}
 
-	// One hidden until it plays: devices do not see it, and Live TV says so.
+	// One hidden until it plays: devices do not see it, and its place in the
+	// playlist says so.
 	form := url.Values{"csrf": {csrf}, "op": {"hide"}, "channel": {fmt.Sprint(alpha.ChannelID)}}
 	rec := ta.do("POST", "/admin/health", form, c, "HX-Request", "true")
 	mustContain(t, "after hiding", rec.Body.String(), "Hid Alpha until it plays again.", "Hidden until it plays again",
@@ -58,16 +59,23 @@ func TestChannelHealthPages(t *testing.T) {
 	if got, _ := ta.channels(c, ""); !got["Alpha"].Hidden || !got["Alpha"].Health.HiddenUntilPlayed || got["Alpha"].Health.Failures != 2 {
 		t.Errorf("Alpha %+v", got["Alpha"])
 	}
-	lineup := ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "Live TV", lineup, "Hidden until it plays</span>", `title="Its stream failed to start 5 minutes ago">`,
-		`title="1080i H.264, AC-3; 25 frames a second; seen 2 hours ago">1080i</span>`)
+	list := ta.do("GET", "/admin/lineup?show=failing", nil, c).Body.String()
+	mustContain(t, "the channels that do not start", list, "Not starting<", "Alpha", "Bravo", "5 minutes ago, 2 times in a row", "Not seen playing",
+		"Hidden until it plays again", "Hide it until it plays again", "Show the hidden again")
+	if strings.Contains(list, "Charlie") {
+		t.Error("a channel that plays is in the list of those that do not")
+	}
+	mustContain(t, "Alpha, found by its name", ta.do("GET", "/admin/lineup?q=alpha", nil, c).Body.String(),
+		`<span class="bad" title="Its stream failed to start 5 minutes ago, 2 times in a row. Hidden until it plays again.">Not starting</span>`)
 	panel := ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", alpha.ID), nil, c).Body.String()
-	mustContain(t, "Alpha's panel", panel, "Its stream", "5 minutes ago, 2 times in a row",
+	mustContain(t, "Alpha's panel", panel, "5 minutes ago, 2 times in a row", "TVs do not show it until it plays again.",
 		fmt.Sprintf(`action="/admin/lineup/channels/%d/health"`, alpha.ID), `name="held" value="0"`, "Show it again")
+	panel = ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", charlie.ID), nil, c).Body.String()
+	mustContain(t, "Charlie's panel", panel, "1080i H.264, AC-3", "25 frames a second; seen 2 hours ago")
 
 	// Shown again from its panel.
 	rec = ta.do("POST", fmt.Sprintf("/admin/lineup/channels/%d/health", alpha.ID), url.Values{"csrf": {csrf}, "held": {"0"}}, c, "HX-Request", "true")
-	mustContain(t, "after showing", rec.Body.String(), "Showed it again.", `name="held" value="1"`, "Hide until it plays again")
+	mustContain(t, "after showing", rec.Body.String(), "Showed Alpha again.", `name="held" value="1"`, "Hide until it plays again")
 	if got, _ := ta.channels(c, ""); got["Alpha"].Hidden || got["Alpha"].Health.HiddenUntilPlayed {
 		t.Errorf("Alpha %+v", got["Alpha"])
 	}

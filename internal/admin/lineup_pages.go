@@ -18,18 +18,23 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// The lineup editor's pages (D47): the groups on one side, the channels of
-// the chosen group, or of all, on the other. Every form carries the view it
-// came from, so that the page comes back to it after a change.
+// The channels of a lineup (D47, D188): the list of every channel, of a
+// category, or of what to sort out, and at its other side the panel of the
+// channel, or the category, that is open. Every form carries the view it
+// came from, so that the page comes back to it after a change. The pages
+// call a lineup a playlist, and its groups categories.
 
 // lineupView is the part of the lineup that the page shows.
 type lineupView struct {
 	// Lineup is the lineup shown, 0 for the household account's (D106).
 	Lineup int64
 	Group  *int64 // nil for every channel
-	Query  string // a part of the names shown
-	Page   int    // from 1
-	Add    string // a part of the names of channels in other groups, to add to Group
+	// Show names the list shown; "" for what devices see, or, for a search
+	// or a hidden group, for all there is.
+	Show  store.EntryList
+	Query string // a part of the names shown, or the start of their numbers
+	Page  int    // from 1
+	Add   string // a part of the names of channels in other groups, to add to Group
 }
 
 func parseLineupView(v url.Values) lineupView {
@@ -42,6 +47,9 @@ func parseLineupView(v url.Values) lineupView {
 		if id > 0 {
 			lv.Add = strings.TrimSpace(v.Get("add"))
 		}
+	}
+	if list := store.EntryList(v.Get("show")); listNames[list] != "" {
+		lv.Show = list
 	}
 	if p, err := strconv.Atoi(v.Get("page")); err == nil && p > 1 {
 		lv.Page = p
@@ -57,6 +65,9 @@ func (lv lineupView) values(page int) url.Values {
 	}
 	if lv.Group != nil {
 		v.Set("group", strconv.FormatInt(*lv.Group, 10))
+	}
+	if lv.Show != "" {
+		v.Set("show", string(lv.Show))
 	}
 	if lv.Query != "" {
 		v.Set("q", lv.Query)
@@ -86,12 +97,7 @@ func (lv lineupView) URL(page int) template.URL {
 }
 
 // RulesURL returns the address of the lineup's rules (D107).
-func (lv lineupView) RulesURL() template.URL {
-	if lv.Lineup != 0 {
-		return template.URL("/admin/lineup/rules?lineup=" + strconv.FormatInt(lv.Lineup, 10))
-	}
-	return "/admin/lineup/rules"
-}
+func (lv lineupView) RulesURL() template.URL { return lv.inLineupURL("/admin/lineup/rules") }
 
 // GroupURL returns the address of a group's channels; -1 for all.
 func (lv lineupView) GroupURL(id int64) template.URL {
@@ -118,14 +124,30 @@ func (lv lineupView) EditURL(id int64) template.URL {
 	return template.URL("/admin/lineup?" + v.Encode())
 }
 
+// ShowURL returns the address of a list of what the view shows, of its
+// group if it shows one.
+func (lv lineupView) ShowURL(list string) template.URL {
+	return lineupView{Lineup: lv.Lineup, Group: lv.Group, Show: store.EntryList(list), Page: 1}.URL(0)
+}
+
+// SettingsPanelURL returns the address of the panel of a group's settings,
+// for htmx to put beside the channels, and SettingsURL the page's with the
+// panel open.
+func (lv lineupView) SettingsPanelURL(id int64) template.URL {
+	return template.URL(fmt.Sprintf("/admin/lineup/groups/%d/settings?%s", id, lv.Back()))
+}
+
+// SettingsURL: see SettingsPanelURL.
+func (lv lineupView) SettingsURL() template.URL {
+	v := lv.values(0)
+	v.Set("settings", "1")
+	return template.URL("/admin/lineup?" + v.Encode())
+}
+
 // CategoriesURL returns the address of the page that chooses the
 // categories a group takes (D136).
 func (lv lineupView) CategoriesURL(id int64) template.URL {
-	u := "/admin/lineup/groups/" + strconv.FormatInt(id, 10) + "/categories"
-	if lv.Lineup != 0 {
-		u += "?lineup=" + strconv.FormatInt(lv.Lineup, 10)
-	}
-	return template.URL(u)
+	return lv.inLineupURL("/admin/lineup/groups/" + strconv.FormatInt(id, 10) + "/categories")
 }
 
 // IsGroup reports whether the view shows the group.
@@ -134,6 +156,7 @@ func (lv lineupView) IsGroup(id int64) bool { return lv.Group != nil && *lv.Grou
 // lineupData is what the lineup page shows.
 type lineupData struct {
 	View      lineupView
+	Side      channelsSide
 	Groups    []store.LineupGroup // in the order devices see them
 	ByName    []store.LineupGroup // the same, by name, for choosing one
 	Selected  *store.LineupGroup  // the group shown, nil for all
@@ -145,6 +168,22 @@ type lineupData struct {
 	Open      *entryRow // that entry, nil if none or not found
 	CSRF      string
 	homeGroup map[string]string // a source's category, "source/category": its group's name
+
+	// Counts are the lists of what the view shows: of the lineup, or of its
+	// group.
+	Counts store.EntryCounts
+	onNow  map[int64]store.Programme // what each entry shows now
+	lacks  map[int64]store.EntryLacks
+
+	// Settings is the group whose settings are open in the panel, nil if
+	// none are.
+	Settings *groupPanel
+
+	// Matches are, for the lists of channels with no guide and with no logo,
+	// what each channel on the page could take; CanMatch says that the server
+	// has guides, or logo packs, to look in.
+	Matches  []matchRow
+	CanMatch bool
 
 	PINSet bool // the household has a parental PIN (D55)
 	Locks  int  // locked groups, and channels locked one by one
@@ -163,11 +202,7 @@ type lineupData struct {
 	Candidates []store.LineupEntry
 	Found      int
 
-	// Lineups are every lineup, and Current the one shown (D106), which
-	// the accounts of lineupSeen see.
-	Lineups []store.LineupInfo
-	Current store.LineupInfo
-	lineupSeen
+	Current store.LineupInfo // the lineup shown (D106)
 }
 
 // maxCandidates is how many channels the search for channels to add lists.
@@ -177,7 +212,8 @@ const maxCandidates = 50
 func (d lineupData) Row(e store.LineupEntry) entryRow {
 	return entryRow{E: e, View: d.View, CSRF: d.CSRF, Groups: d.ByName, Home: d.homeGroup[fmt.Sprint(e.SourceID, "/", e.Category)],
 		Open: e.ID == d.Edit, InGroup: d.View.Group != nil, CanRepair: d.CanRepair, RepairDefault: d.RepairDefault, Now: d.Now,
-		LiveTranscode: d.LiveTranscode, TranscodeChoices: d.TranscodeChoices, Settings: d.settings(e.GroupID)}
+		LiveTranscode: d.LiveTranscode, TranscodeChoices: d.TranscodeChoices, Settings: d.settings(e.GroupID),
+		OnNow: d.onNow[e.ID], Lacks: d.lacks[e.ID]}
 }
 
 // settings returns what holds for a group of names and failover, its own or
@@ -200,23 +236,52 @@ func (d lineupData) GroupTranscodeOptions() []transcodeOption {
 // GroupTranscodeValue is a group's setting as its select names it.
 func (lineupData) GroupTranscodeValue(g store.LineupGroup) string { return transcodeValue(g.Transcode) }
 
-// GroupTranscodeText says what a group's own setting does, "" for as
-// needed.
-func (lineupData) GroupTranscodeText(g store.LineupGroup) string {
-	if g.Transcode.AsNeeded() {
+// list is the list that the view shows: what devices see, unless a search,
+// or a hidden group, looks among everything.
+func (d lineupData) list() store.EntryList {
+	switch {
+	case d.View.Show != "":
+		return d.View.Show
+	case d.View.Query != "", d.Selected != nil && d.Selected.Hidden:
 		return ""
 	}
-	return "Transcoded " + transcodeText(g.Transcode)
+	return store.EntriesShown
 }
 
-// Shown counts the channels that devices see.
-func (d lineupData) Shown() int {
-	n := 0
-	for _, g := range d.Groups {
-		n += g.Shown
+// Heading names what the page shows.
+func (d lineupData) Heading() string {
+	of := ""
+	switch {
+	case d.View.IsGroup(0):
+		of = " in no category"
+	case d.Selected != nil:
+		of = " in " + d.Selected.Name
+	case d.View.Group != nil:
+		return "No such category"
 	}
-	return n
+	switch d.View.Show {
+	case store.EntriesFailing:
+		return "Channels" + of + " that do not start"
+	case store.EntriesNoGuide:
+		return "Channels" + of + " with no guide"
+	case store.EntriesNoLogo:
+		return "Channels" + of + " with no logo"
+	case store.EntriesHidden:
+		return "Hidden channels" + of
+	case store.EntriesCopies:
+		return "Copies" + of
+	}
+	switch {
+	case d.View.IsGroup(0):
+		return "In no category"
+	case d.Selected != nil:
+		return d.Selected.Name
+	}
+	return "All channels"
 }
+
+// InList reports whether the page shows the list of that name.
+func (d lineupData) InList(name string) bool { return string(d.View.Show) == name }
 
 // Prev and Next are the neighbouring pages, 0 if there is none.
 func (d lineupData) Prev() int {
@@ -266,6 +331,9 @@ type entryRow struct {
 	// its own, or its lineup's (D186).
 	Settings store.GroupSettings
 
+	OnNow store.Programme  // what it shows now, no title if nothing
+	Lacks store.EntryLacks // a guide or a logo that it lacks, if devices see it
+
 	CanRepair     bool
 	RepairDefault bool
 	Now           time.Time
@@ -279,6 +347,7 @@ type entryRow struct {
 	// streams play when its own cannot start (D109), and RuleBackups those
 	// that merge rules give it (D113).
 	Backups, RuleBackups []store.EntryBackup
+	BackupsOpen          bool // the list of them is open, after a change of it
 
 	// Guide is, for the entry open in the panel, where its programmes come
 	// from (D139, D140), and Programmes what devices see on now and next.
@@ -291,7 +360,7 @@ type entryRow struct {
 }
 
 // LogoPath is where Overscan serves the entry's logo, "" if it has none.
-func (r entryRow) LogoPath() string { return artwork.LogoPath(r.E.ID, r.E.Logo) }
+func (r entryRow) LogoPath() string { return artwork.AdminLogoPath(r.E.ID, r.E.Logo) }
 
 // LogoChoice is how the entry's logo is set, as the edit form names it:
 // "auto", "none", "address" or, for a pack's, "pack".
@@ -437,7 +506,7 @@ func (r entryRow) TranscodeOptions() []transcodeOption {
 			above = g.Transcode
 		}
 	}
-	return append([]transcodeOption{{store.ModeAsNeeded, "As its group says: " + transcodeText(above)}}, r.TranscodeChoices...)
+	return append([]transcodeOption{{store.ModeAsNeeded, "As its category says: " + transcodeText(above)}}, r.TranscodeChoices...)
 }
 
 // TranscodeBadge says what its channel's own setting does, "" for as
@@ -480,7 +549,7 @@ func (r entryRow) CopyText() string {
 	case e.Visibility == store.Shown:
 		return "It is a copy of " + e.MergedInto + ", which plays it when its own stream cannot start. It shows because you set it to."
 	}
-	return "It is a copy of " + r.E.MergedInto + ", which plays it when its own stream cannot start, so its group hides it."
+	return "It is a copy of " + r.E.MergedInto + ", which plays it when its own stream cannot start, so its category hides it."
 }
 
 // RuleText says what the lineup's rules do to the entry (D107), leaving out
@@ -501,26 +570,26 @@ func (r entryRow) RuleText() string {
 	switch {
 	case e.Visibility != store.AsGroup:
 		if e.MergedInto != "" {
-			did = append(did, "makes it a backup of "+e.MergedInto)
+			did = append(did, "has it play when "+e.MergedInto+" does not start")
 		}
 	case e.RuleHidden && e.MergedInto != "":
-		did = append(did, "hides it, as a copy of "+e.MergedInto+", which plays it when its own stream cannot start")
+		did = append(did, "hides it, as a copy of "+e.MergedInto+", which plays it when its own stream does not start")
 	case e.RuleHidden:
 		did = append(did, "hides it")
 	case e.RuleShown:
-		did = append(did, "shows it, whatever its group")
+		did = append(did, "shows it, whatever its category")
 	}
 	switch {
 	case e.RuleBackups == 1:
-		did = append(did, "merges a copy of it into it, as its backup")
+		did = append(did, "has a copy of it play when it does not start")
 	case e.RuleBackups > 1:
-		did = append(did, fmt.Sprintf("merges %d copies of it into it, as its backups", e.RuleBackups))
+		did = append(did, fmt.Sprintf("has %d copies of it play, in turn, when it does not start", e.RuleBackups))
 	}
 	if e.RuleRenamed && !e.Renamed {
 		did = append(did, "names it")
 	}
 	if e.RuleMoved && !e.Moved {
-		did = append(did, "moves it to its group")
+		did = append(did, "puts it in this category")
 	}
 	if e.RuleNumbered {
 		did = append(did, "numbers it")
@@ -540,18 +609,27 @@ func (r entryRow) RuleText() string {
 	return "A rule " + andList(did) + "."
 }
 
-// lineupData reads what the page shows; with rows false, only what a row
-// needs.
+// lineupData reads what the page shows; with rows false, only what a
+// channel's panel needs.
 func (a *Admin) lineupData(ctx context.Context, lv lineupView, csrf string, rows bool) (lineupData, error) {
 	lineup, err := a.lineupID(ctx)
 	if err != nil {
 		return lineupData{}, err
 	}
-	groups, err := a.store.LineupGroups(ctx, lineup)
-	if err != nil {
-		return lineupData{}, err
+	d := lineupData{View: lv, CSRF: csrf, homeGroup: map[string]string{}, CanRepair: a.canRepair(), Now: a.now()}
+	if rows {
+		if d.Side, err = a.channelsSide(ctx, sideList, lv, csrf); err != nil {
+			return lineupData{}, err
+		}
+		d.Groups, d.Current = d.Side.Groups, d.Side.Current
+	} else {
+		if d.Groups, err = a.store.LineupGroups(ctx, lineup); err != nil {
+			return lineupData{}, err
+		}
+		if d.Current, err = a.lineupInfo(ctx, lineup); err != nil {
+			return lineupData{}, err
+		}
 	}
-	d := lineupData{View: lv, Groups: groups, CSRF: csrf, homeGroup: map[string]string{}, CanRepair: a.canRepair(), Now: a.now()}
 	if d.RepairDefault, err = a.store.RepairDefault(ctx); err != nil {
 		return lineupData{}, err
 	}
@@ -559,20 +637,9 @@ func (a *Admin) lineupData(ctx context.Context, lv lineupView, csrf string, rows
 		return lineupData{}, err
 	}
 	d.TranscodeChoices = a.transcodeOptions(ctx, "")[1:]
-	if d.Lineups, err = a.store.Lineups(ctx); err != nil {
-		return lineupData{}, err
-	}
-	for _, l := range d.Lineups {
-		if l.ID == lineup {
-			d.Current = l
-		}
-	}
-	if d.lineupSeen, err = a.lineupSeen(ctx, lineup); err != nil {
-		return lineupData{}, err
-	}
-	for i, g := range groups {
+	for i, g := range d.Groups {
 		if lv.IsGroup(g.ID) {
-			d.Selected = &groups[i]
+			d.Selected = &d.Groups[i]
 		}
 		if g.ID == 0 {
 			continue
@@ -594,9 +661,6 @@ func (a *Admin) lineupData(ctx context.Context, lv lineupView, csrf string, rows
 	if d.Locks, err = a.lockCount(ctx); err != nil {
 		return lineupData{}, err
 	}
-	if _, d.All, err = a.store.LineupEntries(ctx, lineup, store.EntryQuery{Limit: 1}); err != nil {
-		return lineupData{}, err
-	}
 	if lv.Add != "" && d.Selected != nil && d.Selected.ID > 0 {
 		// In a lineup of its own groups, those it does not hold too (D136).
 		q := store.EntryQuery{NotGroup: lv.Group, Text: lv.Add, Limit: maxCandidates, Untaken: true}
@@ -604,7 +668,14 @@ func (a *Admin) lineupData(ctx context.Context, lv lineupView, csrf string, rows
 			return lineupData{}, err
 		}
 	}
-	q := store.EntryQuery{Group: lv.Group, Text: lv.Query, Offset: (lv.Page - 1) * pageEntries, Limit: pageEntries}
+	d.Counts = d.Side.Counts
+	if lv.Group != nil {
+		if d.Counts, err = a.store.CountEntries(ctx, lineup, lv.Group); err != nil {
+			return lineupData{}, err
+		}
+	}
+	d.All = d.Side.Counts.Shown + d.Side.Counts.Hidden + d.Side.Counts.Copies
+	q := store.EntryQuery{Group: lv.Group, Text: lv.Query, List: d.list(), Offset: (lv.Page - 1) * pageEntries, Limit: pageEntries}
 	if d.Entries, d.Total, err = a.store.LineupEntries(ctx, lineup, q); err != nil {
 		return lineupData{}, err
 	}
@@ -617,42 +688,73 @@ func (a *Admin) lineupData(ctx context.Context, lv lineupView, csrf string, rows
 			return lineupData{}, err
 		}
 	}
-	return d, nil
+	if len(d.Entries) == 0 {
+		return d, nil
+	}
+	ids := make([]int64, len(d.Entries))
+	for i, e := range d.Entries {
+		ids[i] = e.ID
+	}
+	on, err := a.store.LineupProgrammes(ctx, lineup, d.Now, d.Now.Add(time.Second), ids...)
+	if err != nil {
+		return lineupData{}, err
+	}
+	d.onNow = map[int64]store.Programme{}
+	for id, ps := range on {
+		if len(ps) > 0 && !ps[0].Placeholder {
+			d.onNow[id] = ps[0]
+		}
+	}
+	if d.lacks, err = a.store.EntriesLacking(ctx, lineup, ids); err != nil {
+		return lineupData{}, err
+	}
+	return d, a.findMatches(ctx, &d)
 }
 
 // lineupPage shows the lineup.
 func (a *Admin) lineupPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	lv := parseLineupView(r.URL.Query())
-	edit, _ := strconv.ParseInt(r.URL.Query().Get("edit"), 10, 64)
-	a.showLineup(w, r, s, http.StatusOK, lv, edit, view{})
+	q := r.URL.Query()
+	edit, _ := strconv.ParseInt(q.Get("edit"), 10, 64)
+	open := panelOpen{entry: edit, settings: edit == 0 && q.Get("settings") != ""}
+	a.showLineup(w, r, s, http.StatusOK, parseLineupView(q), open, view{})
 }
 
-func (a *Admin) showLineup(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, lv lineupView, edit int64, v view) {
+// panelOpen says what is open in the panel: an entry, or the settings of the
+// group shown; nothing for the zero value.
+type panelOpen struct {
+	entry    int64
+	backups  bool // with the list of its fallbacks open
+	settings bool
+}
+
+func (a *Admin) showLineup(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, lv lineupView, open panelOpen, v view) {
 	lv.Page = max(1, lv.Page)
 	data, err := a.lineupData(r.Context(), lv, s.CSRFToken, true)
+	if err == nil {
+		switch {
+		case open.entry != 0:
+			data.Edit = open.entry
+			if err = a.openEntry(r.Context(), &data); data.Open != nil {
+				data.Open.BackupsOpen = open.backups
+			}
+		case open.settings && data.Selected != nil && data.Selected.ID != 0:
+			data.Settings = data.groupPanel(*data.Selected)
+		}
+	}
 	if err != nil {
 		a.log.Error("cannot show the lineup", "error", err)
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
-	}
-	data.Edit = edit
-	if edit != 0 {
-		if err := a.openEntry(r.Context(), &data); err != nil {
-			a.log.Error("cannot show the lineup", "error", err)
-			a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
-			return
-		}
 	}
 	if r.Method == http.MethodPost && r.Header.Get("HX-Request") == "true" && status == http.StatusOK {
 		// After a change, the address follows the view, which the change
 		// may have moved, without adding to the browser's history.
 		w.Header().Set("HX-Replace-Url", string(data.View.URL(0)))
 	}
-	title := "Live TV"
-	if data.Selected != nil {
-		title = data.Selected.Name + " · Live TV"
+	v.Title, v.Section, v.Session, v.Data = data.Heading()+" · Channels", "channels", &s, data
+	if data.Heading() == "All channels" {
+		v.Title = "Channels"
 	}
-	v.Title, v.Section, v.Session, v.Data = title, "lineup", &s, data
 	a.render(w, r, status, "lineup", v)
 }
 
@@ -723,23 +825,24 @@ func (a *Admin) entryPanel(w http.ResponseWriter, r *http.Request, s store.Admin
 
 // lineupDone finishes a change from the lineup page: a browser without htmx
 // goes back to the view; with htmx, the page comes back at once with what
-// was done, or what was wrong.
+// was done, or what was wrong, with the panel of the entry edit open if it
+// went wrong.
 func (a *Admin) lineupDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, err error, notice string, edit int64) {
-	a.lineupDoneAt(w, r, s, parseLineupView(backValues(r)), err, notice, edit)
+	a.lineupDoneAt(w, r, s, parseLineupView(backValues(r)), err, notice, panelOpen{entry: edit})
 }
 
 // lineupDoneAt is lineupDone for a change that moves the page to another
 // view.
-func (a *Admin) lineupDoneAt(w http.ResponseWriter, r *http.Request, s store.AdminSession, lv lineupView, err error, notice string, edit int64) {
+func (a *Admin) lineupDoneAt(w http.ResponseWriter, r *http.Request, s store.AdminSession, lv lineupView, err error, notice string, open panelOpen) {
 	var bad *editError
 	switch {
 	case errors.As(err, &bad):
-		a.showLineup(w, r, s, bad.status, lv, edit, view{Error: bad.text})
+		a.showLineup(w, r, s, bad.status, lv, open, view{Error: bad.text})
 	case err != nil:
 		a.log.Error("cannot change the lineup", "error", err)
-		a.showLineup(w, r, s, http.StatusInternalServerError, lv, edit, view{Error: "Something went wrong; the server's log says what."})
+		a.showLineup(w, r, s, http.StatusInternalServerError, lv, open, view{Error: "Something went wrong; the server's log says what."})
 	case r.Header.Get("HX-Request") == "true":
-		a.showLineup(w, r, s, http.StatusOK, lv, 0, view{Notice: notice})
+		a.showLineup(w, r, s, http.StatusOK, lv, panelOpen{}, view{Notice: notice})
 	default:
 		http.Redirect(w, r, string(lv.URL(0)), http.StatusSeeOther)
 	}
@@ -794,7 +897,7 @@ func (a *Admin) saveEntry(w http.ResponseWriter, r *http.Request, s store.AdminS
 	}
 	group, present, ok := formInt(r, "group")
 	if !ok || group < 0 {
-		a.lineupDone(w, r, s, badEdit(http.StatusBadRequest, "bad_group", "Choose a group."), "", id)
+		a.lineupDone(w, r, s, badEdit(http.StatusBadRequest, "bad_group", "Choose a category."), "", id)
 		return
 	}
 	if !present {
@@ -905,13 +1008,13 @@ func (a *Admin) changeSome(w http.ResponseWriter, r *http.Request, s store.Admin
 	case "hide", "show", "group":
 		vis, _ := parseVisibility(map[string]string{"hide": "hidden", "show": "shown", "group": "group"}[r.PostFormValue("action")])
 		ch.Visibility = &vis
-		done = map[store.Visibility]string{store.Hidden: "Hid ", store.Shown: "Showed ", store.AsGroup: "Set as their group: "}[vis] + n + "."
+		done = map[store.Visibility]string{store.Hidden: "Hid ", store.Shown: "Showed ", store.AsGroup: "Set as their category: "}[vis] + n + "."
 	case "lock", "unlock":
 		locked := r.PostFormValue("action") == "lock"
 		ch.Locked = &locked
 		done = "Locked " + n + "."
 		if !locked {
-			done = "Unlocked " + n + ". Those in a locked group still need the PIN."
+			done = "Unlocked " + n + ". Those in a locked category still need the PIN."
 		}
 	case "repair", "norepair", "repairdefault":
 		repair, _ := repairChoice(map[string]string{"repair": "on", "norepair": "off"}[r.PostFormValue("action")])
@@ -926,22 +1029,22 @@ func (a *Admin) changeSome(w http.ResponseWriter, r *http.Request, s store.Admin
 		}
 	case "notranscode", "transcodegroup":
 		ch.TranscodeSet = true
-		done = "Set " + n + " to be transcoded as their group says."
+		done = "Set " + n + " to be converted as their category says."
 		if r.PostFormValue("action") == "notranscode" {
 			ch.Transcode.Never = true
-			done = "Set " + n + " never to be transcoded: they go as their sources send them."
+			done = "Set " + n + " never to be converted: they go as their sources send them."
 		}
 	case "move":
 		// The bar's list starts on "Move to…", which sends no group.
 		group, present, ok := formInt(r, "group")
 		if !ok || !present || group < 0 {
-			a.lineupDone(w, r, s, badEdit(http.StatusBadRequest, "bad_group", "Choose a group."), "", 0)
+			a.lineupDone(w, r, s, badEdit(http.StatusBadRequest, "bad_group", "Choose a category."), "", 0)
 			return
 		}
 		ch.Group = &group
 		done = "Moved " + n + "."
 		if group == 0 {
-			done = "Put " + n + " back in their categories' groups."
+			done = "Put " + n + " back where their sources have them."
 		}
 	default:
 		a.lineupDone(w, r, s, badEdit(http.StatusBadRequest, "bad_form", "Choose what to do with the ticked channels."), "", 0)
@@ -960,28 +1063,32 @@ func (a *Admin) groupAction(w http.ResponseWriter, r *http.Request, s store.Admi
 	}
 	lv := parseLineupView(backValues(r))
 	var done string
+	var open panelOpen // what is open if the change went wrong
 	switch r.PathValue("action") {
+	case "settings":
+		open.settings = true
+		done, err = a.saveGroup(r, id)
 	case "rename":
 		name := strings.TrimSpace(r.PostFormValue("name"))
 		if err = a.renameGroup(ctx, id, name); err == nil {
-			done = "Renamed the group " + name + "."
+			done = "Renamed the category " + name + "."
 		}
 	case "hide":
-		err, done = a.hideGroup(ctx, id, true), "Hid the group. Its channels are hidden too, except those set to be shown."
+		err, done = a.hideGroup(ctx, id, true), "Hid the category. Its channels are hidden too, except those set to be shown."
 	case "show":
-		err, done = a.hideGroup(ctx, id, false), "Showed the group."
+		err, done = a.hideGroup(ctx, id, false), "Showed the category."
 	case "lock":
-		err, done = a.lockGroup(ctx, id, true), "Locked the group: its channels need the PIN."
+		err, done = a.lockGroup(ctx, id, true), "Locked the category: its channels need the PIN."
 	case "unlock":
-		err, done = a.lockGroup(ctx, id, false), "Unlocked the group. Channels locked one by one stay locked."
+		err, done = a.lockGroup(ctx, id, false), "Unlocked the category. Channels locked one by one stay locked."
 	case "merge":
 		into, _, ok := formInt(r, "into")
 		if !ok || into <= 0 {
-			err = badEdit(http.StatusBadRequest, "bad_group", "Choose the group to merge into.")
+			err = badEdit(http.StatusBadRequest, "bad_group", "Choose the category to merge into.")
 			break
 		}
 		if err = a.mergeGroup(ctx, id, into); err == nil {
-			done = "Merged the group."
+			done = "Merged the category."
 			lv = lineupView{Lineup: lv.Lineup, Group: &into, Page: 1}
 		}
 	case "number":
@@ -1000,9 +1107,9 @@ func (a *Admin) groupAction(w http.ResponseWriter, r *http.Request, s store.Admi
 			break
 		}
 		if err = a.setNumbersFrom(ctx, id, from); err == nil {
-			done = fmt.Sprintf("The group's channels are numbered from %d, and a channel that joins it takes the next free number after its last.", from)
+			done = fmt.Sprintf("The category's channels are numbered from %d, and a channel that joins it takes the next free number after its last.", from)
 			if from == 0 {
-				done = "The group has no first number now: its channels keep their numbers, and one that joins it is numbered as the source numbers it."
+				done = "The category has no first number now: its channels keep their numbers, and one that joins it is numbered as the source numbers it."
 			}
 		}
 	case "transcode":
@@ -1011,36 +1118,39 @@ func (a *Admin) groupAction(w http.ResponseWriter, r *http.Request, s store.Admi
 			break
 		}
 		if err = a.setGroupTranscode(ctx, id, t); err == nil {
-			done = "The group's channels are transcoded " + transcodeText(t) + ", unless a channel says otherwise."
+			done = "The category's channels are converted " + transcodeText(t) + ", unless a channel says otherwise."
 			if t.AsNeeded() {
-				done = "The group's channels are transcoded as live TV says, unless a channel says otherwise."
+				done = "The category's channels are converted as live TV says, unless a channel says otherwise."
 			}
 		}
 	case "sort":
 		var n int
 		if n, err = a.sortGroup(ctx, id); err == nil {
-			done = fmt.Sprintf("Sorted the group's channels by name: %d %s moved.", n, plural(n, "channel"))
+			done = fmt.Sprintf("Sorted the category's channels by name: %d %s moved.", n, plural(n, "channel"))
 		}
 	case "delete":
 		if err = a.deleteGroup(ctx, id); err == nil {
-			done = "Deleted the group."
+			done = "Deleted the category."
 			lv = lv.In()
 		}
 	default:
 		a.notFound(w, r)
 		return
 	}
-	a.lineupDoneAt(w, r, s, lv, err, done, 0)
+	a.lineupDoneAt(w, r, s, lv, err, done, open)
 }
 
-// createGroupForm makes a group from the lineup page, and shows it.
+// createGroupForm makes a group from the side of the Channels pages, and
+// shows what it brings in, which is nothing yet.
 func (a *Admin) createGroupForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	lv := parseLineupView(backValues(r))
 	id, err := a.createGroup(r.Context(), r.PostFormValue("name"))
-	if err == nil {
-		lv = lineupView{Lineup: lv.Lineup, Group: &id, Page: 1}
+	if err != nil {
+		a.lineupDoneAt(w, r, s, lv, err, "", panelOpen{})
+		return
 	}
-	a.lineupDoneAt(w, r, s, lv, err, "Made the group. Find channels under Add channels to put them in it, or move a category here from its group.", 0)
+	lv = lineupView{Lineup: lv.Lineup, Group: &id, Page: 1}
+	a.categoryDone(w, r, s, lv, "Made the category. Now choose what it brings in, or add channels to it one by one from its list.")
 }
 
 // moveCategoryForm puts a source's category in another group.
@@ -1048,7 +1158,7 @@ func (a *Admin) moveCategoryForm(w http.ResponseWriter, r *http.Request, s store
 	category, _, ok1 := formInt(r, "category")
 	group, _, ok2 := formInt(r, "group")
 	if !ok1 || !ok2 || category <= 0 || group <= 0 {
-		a.lineupDone(w, r, s, badEdit(http.StatusBadRequest, "bad_group", "Choose a category and a group."), "", 0)
+		a.lineupDone(w, r, s, badEdit(http.StatusBadRequest, "bad_group", "Choose what to move, and where to."), "", 0)
 		return
 	}
 	a.lineupDone(w, r, s, a.moveCategory(r.Context(), category, group), "Moved the category, with its channels.", 0)

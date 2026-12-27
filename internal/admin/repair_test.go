@@ -113,9 +113,9 @@ func TestRepairForms(t *testing.T) {
 	}
 
 	send("/admin/lineup/channels", lineupForm(csrf, "", "action", "repair", "ids", fmt.Sprint(chs["Delta"].ID), "ids", fmt.Sprint(chs["Alpha"].ID)),
-		"Set 2 channels to be repaired.", `title="Set to be repaired, but there is no ffmpeg to run">`)
+		"Set 2 channels to be repaired.")
 	send("/admin/lineup/channels", lineupForm(csrf, "", "action", "norepair", "ids", fmt.Sprint(chs["Alpha"].ID)),
-		"Set 1 channel to play as they are.", `title="Its stream plays as the source sends it, whatever the default">`)
+		"Set 1 channel to play as they are.")
 	if r, own := repairOf("Alpha"); r || own != "off" {
 		t.Errorf("Alpha: %v, %q", r, own)
 	}
@@ -125,9 +125,9 @@ func TestRepairForms(t *testing.T) {
 		t.Errorf("Alpha as the default: %v, %q", r, own)
 	}
 
-	// The edit row's choice, and its warning while there is no ffmpeg.
+	// The panel's choice, and its warning while there is no ffmpeg.
 	edit := ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", chs["Delta"].ID), nil, c).Body.String()
-	mustContain(t, "the panel", edit, `name="repair" value="on" checked`, "The default is not to repair.", "There is no ffmpeg to run")
+	mustContain(t, "the panel", edit, `name="repair" value="on" checked`, "The default repairs none.", "There is no ffmpeg to run")
 	save := lineupForm(csrf, "", "name", "", "group", "0", "visibility", "group", "number", "4", "repair", "off")
 	send(fmt.Sprintf("/admin/lineup/channels/%d", chs["Delta"].ID), save, "Saved Delta.")
 	if r, own := repairOf("Delta"); r || own != "off" {
@@ -152,7 +152,7 @@ func TestRepairForms(t *testing.T) {
 		t.Errorf("Delta with the default on: %v, %q", r, own)
 	}
 	edit = ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", chs["Delta"].ID), nil, c).Body.String()
-	mustContain(t, "the panel", edit, `name="repair" value="" checked`, "The default is to repair every channel.")
+	mustContain(t, "the panel", edit, `name="repair" value="" checked`, "The default repairs every channel.")
 	send("/admin/settings/repair", lineupForm(csrf, ""), "Channels are repaired only where they are set to be.")
 	if r, _ := repairOf("Delta"); r {
 		t.Error("Delta is repaired with the default off")
@@ -176,10 +176,11 @@ func TestRepairForms(t *testing.T) {
 	ta.UseStreams(fakeStreams{})
 	edit = ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", chs["Delta"].ID), nil, c).Body.String()
 	if strings.Contains(edit, "There is no ffmpeg to run") {
-		t.Errorf("with ffmpeg, the edit row says:\n%s", edit)
+		t.Errorf("with ffmpeg, the panel says:\n%s", edit)
 	}
 	send("/admin/lineup/channels", lineupForm(csrf, "", "action", "repair", "ids", fmt.Sprint(chs["Delta"].ID)))
-	mustContain(t, "the page", ta.do("GET", "/admin/lineup", nil, c).Body.String(), `title="Its stream goes through ffmpeg">`)
+	mustContain(t, "the panel", ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", chs["Delta"].ID), nil, c).Body.String(),
+		`<strong>Picture and sound</strong> <span class="muted">repaired</span>`)
 	if strings.Contains(ta.do("GET", "/admin/settings/playback", nil, c).Body.String(), "There is no ffmpeg to run") {
 		t.Error("with ffmpeg, the Playback page still says there is none")
 	}

@@ -40,7 +40,7 @@ func TestRulesPage(t *testing.T) {
 	hx := []string{"HX-Request", "true"}
 
 	rec := ta.do("GET", "/admin/lineup/rules", nil, c)
-	mustContain(t, "the empty page", rec.Body.String(), "No rules yet", "Add a rule", `aria-current="page">Rules`,
+	mustContain(t, "the empty page", rec.Body.String(), "No rules yet", "A new rule", `aria-current="page">Rules`,
 		`<option value="exclude">Hide them</option>`, `<option value="0">Any source</option>`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
@@ -52,7 +52,7 @@ func TestRulesPage(t *testing.T) {
 	// Hide the news.
 	rec = ta.do("POST", "/admin/lineup/rules", lineupForm(csrf, "", "action", "exclude", "group", "news"), c, hx...)
 	mustContain(t, "the page after adding", rec.Body.String(), "Added the rule. It matches 2 channels.",
-		"Hides channels in categories like “news”.", "It matches 2 channels.")
+		"<strong>Hides</strong> channels in categories like “news”.", "It matches 2 channels.")
 	if rec.Code != http.StatusOK || !strings.Contains(logs.String(), `msg="a lineup's rule added in the admin" lineup=Default action=exclude`) {
 		t.Errorf("add: status %d, log:\n%s", rec.Code, logs.String())
 	}
@@ -61,12 +61,13 @@ func TestRulesPage(t *testing.T) {
 		fmt.Sprint(chs["Alpha"].Rules) != "[exclude]" || len(chs["Bravo"].Rules) != 0 {
 		t.Errorf("after hiding the news: %+v", chs)
 	}
-	page := ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "the channels page", page, `title="A rule hides it.">`, `Rules <span class="count quiet">1</span>`)
+	panel := ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", chs["Alpha"].ID), nil, c, hx...).Body.String()
+	mustContain(t, "Alpha's panel", panel, "A rule hides it. What you set here wins over the rules.")
+	mustContain(t, "the channels page", ta.do("GET", "/admin/lineup", nil, c).Body.String(), `Rules <span class="count quiet">1</span>`)
 
 	// A rule that cannot be saved comes back in its form, with what was sent.
 	rec = ta.do("POST", "/admin/lineup/rules", lineupForm(csrf, "", "action", "regroup", "name", "Bra*", "to_group", " "), c, hx...)
-	mustContain(t, "a bad rule", rec.Body.String(), "Name the group to move the channels to.", `id="new-name" name="name" maxlength="200" value="Bra*"`,
+	mustContain(t, "a bad rule", rec.Body.String(), "Name the category to move the channels to.", `id="new-name" name="name" maxlength="200" value="Bra*"`,
 		`<option value="regroup" selected>`)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("a bad rule: status %d", rec.Code)
@@ -74,7 +75,7 @@ func TestRulesPage(t *testing.T) {
 
 	// Rename Bravo, then move the rule up.
 	rec = ta.do("POST", "/admin/lineup/rules", lineupForm(csrf, "", "action", "rename", "name", "Bravo", "rename", "name", "new_name", "Bravo Sport"), c, hx...)
-	mustContain(t, "a rename", rec.Body.String(), "Names channels named like “Bravo” “Bravo Sport”.", "It matches 1 channel.")
+	mustContain(t, "a rename", rec.Body.String(), "<strong>Names</strong> channels named like “Bravo” “Bravo Sport”.", "It matches 1 channel.")
 	list := ta.rulesOf(c, "")
 	if len(list) != 2 || list[1].Name != "Bravo Sport" {
 		t.Fatalf("the rules: %+v", list)
@@ -99,7 +100,7 @@ func TestRulesPage(t *testing.T) {
 	}
 	rec = ta.do("GET", "/admin/lineup/rules", nil, c)
 	mustContain(t, "the page with a rule off", rec.Body.String(), "Off: it does nothing until it is on again. It matches 2 channels.",
-		"Turn it on", `<input type="hidden" name="off" value="1">`)
+		fmt.Sprintf(`action="/admin/lineup/rules/%d/on"`, hide.ID), "Turn it on", `<input type="hidden" name="off" value="1">`)
 	// Saving it keeps it off.
 	rec = ta.do("POST", fmt.Sprintf("/admin/lineup/rules/%d", hide.ID), lineupForm(csrf, "", "action", "exclude", "group", "sports", "off", "1"), c, hx...)
 	if list := ta.rulesOf(c, ""); rec.Code != http.StatusOK || !list[1].Off || list[1].Match.Group != "sports" || list[1].Matches != 2 {
@@ -118,9 +119,9 @@ func TestRulesPage(t *testing.T) {
 	if chs, _ := ta.channels(c, ""); chs["Bravo"].Name != "B" || chs["Bravo"].Hidden || fmt.Sprint(chs["Bravo"].Rules) != "[exclude rename]" {
 		t.Errorf("Bravo with hand edits: %+v", chs["Bravo"])
 	}
-	page = ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	if strings.Contains(page, `title="A rule hides it and names it.">`) {
-		t.Errorf("the row says that rules do what hand edits undo")
+	panel = ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", bravo.ID), nil, c, hx...).Body.String()
+	if strings.Contains(panel, "A rule ") {
+		t.Errorf("the panel says that rules do what hand edits undo")
 	}
 
 	// Remove it: Bravo and Delta come back.
@@ -155,9 +156,9 @@ func TestRulesPage(t *testing.T) {
 	if chs, _ := ta.channels(c, ""); *chs["Alpha"].Number != 1 {
 		t.Errorf("the first's Alpha: %+v", chs["Alpha"])
 	}
-	page = ta.do("GET", "/admin/lineup/rules?"+back, nil, c).Body.String()
-	mustContain(t, "Kids' rules", page, `name="back" value="`+back+`"`, `action="/admin/lineup/rules" class="lineup-pick"`,
-		"Numbers every channel from 500.")
+	page := ta.do("GET", "/admin/lineup/rules?"+back, nil, c).Body.String()
+	mustContain(t, "Kids' rules", page, "<h1>Rules for Kids</h1>", `name="back" value="`+back+`"`, `action="/admin/lineup/rules" class="side-pick"`,
+		"<strong>Numbers</strong> every channel from 500.")
 }
 
 func TestRulesAPI(t *testing.T) {
@@ -252,12 +253,12 @@ func TestDescribeRule(t *testing.T) {
 		{rules.Rule{Match: rules.Match{Source: 1, Name: "*Backup*"}, Action: rules.Exclude},
 			"Hides channels from main and named like “*Backup*”."},
 		{rules.Rule{Match: rules.Match{Source: 2, Quality: "4K"}, Action: rules.Include},
-			"Shows channels from a source that is gone and in 4K, even in a hidden group."},
+			"Shows channels from a source that is gone and in 4K, even in a hidden category."},
 		{rules.Rule{Match: rules.Match{Group: "ZZ*", Guide: "alpha*"}, Action: rules.Rename, Replace: "ZZ: "},
 			"Takes “ZZ: ” out of the names of channels in categories like “ZZ*” and with guide IDs like “alpha*”."},
 		{rules.Rule{Action: rules.Rename, Replace: "HD", With: "High"}, "Replaces “HD” with “High” in every channel's name."},
 		{rules.Rule{Action: rules.Rename, Name: "News"}, "Names every channel “News”."},
-		{rules.Rule{Action: rules.Regroup, Group: "Sport"}, "Moves every channel to the group “Sport”."},
+		{rules.Rule{Action: rules.Regroup, Group: "Sport"}, "Moves every channel to the category “Sport”."},
 		{rules.Rule{Action: rules.Renumber, From: 100}, "Numbers every channel from 100."},
 		{rules.Rule{Action: rules.Logo, Logo: "https://logos.example/a.png"}, "Gives every channel the logo at https://logos.example/a.png."},
 		{rules.Rule{Action: rules.Guide, Channel: "Alpha"}, "Gives every channel the guide of the channel named “Alpha”."},
@@ -268,13 +269,13 @@ func TestDescribeRule(t *testing.T) {
 		{rules.Rule{Action: rules.Shift, Minutes: 60}, "Shows the guide of every channel 60 minutes later."},
 		{rules.Rule{Action: rules.Shift, Minutes: -1}, "Shows the guide of every channel 1 minute earlier."},
 		{rules.Rule{Action: rules.Merge, Copies: rules.ByGuide},
-			"Merges into one the channels that have the same guide ID: the first in the lineup shows, with the others as its backups."},
+			"Merges into one the channels that have the same guide ID: the first in the playlist shows, and the others play in its place when it does not start."},
 		{rules.Rule{Match: rules.Match{Source: 1}, Action: rules.Merge, Copies: rules.ByName, Replace: "(Backup)", Prefer: "FHD"},
 			"Merges into one the channels from main that have the same name, without quality words such as HD, once “(Backup)” is " +
-				"taken out: the first in FHD, else the first in the lineup, shows, with the others as its backups."},
+				"taken out: the first in FHD, else the first in the playlist, shows, and the others play in its place when it does not start."},
 		{rules.Rule{Action: rules.Merge, Copies: rules.ByName, Replace: "Alt", With: "Main"},
 			"Merges into one the channels that have the same name, without quality words such as HD, once “Alt” is replaced by " +
-				"“Main”: the first in the lineup shows, with the others as its backups."},
+				"“Main”: the first in the playlist shows, and the others play in its place when it does not start."},
 	} {
 		if got := describeRule(tc.rule, sources); got != tc.want {
 			t.Errorf("%+v:\n got %s\nwant %s", tc.rule, got, tc.want)
@@ -291,11 +292,11 @@ func TestGuideRulesPage(t *testing.T) {
 	hx := []string{"HX-Request", "true"}
 	rec := ta.do("POST", "/admin/lineup/rules", lineupForm(csrf, "", "action", "guide", "name", "Bravo", "guide_from", "channel",
 		"guide_channel", "alpha", "guide_replace", "ignored"), c, hx...)
-	mustContain(t, "a guide rule", rec.Body.String(), "Gives channels named like “Bravo” the guide of the channel named “alpha”.",
+	mustContain(t, "a guide rule", rec.Body.String(), "<strong>Gives</strong> channels named like “Bravo” the guide of the channel named “alpha”.",
 		"It matches 1 channel.")
 	rec = ta.do("POST", "/admin/lineup/rules", lineupForm(csrf, "", "action", "timeshift", "name", "Bravo", "minutes", "90",
 		"when", "earlier"), c, hx...)
-	mustContain(t, "a time shift", rec.Body.String(), "Shows the guide of channels named like “Bravo” 90 minutes earlier.",
+	mustContain(t, "a time shift", rec.Body.String(), "<strong>Shows</strong> the guide of channels named like “Bravo” 90 minutes earlier.",
 		`value="90"`, `<option value="earlier" selected>earlier</option>`)
 	list := ta.rulesOf(c, "")
 	if len(list) != 2 || list[0].Channel != "alpha" || list[0].Replace != "" || list[1].Minutes != -90 {
@@ -305,8 +306,8 @@ func TestGuideRulesPage(t *testing.T) {
 	if fmt.Sprint(chs["Bravo"].Rules) != "[guide timeshift]" || len(chs["Alpha"].Rules) != 0 {
 		t.Errorf("Bravo: %+v", chs["Bravo"])
 	}
-	page := ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "the channels page", page, `title="A rule gives it the guide of Alpha and shows its guide 90 minutes earlier.">`)
+	panel := ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", chs["Bravo"].ID), nil, c, hx...).Body.String()
+	mustContain(t, "Bravo's panel", panel, "A rule gives it the guide of Alpha and shows its guide 90 minutes earlier.")
 	// A guide with its name changed, through the API.
 	rec = ta.apiDo("POST", "lineup/rules", `{"match": {"name": "Charlie"}, "action": "guide", "replace": "/^C.*/", "with": "Delta"}`, c, h...)
 	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"with": "Delta"`) {
@@ -345,7 +346,7 @@ func TestMergeRulesPage(t *testing.T) {
 	rec := ta.do("POST", "/admin/lineup/rules", lineupForm(csrf, "", "action", "merge", "copies", "name", "merge_replace", "(backup)",
 		"prefer", "", "rename", "replace", "replace", "ignored"), c, hx...)
 	mustContain(t, "a merge rule", rec.Body.String(), "Added the rule. It merges 2 copies into 1 channel.",
-		"Merges into one the channels that have the same name, without quality words such as HD, once “(backup)” is taken out:",
+		"<strong>Merges</strong> into one the channels that have the same name, without quality words such as HD, once “(backup)” is taken out:",
 		`<option value="merge" selected>Merge copies into one channel</option>`)
 	list := ta.rulesOf(c, "")
 	if len(list) != 1 || list[0].Copies != "name" || list[0].Replace != "(backup)" || list[0].CopiesMerged != 2 ||
@@ -360,9 +361,9 @@ func TestMergeRulesPage(t *testing.T) {
 		t.Errorf("Alpha HD: %+v", hd)
 	}
 	page := ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "the channels page", page, `title="A rule merges 2 copies of it into it, as its backups.">`, `>2 backups</span>`)
+	mustContain(t, "the channels page", page, `<a href="/admin/lineup?show=copies">2 copies</a>`)
 	panel := ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", got["Alpha"].ID), nil, c, hx...).Body.String()
-	mustContain(t, "Alpha's panel", panel, "From a rule", "A rule merges 2 copies of this channel into it, which play in turn after any backups picked above:", "Alpha (Backup)")
+	mustContain(t, "Alpha's panel", panel, "A rule has 2 copies of it play, in turn, when it does not start.", "A rule has its copies play after any above:", "Alpha (Backup)")
 
 	// Through the API, by guide ID; a merge rule needs to say how.
 	rec = ta.apiDo("POST", "lineup/rules", `{"action": "merge", "copies": "guide", "prefer": "fhd"}`, c, h...)
@@ -379,6 +380,6 @@ func TestMergeRulesPage(t *testing.T) {
 		t.Errorf("the best: status %d, %s", rec.Code, rec.Body)
 	}
 	mustContain(t, "the rules", ta.do("GET", "/admin/lineup/rules", nil, c).Body.String(),
-		"Merges into one the channels that have the same guide ID: the first with the best picture seen, else the first in the lineup, shows",
+		"<strong>Merges</strong> into one the channels that have the same guide ID: the first with the best picture seen, else the first in the playlist, shows",
 		`<option value="best" selected>The best picture seen</option>`)
 }

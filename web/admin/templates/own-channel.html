@@ -1,90 +1,101 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* A channel made here: what is on, what it plays, its times of day, and
+     how it plays (D158, D165). */}}
 {{define "content"}}
-{{- $c := .Data.Channel}}
+{{- $d := .Data}}
+{{- $c := $d.Channel}}
 {{- $csrf := .Session.CSRFToken}}
-<div id="own-main">
-<p class="crumbs"><a href="/admin/channels">Own channels</a></p>
-<div class="page-head">
-  <div>
-    <h1>{{$c.Name}}</h1>
-    <p class="lead">{{if $c.Number}}Would like number {{$c.Number}}. {{end}}Made with {{$c.Profile}}, {{.Data.Form}}. It plays what is picked below {{orderText $c.Order}}{{if .Data.Blocks}}, outside its blocks{{end}}.</p>
-  </div>
-</div>
-{{template "alerts" .}}
-{{- if not .Data.CanTranscode}}
-<p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>This server transcodes nothing now, so the channel cannot start. Let it convert at least one stream at once under <a href="/admin/settings/converting">Converting</a>, or give Overscan its graphics card.</p>
+{{template "side-choice" $d.Side}}
+<p class="crumbs"><a href="/admin/channels">Made here</a></p>
+<h1>{{$c.Name}}</h1>
+{{- if $d.Programmes}}
+{{- $now := index $d.Programmes 0}}
+<p class="lead"><strong class="now">{{$now.Name}}</strong> is on until {{$now.Stop.Local.Format "15:04"}}.{{if gt (len $d.Programmes) 1}}{{$next := index $d.Programmes 1}} Then {{$next.Name}}.{{end}}</p>
+{{- else if not $c.Picks}}
+<p class="lead">Nothing is on: pick what it plays below.</p>
+{{- else}}
+<p class="lead">Nothing is laid out yet: Overscan reads the lengths of its files first, a few at a time. Until then, the channel shows its card.</p>
 {{- end}}
-<section class="card" id="own-on" aria-labelledby="own-on-title">
-  <h2 id="own-on-title">On now and next</h2>
-  {{- if .Data.Programmes}}
-  <ul class="plain-list">
-    {{- range .Data.Programmes}}
-    <li><span class="muted">{{.Start.Local.Format "15:04"}}–{{.Stop.Local.Format "15:04"}}</span> {{.Name}}</li>
-    {{- end}}
-  </ul>
-  {{- else if not $c.Picks}}
-  <p class="muted">Nothing: pick what it plays below.</p>
-  {{- else}}
-  <p class="muted">Nothing is laid out yet: Overscan reads the lengths of its files first, a few at a time. Until then, the channel shows its card.</p>
-  {{- end}}
-  {{- if .Data.Unmeasured}}
-  <p class="hint">{{.Data.Unmeasured}} of its {{.Data.Items}} films and episodes have no length yet; each plays once Overscan has measured it.</p>
-  {{- end}}
-</section>
+{{template "alerts" .}}
+{{- if not $d.CanTranscode}}
+<p class="state-line warn">This server converts nothing now, so the channel cannot start. Let it convert at least one stream at once under <a href="/admin/settings/converting">Converting</a>, or give Overscan its graphics card.</p>
+{{- end}}
+<div class="beside own-beside">
+<div>
 <section class="card" id="own-picks" aria-labelledby="own-picks-title">
-  <h2 id="own-picks-title">What it plays <span class="count quiet">{{len $c.Picks}}</span></h2>
-  {{template "own-list" .Data}}
-  <form method="post" action="/admin/channels/{{$c.ID}}/order" class="row-form">
-    <input type="hidden" name="csrf" value="{{$csrf}}">
-    <label for="own-order">Order</label>
-    <select id="own-order" name="order">
-      {{- range .Data.Orders}}
-      <option value="{{.Value}}"{{if eq .Value $c.Order}} selected{{end}}>{{.Label}}</option>
-      {{- end}}
-    </select>
-    <button type="submit">Save</button>
-  </form>
-  <p class="hint">Shuffled plays every item once before any comes again, in an order that a restart keeps. Shows mixed spreads each show's episodes through the list, each show in its order.</p>
+  <div class="card-top">
+    <h2 id="own-picks-title">What it plays</h2>
+    {{- if $c.Picks}}<a class="button" href="#own-add">{{template "i-plus"}}Pick more</a>{{end}}
+  </div>
+  {{template "own-list" $d}}
+  {{- if $d.Unmeasured}}
+  <p class="hint">{{$d.Unmeasured}} of its {{$d.Items}} films and episodes have no length yet; each plays once Overscan has measured it.</p>
+  {{- end}}
 </section>
 <section class="card" id="own-blocks" aria-labelledby="own-blocks-title">
-  <h2 id="own-blocks-title">Blocks <span class="count quiet">{{len .Data.Blocks}}</span></h2>
-  <p class="hint">A block plays a list of its own at a time of day, such as cartoons in the morning or films at night. Outside its blocks, the channel plays what is picked above. Times are the server's.</p>
-  {{- if .Data.Blocks}}
-  <ul class="plain-list">
-    {{- range .Data.Blocks}}
+  <h2 id="own-blocks-title">Times of day</h2>
+  {{- if $d.Blocks}}
+  <ul class="plain-list times">
+    {{- range $d.Blocks}}
     <li>
-      <span><a href="/admin/channels/{{$c.ID}}/blocks/{{.ID}}">{{.Name}}</a> <span class="muted">· {{.DaysText}}, {{.StartText}} to {{.StopText}}{{if .Overnight}} the next day{{end}}{{if .OnTime}}, on time{{end}} · {{.PickCount}} {{plural .PickCount "pick"}}</span></span>
+      <span><a class="entry-link" href="/admin/channels/{{$c.ID}}/blocks/{{.ID}}">{{.Name}}</a><span class="note">{{.StartText}} to {{.StopText}}{{if .Overnight}} the next day{{end}}, {{.DaysText}}{{if .OnTime}}, on time{{end}}</span></span>
+      <span class="muted">{{.PickCount}} {{plural .PickCount "pick"}}</span>
     </li>
     {{- end}}
   </ul>
+  <p class="hint">At any other time, it plays the list above.</p>
+  {{- else}}
+  <p class="hint">It plays the list above all day. A time of day can have a list of its own, such as cartoons in the morning or films at night.</p>
   {{- end}}
-  <details{{if .Data.Typed}} open{{end}}>
-    <summary>Add a block</summary>
+  <details class="more-about"{{if $d.Typed}} open{{end}}>
+    <summary>Add a time of day</summary>
     <form method="post" action="/admin/channels/{{$c.ID}}/block" class="source-form">
       <input type="hidden" name="csrf" value="{{$csrf}}">
-      {{template "own-block-fields" (dict "B" .Data.Typed "Days" .Data.Days "Orders" .Data.Orders)}}
-      <div class="form-actions"><button class="primary" type="submit">Add the block</button></div>
+      {{template "own-block-fields" (dict "B" $d.Typed "Days" $d.Days "Orders" $d.Orders)}}
+      <div class="form-buttons"><button class="primary" type="submit">Add it</button></div>
     </form>
   </details>
 </section>
-{{template "own-add" .Data}}
-<section class="card form-card" id="own-settings" aria-labelledby="own-settings-title">
-  <h2 id="own-settings-title">Settings</h2>
-  <form method="post" action="/admin/channels/{{$c.ID}}/save" class="source-form">
+{{template "own-add" $d}}
+</div>
+<aside>
+<section class="card" aria-labelledby="own-how-title">
+  <h2 id="own-how-title">How it plays</h2>
+  <form method="post" action="/admin/channels/{{$c.ID}}/order" class="field">
     <input type="hidden" name="csrf" value="{{$csrf}}">
-    {{template "own-fields" (dict "C" $c "Profiles" .Data.Profiles "Rates" .Data.Rates "PackLogo" .Data.PackLogo "ChooseLogo" .Data.ChooseLogo)}}
-    <div class="form-actions"><button class="primary" type="submit">Save</button></div>
+    <label for="own-order">Order</label>
+    <select id="own-order" name="order" data-autosubmit>
+      {{- range $d.Orders}}
+      <option value="{{.Value}}"{{if eq .Value $c.Order}} selected{{end}}>{{.Label}}</option>
+      {{- end}}
+    </select>
+    <button type="submit" class="small js-hide">Save the order</button>
+    <p class="hint">Shuffled plays everything once before any comes again. Shows mixed spreads each show's episodes through the list, each show in its order.</p>
   </form>
-  <p class="hint">On <a href="/admin/lineup">Live TV</a>, the channel can be renamed, numbered, grouped, hidden and locked in each lineup, as any channel can. A channel that plays a locked film, series or shelf is locked itself.</p>
-</section>
-<section class="card" id="own-remove" aria-labelledby="own-remove-title">
-  <h2 id="own-remove-title">Remove it</h2>
-  <form method="post" action="/admin/channels/{{$c.ID}}/remove" class="row-form">
+  <form method="post" action="/admin/channels/{{$c.ID}}/save" class="source-form" id="own-settings">
     <input type="hidden" name="csrf" value="{{$csrf}}">
-    <button class="danger" type="submit">Remove {{$c.Name}}</button>
+    {{template "own-fields" (dict "C" $c "Profiles" $d.Profiles "Rates" $d.Rates "PackLogo" $d.PackLogo "ChooseLogo" $d.ChooseLogo)}}
+    <div class="form-buttons"><button class="primary" type="submit">Save</button></div>
   </form>
-  <p class="hint">It leaves the lineups, and what it plays goes with it. Your films and series stay as they are.</p>
+  <p class="hint">Its category, its lock and whether TVs show it are set on <a href="/admin/lineup">its row in the list</a>, in each playlist.</p>
 </section>
+{{- if gt (len $d.Programmes) 1}}
+<section class="card" id="own-on" aria-labelledby="own-on-title">
+  <h2 id="own-on-title">Coming up</h2>
+  <ul class="now-next">
+    {{- range $i, $p := $d.Programmes}}{{if $i}}
+    <li><span class="when">{{$p.Start.Local.Format "15:04"}}</span> <span>{{$p.Name}}</span></li>
+    {{- end}}{{end}}
+  </ul>
+</section>
+{{- end}}
+<section class="card" id="own-remove">
+  <form method="post" action="/admin/channels/{{$c.ID}}/remove" hx-post="/admin/channels/{{$c.ID}}/remove" hx-confirm="Remove {{$c.Name}}? Your films and series stay as they are.">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <button class="danger" type="submit">Remove the channel</button>
+  </form>
+</section>
+</aside>
 </div>
 {{end}}
 
@@ -97,17 +108,17 @@
     <div class="field">
       <label for="own-number">Number</label>
       <input id="own-number" name="number" value="{{if .C.Number}}{{.C.Number}}{{end}}" inputmode="numeric" pattern="[0-9]*" placeholder="None">
-      <p class="hint">The number it would like in each lineup.</p>
+      <p class="hint">The number it would like. Where another channel has it, it goes after the highest.</p>
     </div>
     <div class="field">
-      <label for="own-profile">Profile</label>
+      <label for="own-profile">Picture</label>
       <select id="own-profile" name="profile">
         {{- $v := .C.Profile}}
         {{- range .Profiles}}
         <option value="{{.Name}}"{{if eq .Name $v}} selected{{end}}>{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}</option>
         {{- end}}
       </select>
-      <p class="hint">A new profile holds from the next time the channel starts.</p>
+      <p class="hint">A change holds from the next time the channel starts.</p>
     </div>
     <div class="field">
       <label for="own-rate">Pictures a second</label>

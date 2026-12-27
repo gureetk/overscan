@@ -823,7 +823,7 @@ func TestJellyfinSourceForm(t *testing.T) {
 	rec = ta.do("POST", main, sourceFormValues(csrf, "name", "main", "type", "jellyfin", "jf_key", key), c, hx...)
 	mustContain(t, "no address", rec.Body.String(), "Enter the server&#39;s address and the API key.")
 	mustContain(t, "the hint", ta.do("GET", main, nil, c).Body.String(),
-		"A media server or a folder has no channels: this source's channels would leave the lineup.")
+		"A media server or a folder has no channels: this source's channels would leave your playlists.")
 }
 
 func TestJellyfinSourceAPI(t *testing.T) {

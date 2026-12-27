@@ -38,7 +38,7 @@ func mergeRules(choice string) ([]rules.Rule, error) {
 
 // newLineup makes an empty lineup of its own groups.
 func (a *Admin) newLineup(ctx context.Context, name, merge string) (int64, error) {
-	name, err := checkName(name, "lineup", maxLineupName)
+	name, err := checkName(name, "playlist", maxLineupName)
 	if err != nil {
 		return 0, err
 	}
@@ -68,9 +68,9 @@ func (a *Admin) setGroupCategories(ctx context.Context, groupID int64, cats []st
 	err = a.store.SetGroupCategories(ctx, lineup, groupID, cats)
 	switch {
 	case errors.Is(err, store.ErrTooManyCategories):
-		return badEdit(http.StatusBadRequest, "too_many_categories", "A group takes at most %d categories.", store.MaxGroupCategories)
+		return badEdit(http.StatusBadRequest, "too_many_categories", "A category takes at most %d of your sources' categories.", store.MaxGroupCategories)
 	case errors.Is(err, store.ErrNotFound):
-		return badEdit(http.StatusNotFound, "not_found", "There is no such group, or a category is not one that a source lists.")
+		return badEdit(http.StatusNotFound, "not_found", "There is no such category, or it is not one that a source lists.")
 	case err != nil:
 		return err
 	}
@@ -142,8 +142,8 @@ func (c groupCategoryRow) ItemsText() string {
 // shows.
 type groupCategoriesData struct {
 	View       lineupView // the lineup and the group
+	Side       channelsSide
 	Lineup     store.LineupInfo
-	Several    bool // there is more than one lineup
 	Group      store.LineupGroup
 	Query      string
 	Categories []groupCategoryRow
@@ -168,27 +168,21 @@ func (d groupCategoriesData) SearchURL() template.URL {
 	return template.URL(d.Action())
 }
 
-func (a *Admin) groupCategoriesData(ctx context.Context, lv lineupView, groupID int64, query string) (groupCategoriesData, error) {
+func (a *Admin) groupCategoriesData(ctx context.Context, lv lineupView, groupID int64, query, csrf string) (groupCategoriesData, error) {
 	g, err := a.lineupGroup(ctx, groupID)
 	if err != nil {
 		return groupCategoriesData{}, err
 	}
-	lv.Group, lv.Page, lv.Query, lv.Add = &g.ID, 1, "", ""
+	lv = lineupView{Lineup: lv.Lineup, Group: &g.ID, Page: 1}
 	d := groupCategoriesData{View: lv, Group: g, Query: query}
 	lineup, err := a.lineupID(ctx)
 	if err != nil {
 		return d, err
 	}
-	all, err := a.store.Lineups(ctx)
-	if err != nil {
+	if d.Side, err = a.channelsSide(ctx, sideCategories, lv, csrf); err != nil {
 		return d, err
 	}
-	d.Several = len(all) > 1
-	for _, l := range all {
-		if l.ID == lineup {
-			d.Lineup = l
-		}
-	}
+	d.Lineup = d.Side.Current
 	cats, total, err := a.store.LineupCategories(ctx, lineup, query)
 	if err != nil {
 		return d, err
@@ -231,7 +225,7 @@ func (a *Admin) showGroupCategories(w http.ResponseWriter, r *http.Request, s st
 	if r.Method != http.MethodGet {
 		lv = parseLineupView(backValues(r))
 	}
-	data, err := a.groupCategoriesData(ctx, lv, id, query)
+	data, err := a.groupCategoriesData(ctx, lv, id, query, s.CSRFToken)
 	if errors.Is(err, store.ErrNotFound) {
 		a.notFound(w, r)
 		return
@@ -241,7 +235,7 @@ func (a *Admin) showGroupCategories(w http.ResponseWriter, r *http.Request, s st
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "What "+data.Group.Name+" takes · Live TV", "lineup", &s, data
+	v.Title, v.Section, v.Session, v.Data = "Add to "+data.Group.Name+" · Channels", "channels", &s, data
 	a.render(w, r, status, "group-categories", v)
 }
 
@@ -294,32 +288,30 @@ func (a *Admin) groupCategoriesForm(w http.ResponseWriter, r *http.Request, s st
 		a.showGroupCategories(w, r, s, http.StatusInternalServerError, query, view{Error: "Something went wrong; the server's log says what."})
 		return
 	}
-	lv := parseLineupView(backValues(r))
-	lv.Group, lv.Page, lv.Query, lv.Add = &g.ID, 1, "", ""
-	a.lineupDoneAt(w, r, s, lv, nil, fmt.Sprintf("%s takes %s %s.", g.Name, count(len(cats)), plural(len(cats), "category")), 0)
+	lv := lineupView{Lineup: parseLineupView(backValues(r)).Lineup, Group: &g.ID, Page: 1}
+	notice := g.Name + " brings in nothing now."
+	if n := len(cats); n > 0 {
+		notice = fmt.Sprintf("%s brings in %s %s from your sources.", g.Name, count(n), plural(n, "category"))
+	}
+	a.categoryDone(w, r, s, lv, notice)
 }
 
-// lineupSeen is who sees the lineup shown, for the top of its pages.
+// lineupSeen is who sees the lineup shown, for the side of its pages and
+// its settings.
 type lineupSeen struct {
 	Viewers   []store.LineupViewer
 	OutputsOn bool // the server's outputs for players are on (D103, D104)
 }
 
-// seenLine is an account that sees a lineup, and how.
-type seenLine struct {
-	AccountID int64
-	Account   string
-	Ways      string // its boxes, Stalker clients, playlist and login
-}
-
-// SeenLines says, for each account that sees the lineup, how its devices
-// and players reach it: its boxes, its Stalker clients, its playlist and
-// guide and its Xtream login, those last two only while the server's
-// outputs are on.
-func (s lineupSeen) SeenLines() []seenLine {
-	var out []seenLine
+// Reached says how an account that sees the lineup reaches it: with its boxes,
+// its TV apps, its playlist's address and its Xtream login, those last two
+// only while the server's outputs are on; "" for one that has nothing yet.
+func (s lineupSeen) Reached(account int64) string {
+	var ways []string
 	for _, v := range s.Viewers {
-		var ways []string
+		if v.AccountID != account {
+			continue
+		}
 		switch {
 		case v.Boxes == 1:
 			ways = append(ways, "1 box")
@@ -327,21 +319,16 @@ func (s lineupSeen) SeenLines() []seenLine {
 			ways = append(ways, count(v.Boxes)+" boxes")
 		}
 		if v.Clients > 0 {
-			ways = append(ways, count(v.Clients)+" Stalker "+plural(v.Clients, "client"))
+			ways = append(ways, count(v.Clients)+" TV "+plural(v.Clients, "app"))
 		}
 		if s.OutputsOn && v.Playlist {
-			ways = append(ways, "its playlist and guide")
+			ways = append(ways, "a playlist address")
 		}
 		if s.OutputsOn && v.Login {
-			ways = append(ways, "its Xtream login")
+			ways = append(ways, "an Xtream login")
 		}
-		line := seenLine{AccountID: v.AccountID, Account: v.Account, Ways: andList(ways)}
-		if line.Ways == "" {
-			line.Ways = "nothing yet"
-		}
-		out = append(out, line)
 	}
-	return out
+	return andList(ways)
 }
 
 // lineupSeen reads who sees a lineup.

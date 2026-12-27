@@ -257,11 +257,12 @@ func TestPlaylistsDoneWhen(t *testing.T) {
 		t.Errorf("the merged channel played %q, want the best copy", key)
 	}
 
-	// The lineup's page names the accounts and outputs that serve it.
-	page := adminPage(t, a, "/admin/lineup"+in)
-	for _, w := range []string{"Seen by", ">Guests</a>, through 1 box, 1 Stalker client, its playlist and guide and its Xtream login"} {
+	// The lineup's settings name the accounts that have it, and what each
+	// gets it with.
+	page := adminPage(t, a, "/admin/lineup/names"+in)
+	for _, w := range []string{"Who gets it", "<strong>Guests</strong>", "has this one, with 1 box, 1 TV app, a playlist address and an Xtream login"} {
 		if !strings.Contains(page, w) {
-			t.Errorf("Mine's page lacks %q", w)
+			t.Errorf("the settings of Mine lack %q", w)
 		}
 	}
 

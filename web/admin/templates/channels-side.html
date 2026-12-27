@@ -1,0 +1,100 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The side of the Channels pages (D188): the playlist, its categories, and
+     what to sort out; the views of what is open, at the right of a page's
+     title; and, on a phone, both as one choice above the page. */}}
+{{define "side"}}
+{{- $s := .Data.Side}}
+<nav class="side channels-nav" aria-label="Playlist and categories" data-keep-scroll="side">
+  <form method="get" action="{{$s.PickURL}}" class="side-pick">
+    <label for="playlist">Playlist</label>
+    <select id="playlist" name="lineup" data-autosubmit>
+      {{- range $s.Lineups}}<option value="{{.ID}}"{{if eq .ID $s.Current.ID}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+    <button type="submit" class="small js-hide">Show</button>
+  </form>
+  <p class="side-note">{{$s.WhoText}}</p>
+  <p class="side-links">
+    <a href="{{$s.NewURL}}"{{if eq $s.Page "new"}} aria-current="page"{{end}}>{{template "i-plus"}}New</a>
+    <a href="{{$s.SettingsURL}}"{{if eq $s.Page "settings"}} aria-current="page"{{end}}>Settings</a>
+  </p>
+  <ul class="side-list" id="side-groups">
+    {{- with $s.AllLink}}
+    <li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}<span class="aside">{{count .Count}}</span></a></li>
+    {{- end}}
+    {{- if $s.ManyGroups}}
+    <li data-js-only hidden><input type="search" placeholder="Find a category" aria-label="Find a category" data-filter="#side-groups"></li>
+    {{- end}}
+    {{- range $s.GroupLinks}}
+    <li data-name="{{.Name}}"><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if .Hidden}} class="is-hidden"{{end}}><span class="side-name">{{.Name}}</span>
+      {{- if .Hidden}}<span class="aside" title="Hidden from TVs">{{template "i-eye-off"}}<span class="sr">hidden</span></span>
+      {{- else}}<span class="aside">{{if .Locked}}<span title="It needs the PIN">{{template "i-lock"}}<span class="sr">locked</span></span>{{end}}{{count .Count}}</span>{{end}}</a></li>
+    {{- end}}
+    <li><a href="/admin/channels"{{if eq $s.Page "own"}} aria-current="page"{{end}}>Made here<span class="aside">{{count $s.Own}}</span></a></li>
+  </ul>
+  <details class="popover side-new">
+    <summary>{{template "i-plus"}}New category</summary>
+    <div class="menu form-menu">
+      {{template "new-category" $s}}
+    </div>
+  </details>
+  {{- with $s.SortOut}}
+  <h2>To sort out</h2>
+  <ul class="side-list">
+    {{- range .}}
+    <li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}<span class="aside{{if .Bad}} bad{{end}}">{{count .Count}}</span></a></li>
+    {{- end}}
+  </ul>
+  {{- end}}
+</nav>
+{{end}}
+
+{{/* The form that makes a category: . is the side. */}}
+{{define "new-category"}}
+<form method="post" action="/admin/lineup/groups" hx-post="/admin/lineup/groups" class="row-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="back" value="{{.View.Back}}">
+  <input name="name" maxlength="100" placeholder="Name of the category" aria-label="Name of a new category" required>
+  <button type="submit" class="primary">Make it</button>
+</form>
+{{end}}
+
+{{/* The views of what is open, for the right of the title: . is the side. */}}
+{{define "ways"}}
+<nav class="views ways" aria-label="Views">
+  {{- range .Ways}}
+  <a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}{{with .Count}} <span class="count quiet">{{.}}</span>{{end}}</a>
+  {{- end}}
+</nav>
+{{end}}
+
+{{/* The side as one choice, on a phone: . is the side. Without the script the
+     side itself shows. */}}
+{{define "side-choice"}}
+<div class="side-choice" data-js-only hidden>
+  <select data-go aria-label="What to show">
+    {{- with .AllLink}}<option value="{{.URL}}"{{if .Current}} selected{{end}}>{{.Name}}, {{count .Count}}</option>{{end}}
+    {{- if eq .Page "rules"}}<option value="{{.View.RulesURL}}" selected>Rules</option>{{end}}
+    {{- if eq .Page "settings"}}<option value="{{.SettingsURL}}" selected>Settings of {{.Current.Name}}</option>{{end}}
+    {{- with .GroupLinks}}
+    <optgroup label="Categories">
+      {{- range .}}<option value="{{.URL}}"{{if .Current}} selected{{end}}>{{.Name}}, {{if .Hidden}}hidden{{else}}{{count .Count}}{{end}}</option>{{end}}
+    </optgroup>
+    {{- end}}
+    {{- with .SortOut}}
+    <optgroup label="To sort out">
+      {{- range .}}<option value="{{.URL}}"{{if .Current}} selected{{end}}>{{.Name}}, {{count .Count}}</option>{{end}}
+    </optgroup>
+    {{- end}}
+    <optgroup label="More">
+      <option value="/admin/channels"{{if eq .Page "own"}} selected{{end}}>Made here, {{count .Own}}</option>
+      <option value="{{.View.GroupsURL}}"{{if and (eq .Page "categories") (not .View.Group)}} selected{{end}}>Every category</option>
+      {{- if ne .Page "settings"}}<option value="{{.SettingsURL}}">Settings of {{.Current.Name}}</option>{{end}}
+      <option value="{{.NewURL}}"{{if eq .Page "new"}} selected{{end}}>New playlist</option>
+      {{- range .Lineups}}{{if ne .ID $.Current.ID}}<option value="/admin/lineup?lineup={{.ID}}">The playlist {{.Name}}</option>{{end}}{{end}}
+    </optgroup>
+  </select>
+</div>
+{{end}}
+
+{{/* A channel's logo in a list, or the start of its name: . has .Path and .Name. */}}
+{{define "ch-logo"}}{{if .Path}}<img class="ch-logo" src="{{.Path}}" alt="" width="42" height="27" loading="lazy">{{else}}<span class="ch-logo" aria-hidden="true">{{initial .Name}}</span>{{end}}{{end}}

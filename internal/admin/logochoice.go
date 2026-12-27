@@ -111,7 +111,7 @@ type logoChannelRow struct {
 }
 
 // PicturePath is where Overscan serves the channel's logo, "" if it has none.
-func (r logoChannelRow) PicturePath() string { return artwork.LogoPath(r.C.EntryID, r.C.Logo) }
+func (r logoChannelRow) PicturePath() string { return artwork.AdminLogoPath(r.C.EntryID, r.C.Logo) }
 
 // ChooseURL is the page where the channel's logo is chosen: a channel of the
 // household's own has one logo in every lineup.
@@ -326,7 +326,7 @@ func logoBackText(back string) string {
 	case strings.HasPrefix(back, "/admin/channels"):
 		return "the channel"
 	case strings.HasPrefix(back, "/admin/lineup"):
-		return "Live TV"
+		return "Channels"
 	}
 	return "the page before"
 }
@@ -363,12 +363,12 @@ func (a *Admin) entryLogo(ctx context.Context, d *logoChoiceData, id int64) erro
 	if store.IsPackPicture(d.Now) {
 		d.NowURL = packPictureURL(d.Now)
 	} else {
-		d.NowURL = artwork.LogoPath(id, d.Now)
+		d.NowURL = artwork.AdminLogoPath(id, d.Now)
 	}
 	d.Chosen, d.None = info.ByHand != nil, info.ByHand != nil && *info.ByHand == ""
 	if c.Lineups > 1 {
 		d.Several = c.Lineups
-		d.Lead += fmt.Sprintf(" This is the channel in the lineup %s.", c.Lineup)
+		d.Lead += fmt.Sprintf(" This is the channel in the playlist %s.", c.Lineup)
 	}
 	return nil
 }
@@ -380,7 +380,7 @@ func (a *Admin) ownLogo(ctx context.Context, d *logoChoiceData, id int64) error 
 		return err
 	}
 	d.Name, d.URL, d.Own, d.Now = c.Name, ownLogoURL(id), true, c.Logo
-	d.Lead = "A channel of your own. Its logo shows in every lineup, and on its card, which draws PNG, JPEG and GIF logos, not WebP."
+	d.Lead = "A channel of your own. Its logo shows in every playlist, and on its card, which draws PNG, JPEG and GIF logos, not WebP."
 	d.candidate = store.LogoCandidate{ID: id, Name: c.Name}
 	d.NowText = "None: devices show its name."
 	if c.Logo != "" {
@@ -514,7 +514,7 @@ func (a *Admin) chooseLogoForm(w http.ResponseWriter, r *http.Request, s store.A
 		}
 		done = c.Name + done
 		if n > 1 {
-			done = strings.TrimSuffix(done, ".") + fmt.Sprintf(", in %d lineups.", n)
+			done = strings.TrimSuffix(done, ".") + fmt.Sprintf(", in %d playlists.", n)
 		}
 	}
 	a.logoChosen(w, r, s, err, done, d, func(d *logoChoiceData) error { return a.entryLogo(ctx, d, id) })

@@ -207,6 +207,15 @@ func LogoPath(entryID int64, logo string) string {
 	return "/artwork/logo/" + strconv.FormatInt(entryID, 10) + "/" + Key(logo)
 }
 
+// AdminLogoPath is LogoPath for the admin's pages, which show the logos of
+// hidden channels too.
+func AdminLogoPath(entryID int64, logo string) string {
+	if logo == "" {
+		return ""
+	}
+	return "/admin/logos/channel/" + strconv.FormatInt(entryID, 10) + "/" + Key(logo)
+}
+
 // ErrUnusable is the error for an address that gives no image Overscan can
 // serve.
 var ErrUnusable = errors.New("artwork: not an image that devices can be given")

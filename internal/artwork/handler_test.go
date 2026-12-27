@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,6 +103,35 @@ func TestHandler(t *testing.T) {
 	}
 	if p.count("/logo.jpg") != 0 {
 		t.Error("fetched the logo of a hidden channel")
+	}
+
+	// The admin's pages show every channel's, as it is now and no other.
+	mux := http.NewServeMux()
+	mux.Handle("GET /admin/logos/channel/{id}/{key}", ChannelLogos(st, New(t.TempDir(), quiet(), "test"), quiet()))
+	admin := httptest.NewServer(mux)
+	t.Cleanup(admin.Close)
+	for path, want := range map[string]int{
+		AdminLogoPath(ids["Hidden"], p.URL+"/logo.jpg"):                       http.StatusOK,
+		AdminLogoPath(ids["With a logo"], p.URL+"/logo.png"):                  http.StatusOK,
+		AdminLogoPath(ids["With a logo"], "http://elsewhere.example/old.png"): http.StatusNotFound,
+		"/admin/logos/channel/999999/" + Key(p.URL+"/logo.png"):               http.StatusNotFound,
+		"/admin/logos/channel/x/y":                                            http.StatusNotFound,
+		fmt.Sprintf("/admin/logos/channel/%d/%s", ids["Without"], Key("")):    http.StatusNotFound,
+	} {
+		resp, err := http.Get(admin.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("the admin's %s: %d, want %d", path, resp.StatusCode, want)
+		}
+		if kept := resp.Header.Get("Cache-Control"); want == http.StatusOK && !strings.HasPrefix(kept, "private, ") {
+			t.Errorf("the admin's %s: kept as %q", path, kept)
+		}
+	}
+	if path := AdminLogoPath(1, ""); path != "" {
+		t.Errorf("the path of no logo: %q", path)
 	}
 }
 

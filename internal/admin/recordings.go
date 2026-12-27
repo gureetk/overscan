@@ -407,7 +407,7 @@ func (a *Admin) schedule(ctx context.Context, entryID int64, start time.Time) (s
 	if err != nil {
 		return store.Recording{}, err
 	}
-	noSuch := badEdit(http.StatusNotFound, "not_found", "The lineup has no such channel, or its guide no programme that starts then.")
+	noSuch := badEdit(http.StatusNotFound, "not_found", "The playlist has no such channel, or its guide no programme that starts then.")
 	entry, err := a.store.PlayableEntry(ctx, entryID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && entry.LineupID != lineup {
 		return store.Recording{}, noSuch

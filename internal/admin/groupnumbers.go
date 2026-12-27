@@ -30,7 +30,7 @@ func (a *Admin) setNumbersFrom(ctx context.Context, id int64, from int) error {
 		return err
 	}
 	if err := a.store.SetGroupNumbersFrom(ctx, lineup, id, from); err != nil {
-		return lineupStoreError(err, "group")
+		return lineupStoreError(err, "category")
 	}
 	a.log.Info("a group's first number set in the admin", "lineup", a.lineupName(ctx, lineup), "group", id, "from", from)
 	return nil
@@ -44,7 +44,7 @@ func (a *Admin) sortGroup(ctx context.Context, id int64) (int, error) {
 	}
 	n, err := a.store.SortGroupByName(ctx, lineup, id)
 	if err != nil {
-		return 0, lineupStoreError(err, "group")
+		return 0, lineupStoreError(err, "category")
 	}
 	a.log.Info("a group sorted by name in the admin", "lineup", a.lineupName(ctx, lineup), "group", id, "moved", n)
 	return n, nil
@@ -107,7 +107,7 @@ func (a *Admin) replaceGroupNames(ctx context.Context, find, with string) ([]ren
 		}
 		to := strings.TrimSpace(change(g.Name))
 		if to != g.Name {
-			if _, err := checkName(to, "group", maxGroupName); err != nil {
+			if _, err := checkName(to, "category", maxGroupName); err != nil {
 				var bad *editError
 				errors.As(err, &bad)
 				return nil, badEdit(http.StatusBadRequest, "bad_name", "%s would be renamed %q: %s", g.Name, to, bad.text)
@@ -124,7 +124,7 @@ func (a *Admin) replaceGroupNames(ctx context.Context, find, with string) ([]ren
 		return done, nil
 	}
 	if err := a.store.SetLineupGroupNames(ctx, lineup, names); err != nil {
-		return nil, lineupStoreError(err, "group")
+		return nil, lineupStoreError(err, "category")
 	}
 	a.log.Info("groups renamed in the admin", "lineup", a.lineupName(ctx, lineup), "groups", len(done))
 	return done, nil
@@ -170,11 +170,11 @@ func (a *Admin) replaceShelfNames(ctx context.Context, kind, find, with string) 
 }
 
 // replaceGroupsForm finds and replaces text in the names of the lineup's
-// groups, from the Live TV page.
+// groups, from the page of its categories.
 func (a *Admin) replaceGroupsForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	lv := parseLineupView(backValues(r))
+	lv := parseLineupView(backValues(r)).In()
 	done, err := a.replaceGroupNames(r.Context(), r.PostFormValue("find"), r.PostFormValue("with"))
-	a.lineupDoneAt(w, r, s, lv, err, renamedText("group", done), 0)
+	a.groupsDone(w, r, s, lv, err, renamedText("category", done))
 }
 
 // replaceShelvesForm finds and replaces text in the names of the shelves,

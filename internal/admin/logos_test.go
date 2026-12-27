@@ -32,7 +32,7 @@ func TestLogoByHand(t *testing.T) {
 	hx := []string{"HX-Request", "true"}
 
 	body := ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", alpha), nil, c).Body.String()
-	mustContain(t, "the panel", body, "<legend>Logo</legend>", `name="logo_choice" value="auto" checked`,
+	mustContain(t, "the panel", body, `<legend class="sr">Logo</legend>`, `name="logo_choice" value="auto" checked`,
 		"None: its source gives none, and no guide or logo pack has one. Devices show its name.")
 
 	logo := "https://logos.example/alpha.png"
@@ -40,7 +40,7 @@ func TestLogoByHand(t *testing.T) {
 	rec := ta.do("POST", path, lineupForm(csrf, "", "visibility", "group", "logo_choice", "address", "logo", " "+logo+" "), c, hx...)
 	mustContain(t, "an address", rec.Body.String(), "Saved Alpha.")
 	mustContain(t, "its panel", ta.do("GET", panel, nil, c).Body.String(), "Set by hand, from its address.",
-		`value="address" checked`, `value="`+logo+`"`, `<img src="`+artwork.LogoPath(alpha, logo)+`"`)
+		`value="address" checked`, `value="`+logo+`"`, `<img src="`+artwork.AdminLogoPath(alpha, logo)+`"`)
 	e, err := ta.st.LineupEntry(ctx, store.DefaultLineupID, alpha)
 	if err != nil || e.Logo != logo || e.LogoByHand == nil || *e.LogoByHand != logo {
 		t.Errorf("Alpha by hand %+v, %v", e, err)

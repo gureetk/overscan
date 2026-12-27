@@ -31,7 +31,7 @@
       <label class="type-tile"><input type="radio" name="bring" value="ticked"{{if $d.Choice.OnlyTicked}} checked{{end}}><span><strong>Only the categories ticked below</strong><small>The others' {{$d.Kind.Nouns}} are left out.</small></span></label>
     </fieldset>
     <label class="check"><input type="checkbox" name="tick_new" value="1"{{if $d.Choice.TickNew}} checked{{end}}> Tick the categories that it adds later</label>
-    <p class="hint">Ticks count once it brings only the categories ticked. {{if eq $d.Kind.Kind "live"}}A channel it no longer brings leaves the lineup at once, and stays a week, with what you changed about it, so that ticking its category again brings it back as it was; after that it is gone, with its favourites.{{else}}A title it no longer brings leaves the boxes at once, and stays a week, with how far each profile got into it, so that ticking its category again brings it back.{{end}}</p>
+    <p class="hint">Ticks count once it brings only the categories ticked. {{if eq $d.Kind.Kind "live"}}A channel it no longer brings leaves your playlists at once, and stays a week, with what you changed about it, so that ticking its category again brings it back as it was; after that it is gone, with its favourites.{{else}}A title it no longer brings leaves the boxes at once, and stays a week, with how far each profile got into it, so that ticking its category again brings it back.{{end}}</p>
 
     {{- if $d.Categories}}
     <div class="bring-tools">

@@ -282,7 +282,7 @@ func (a *Admin) convertingDone(w http.ResponseWriter, r *http.Request, s store.A
 func (a *Admin) addTranscodeProfileForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	form := transcodeProfileForm{P: readTranscodeProfileForm(r)}
 	p, err := a.addTranscodeProfile(r.Context(), form.P)
-	a.transcodingDone(w, r, s, err, "Made "+p.Name+": "+p.Describe()+". Choose it for live TV, a group, a channel, an account or a device.", form, false)
+	a.transcodingDone(w, r, s, err, "Made "+p.Name+": "+p.Describe()+". Choose it for live TV, a category, a channel, an account or a device.", form, false)
 }
 
 // saveTranscodeProfileForm changes a profile from its page.
@@ -313,7 +313,7 @@ func (a *Admin) liveTranscodeForm(w http.ResponseWriter, r *http.Request, s stor
 	if err == nil {
 		err = a.setLiveTranscode(r.Context(), t)
 	}
-	a.transcodingDone(w, r, s, err, "Live TV is transcoded "+transcodeText(t)+", where its groups and channels say nothing of their own.",
+	a.transcodingDone(w, r, s, err, "Live TV is transcoded "+transcodeText(t)+", where its categories and channels say nothing of their own.",
 		transcodeProfileForm{P: newTranscodeProfile()}, false)
 }
 

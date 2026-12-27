@@ -29,7 +29,7 @@
     <input name="name" maxlength="50" placeholder="Such as Alex" aria-label="Name of a new account" required value="{{.Data.Name}}">
     <button type="submit">{{template "i-plus"}}Add an account</button>
   </form>
-  <p class="hint">A new account sees the same lineup, films and series, and starts with the household's parental PIN and theme. Its page opens once it is added. Approve devices for it on the Devices page, or move devices to it there.</p>
+  <p class="hint">A new account sees the same playlist, films and series, and starts with the household's parental PIN and theme. Its page opens once it is added. Approve devices for it on the Devices page, or move devices to it there.</p>
 </section>
 <section class="card" id="outputs" aria-labelledby="outputs-title">
   <div class="panel-title"><span class="tile-icon">{{template "i-live"}}</span><h2 id="outputs-title">Outputs for players</h2>{{if .Data.OutputsOn}}<span class="badge ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</div>

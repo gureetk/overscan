@@ -15,7 +15,7 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// A lineup's rules (D107), on the Live TV page's Rules view and in the API:
+// A lineup's rules (D107), on the Rules page of Channels and in the API:
 // ordered rules that match channels and show, hide, rename, regroup, number
 // or give a logo to them, show another channel's guide on them or move
 // their guide's times (D108), or merge their copies into one channel
@@ -32,7 +32,7 @@ func ruleError(err error) error {
 	case errors.Is(err, store.ErrNotFound):
 		return badEdit(http.StatusNotFound, "not_found", "There is no such rule.")
 	case errors.Is(err, store.ErrTooManyRules):
-		return badEdit(http.StatusConflict, "too_many_rules", "A lineup has at most %d rules.", rules.MaxRules)
+		return badEdit(http.StatusConflict, "too_many_rules", "A playlist has at most %d rules.", rules.MaxRules)
 	}
 	return err
 }
@@ -80,7 +80,7 @@ func describeRule(r rules.Rule, sources map[int64]string) string {
 	}
 	switch r.Action {
 	case rules.Include:
-		return "Shows " + what + ", even in a hidden group."
+		return "Shows " + what + ", even in a hidden category."
 	case rules.Exclude:
 		return "Hides " + what + "."
 	case rules.Rename:
@@ -92,7 +92,7 @@ func describeRule(r rules.Rule, sources map[int64]string) string {
 		}
 		return "Replaces " + quote(r.Replace) + " with " + quote(r.With) + " in " + names + "."
 	case rules.Regroup:
-		return "Moves " + what + " to the group " + quote(r.Group) + "."
+		return "Moves " + what + " to the category " + quote(r.Group) + "."
 	case rules.Renumber:
 		return "Numbers " + what + " from " + strconv.Itoa(r.From) + "."
 	case rules.Logo:
@@ -126,7 +126,7 @@ func describeRule(r rules.Rule, sources map[int64]string) string {
 				same += ", once " + quote(r.Replace) + " is replaced by " + quote(r.With)
 			}
 		}
-		first := "the first in the lineup"
+		first := "the first in the playlist"
 		var by []string
 		if len(r.Sources) > 0 {
 			var from []string
@@ -142,9 +142,9 @@ func describeRule(r rules.Rule, sources map[int64]string) string {
 			by = append(by, "in "+r.Prefer)
 		}
 		if len(by) > 0 {
-			first = "the first " + strings.Join(by, " and ") + ", else the first in the lineup,"
+			first = "the first " + strings.Join(by, " and ") + ", else the first in the playlist,"
 		}
-		return "Merges into one " + what + " that have " + same + ": " + first + " shows, with the others as its backups."
+		return "Merges into one " + what + " that have " + same + ": " + first + " shows, and the others play in its place when it does not start."
 	}
 	return "Does nothing to " + what + "."
 }
@@ -177,6 +177,12 @@ type ruleRow struct {
 	Last  bool
 }
 
+// Verb is the first word of what the rule does, and Rest what follows it.
+func (r ruleRow) Verb() string { v, _, _ := strings.Cut(r.Text, " "); return v }
+
+// Rest: see Verb.
+func (r ruleRow) Rest() string { _, rest, _ := strings.Cut(r.Text, " "); return rest }
+
 // Effect says what a rule does now: how many channels it matches, or, for
 // a merge rule that is on, how many copies it merges into how many
 // channels (D113).
@@ -198,7 +204,7 @@ func ruleEffect(r store.LineupRule) string {
 // rulesData is what the Rules view shows.
 type rulesData struct {
 	View      lineupView
-	Lineups   []store.LineupInfo
+	Side      channelsSide
 	Current   store.LineupInfo
 	Rules     []ruleRow
 	Sources   []store.Source
@@ -211,8 +217,6 @@ type rulesData struct {
 	// when it could not be saved: its form shows it again.
 	Draft   *rules.Rule
 	DraftID int64
-
-	lineupSeen
 }
 
 // SourceSlots are the places that a merge rule's form offers for its order
@@ -255,7 +259,7 @@ func (rulesData) ActionName(action string) string {
 		rules.Include:  "Show them",
 		rules.Exclude:  "Hide them",
 		rules.Rename:   "Rename them",
-		rules.Regroup:  "Move them to a group",
+		rules.Regroup:  "Move them to a category",
 		rules.Renumber: "Number them",
 		rules.Logo:     "Give them a logo",
 		rules.Guide:    "Use another channel's guide",
@@ -264,31 +268,22 @@ func (rulesData) ActionName(action string) string {
 	}[action]
 }
 
-func (a *Admin) rulesData(ctx context.Context, lv lineupView) (rulesData, error) {
+func (a *Admin) rulesData(ctx context.Context, lv lineupView, csrf string) (rulesData, error) {
 	lineup, err := a.lineupID(ctx)
 	if err != nil {
 		return rulesData{}, err
 	}
 	d := rulesData{View: lv, Qualities: rules.QualityTags, Actions: rules.Actions}
-	if d.Lineups, err = a.store.Lineups(ctx); err != nil {
+	if d.Side, err = a.channelsSide(ctx, sideRules, lv, csrf); err != nil {
 		return rulesData{}, err
 	}
-	for _, l := range d.Lineups {
-		if l.ID == lineup {
-			d.Current = l
-		}
-	}
-	if d.lineupSeen, err = a.lineupSeen(ctx, lineup); err != nil {
-		return rulesData{}, err
-	}
+	d.Current = d.Side.Current
 	names, sources, err := a.ruleSources(ctx)
 	if err != nil {
 		return rulesData{}, err
 	}
 	d.Sources = sources
-	if d.Groups, err = a.store.LineupGroups(ctx, lineup); err != nil {
-		return rulesData{}, err
-	}
+	d.Groups = slices.Clone(d.Side.Groups)
 	slices.SortFunc(d.Groups, func(a, b store.LineupGroup) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
@@ -312,14 +307,14 @@ func (a *Admin) rulesPage(w http.ResponseWriter, r *http.Request, s store.AdminS
 
 func (a *Admin) showRules(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, lv lineupView, v view,
 	draft *rules.Rule, draftID int64) {
-	data, err := a.rulesData(r.Context(), lv)
+	data, err := a.rulesData(r.Context(), lv, s.CSRFToken)
 	if err != nil {
 		a.log.Error("cannot show the lineup's rules", "error", err)
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
 	data.Draft, data.DraftID = draft, draftID
-	v.Title, v.Section, v.Session, v.Data = "Rules · Live TV", "lineup", &s, data
+	v.Title, v.Section, v.Session, v.Data = "Rules · Channels", "channels", &s, data
 	a.render(w, r, status, "rules", v)
 }
 

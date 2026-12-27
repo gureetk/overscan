@@ -44,17 +44,29 @@ func TestLineupPage(t *testing.T) {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
 	mustContain(t, "the page", rec.Body.String(),
-		`<a href="/admin/lineup" aria-current="page">Live TV</a>`, `<h2 id="channels-title">All channels</h2>`,
-		`<span class="g-name">News</span>`, `<span class="g-name">Sports</span>`,
+		`<a href="/admin/lineup" aria-current="page">Channels</a>`, `<h1 id="channels-title">All channels</h1>`,
+		`<span class="side-name">News</span>`, `<span class="side-name">Sports</span>`,
 		"Alpha", "Bravo", "Charlie", "Delta", "1–4 of 4")
 
-	// A group's channels, with the group's own forms.
+	// A category's channels, with its own settings beside them.
 	news := gs["News"]
 	rec = ta.do("GET", fmt.Sprintf("/admin/lineup?group=%d", news.ID), nil, c)
 	body := rec.Body.String()
-	mustContain(t, "News", body, "Alpha", "Charlie", fmt.Sprintf(`action="/admin/lineup/groups/%d/rename"`, news.ID), "From main: News.")
-	if strings.Contains(body, "Bravo") || strings.Contains(body, fmt.Sprintf(`/admin/lineup/groups/%d/delete`, news.ID)) {
-		t.Errorf("News shows Bravo, or can be deleted: %s", body)
+	mustContain(t, "News", body, `<h1 id="channels-title">News</h1>`, "Alpha", "Charlie", fmt.Sprintf(`hx-get="/admin/lineup/groups/%d/settings?group=%d"`, news.ID, news.ID))
+	if strings.Contains(body, "Bravo") {
+		t.Errorf("News shows Bravo: %s", body)
+	}
+	body = ta.do("GET", fmt.Sprintf("/admin/lineup/groups/%d/settings?group=%d", news.ID, news.ID), nil, c, "HX-Request", "true").Body.String()
+	mustContain(t, "News's settings", body, `<aside id="channel-panel"`, "Settings of News", "2 channels.",
+		fmt.Sprintf(`action="/admin/lineup/groups/%d/settings"`, news.ID), "You can delete a category once it brings in nothing and is empty.")
+	if strings.Contains(body, fmt.Sprintf(`/admin/lineup/groups/%d/delete`, news.ID)) || strings.Contains(body, "<html") {
+		t.Errorf("News can be deleted, or its panel is a page: %s", body)
+	}
+	mustContain(t, "News with its settings", ta.do("GET", fmt.Sprintf("/admin/lineup?group=%d&settings=1", news.ID), nil, c).Body.String(), "Settings of News", "Alpha")
+	for _, path := range []string{"/admin/lineup/groups/999/settings", "/admin/lineup/groups/x/settings"} {
+		if rec := ta.do("GET", path, nil, c); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d", path, rec.Code)
+		}
 	}
 
 	// Finding channels by name, in any case.
@@ -63,8 +75,8 @@ func TestLineupPage(t *testing.T) {
 		t.Errorf("q=RAV: %s", body)
 	}
 	mustContain(t, "q=zzz", ta.do("GET", "/admin/lineup?q=zzz", nil, c).Body.String(), "No channel here has “zzz” in its name.")
-	mustContain(t, "group=0", ta.do("GET", "/admin/lineup?group=0", nil, c).Body.String(), `<h2 id="channels-title">In no group</h2>`, "No channels here.")
-	mustContain(t, "group=999", ta.do("GET", "/admin/lineup?group=999", nil, c).Body.String(), `<h2 id="channels-title">No such group</h2>`)
+	mustContain(t, "group=0", ta.do("GET", "/admin/lineup?group=0", nil, c).Body.String(), `<h1 id="channels-title">In no category</h1>`, "No channels here.")
+	mustContain(t, "group=999", ta.do("GET", "/admin/lineup?group=999", nil, c).Body.String(), `<h1 id="channels-title">No such category</h1>`)
 
 	// Every form says which view it came from, to come back to it.
 	rec = ta.do("GET", fmt.Sprintf("/admin/lineup?group=%d&q=ar", news.ID), nil, c)
@@ -123,11 +135,11 @@ func TestLineupRows(t *testing.T) {
 		fmt.Sprintf(`href="/admin/lineup?edit=%d&amp;q=al"`, alpha.ID), `<div id="channel-panel"></div>`)
 	rec := ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit?q=al", alpha.ID), nil, c, "HX-Request", "true")
 	body := strings.TrimSpace(rec.Body.String())
-	if rec.Code != http.StatusOK || !strings.HasPrefix(body, `<aside id="channel-panel" class="card channel-panel"`) || strings.Contains(body, "<html") {
+	if rec.Code != http.StatusOK || !strings.HasPrefix(body, `<aside id="channel-panel" class="drawer channel-panel"`) || strings.Contains(body, "<html") {
 		t.Errorf("the panel: status %d, %s", rec.Code, body)
 	}
-	mustContain(t, "the panel", body, `name="back" value="q=al"`, `placeholder="Alpha"`, "Its category's group: News",
-		"From main, as Alpha, in its category News", `name="visibility" value="group" checked`, `name="repair" value="" checked`)
+	mustContain(t, "the panel", body, `name="back" value="q=al"`, `value="Alpha" placeholder="Alpha"`, `<option value="0" selected>News, from its source</option>`,
+		"Alpha on main, in News", `name="action" value="hide" class="quiet">Hide the channel<`, `name="repair" value="" checked`)
 	for _, path := range []string{"/admin/lineup/channels/9999/edit", "/admin/lineup/channels/x/edit", fmt.Sprintf("/admin/lineup/channels/%d/row", alpha.ID)} {
 		if rec = ta.do("GET", path, nil, c); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d", path, rec.Code)
@@ -136,7 +148,7 @@ func TestLineupRows(t *testing.T) {
 
 	// Without htmx, the page opens with the panel, and the row marked.
 	mustContain(t, "edit=", ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", alpha.ID), nil, c).Body.String(),
-		`<aside id="channel-panel" class="card channel-panel"`, fmt.Sprintf(`<tr id="entry-%d" class="open">`, alpha.ID))
+		`<aside id="channel-panel" class="drawer channel-panel"`, fmt.Sprintf(`<tr id="entry-%d" class="open">`, alpha.ID))
 	// A channel that is not there leaves the panel shut.
 	if body := ta.do("GET", "/admin/lineup?edit=9999", nil, c).Body.String(); !strings.Contains(body, `<div id="channel-panel"></div>`) {
 		t.Error("edit=9999 opened a panel")
@@ -193,8 +205,8 @@ func TestSaveAChannel(t *testing.T) {
 	}{
 		{lineupForm(csrf, "", "number", "x"), http.StatusBadRequest, "A number runs from 1 to 999999."},
 		{lineupForm(csrf, "", "number", "1000000"), http.StatusBadRequest, "A number runs from 1 to 999999."},
-		{lineupForm(csrf, "", "group", "-1"), http.StatusBadRequest, "Choose a group."},
-		{lineupForm(csrf, "", "group", "9999"), http.StatusNotFound, "There is no such group."},
+		{lineupForm(csrf, "", "group", "-1"), http.StatusBadRequest, "Choose a category."},
+		{lineupForm(csrf, "", "group", "9999"), http.StatusNotFound, "There is no such category."},
 		{lineupForm(csrf, "", "visibility", "sometimes"), http.StatusBadRequest, ""},
 		{lineupForm(csrf, "", "name", "Bad\x07name"), http.StatusBadRequest, "control characters"},
 	} {
@@ -238,8 +250,8 @@ func TestTickedChannels(t *testing.T) {
 	if got, want := strings.Join(ta.seen(), ", "), "1 Alpha News, 2 Bravo News, 3 Charlie News, 4 Delta News"; got != want {
 		t.Errorf("devices see %q, want %q", got, want)
 	}
-	send(tick(lineupForm(csrf, "", "action", "move", "group", "0"), "Bravo", "Delta"), "Put 2 channels back in their categories&#39; groups.")
-	send(tick(lineupForm(csrf, "", "action", "group"), "Alpha"), "Set as their group: 1 channel.")
+	send(tick(lineupForm(csrf, "", "action", "move", "group", "0"), "Bravo", "Delta"), "Put 2 channels back where their sources have them.")
+	send(tick(lineupForm(csrf, "", "action", "group"), "Alpha"), "Set as their category: 1 channel.")
 	if got, want := strings.Join(ta.seen(), ", "), "1 Alpha News, 2 Bravo Sports, 3 Charlie News, 4 Delta Sports"; got != want {
 		t.Errorf("devices see %q, want %q", got, want)
 	}
@@ -253,8 +265,8 @@ func TestTickedChannels(t *testing.T) {
 		{tick(lineupForm(csrf, "", "action", "explode"), "Alpha"), http.StatusBadRequest, "Choose what to do with the ticked channels."},
 		{lineupForm(csrf, "", "action", "hide", "ids", "x"), http.StatusBadRequest, "The form could not be read."},
 		{lineupForm(csrf, "", "action", "hide", "ids", "9999"), http.StatusNotFound, "There is no such channel."},
-		{tick(lineupForm(csrf, "", "action", "move", "group", "-2"), "Alpha"), http.StatusBadRequest, "Choose a group."},
-		{tick(lineupForm(csrf, "", "action", "move"), "Alpha"), http.StatusBadRequest, "Choose a group."},
+		{tick(lineupForm(csrf, "", "action", "move", "group", "-2"), "Alpha"), http.StatusBadRequest, "Choose a category."},
+		{tick(lineupForm(csrf, "", "action", "move"), "Alpha"), http.StatusBadRequest, "Choose a category."},
 	} {
 		rec := ta.do("POST", "/admin/lineup/channels", tc.form, c, hx...)
 		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.text) {
@@ -276,14 +288,14 @@ func TestGroupForms(t *testing.T) {
 		return ta.do("POST", fmt.Sprintf("/admin/lineup/groups/%d/%s", id, action), lineupForm(csrf, back, kv...), c).Result()
 	}
 
-	// A new group: the page moves to it.
+	// A new category: the page moves to what it brings in.
 	rec := ta.do("POST", "/admin/lineup/groups", lineupForm(csrf, "q=x", "name", "Films"), c)
 	films := ta.groups(c)["Films"]
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != fmt.Sprintf("/admin/lineup?group=%d", films.ID) || !films.Edited {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != fmt.Sprintf("/admin/lineup/groups/%d/names", films.ID) || !films.Edited {
 		t.Errorf("new group: status %d, Location %q, %+v", rec.Code, rec.Header().Get("Location"), films)
 	}
 	rec = ta.do("POST", "/admin/lineup/groups", lineupForm(csrf, "", "name", "News"), c, hx...)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another group has that name") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another category has that name") {
 		t.Errorf("a second News: status %d", rec.Code)
 	}
 
@@ -311,7 +323,8 @@ func TestGroupForms(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("HX-Replace-Url") != fmt.Sprintf("/admin/lineup?group=%d", news.ID) {
 		t.Errorf("merge: status %d, HX-Replace-Url %q", rec.Code, rec.Header().Get("HX-Replace-Url"))
 	}
-	mustContain(t, "after merging", rec.Body.String(), "Merged the group.", "Bravo", "From main: News, main: Sports.")
+	mustContain(t, "after merging", rec.Body.String(), "Merged the category.", `<h1 id="channels-title">News</h1>`, "Bravo")
+	mustContain(t, "what News brings in", ta.do("GET", "/admin/lineup/groups", nil, c).Body.String(), "News from main and Sports from main")
 	if _, ok := ta.groups(c)["Sports"]; ok {
 		t.Error("Sports is still there after merging it")
 	}
@@ -442,7 +455,7 @@ func TestAddChannelsToAGroup(t *testing.T) {
 	// A group's own channels are not offered, and nothing found says so.
 	news := ta.groups(c)["News"]
 	found = addResults(t, ta.do("GET", fmt.Sprintf("/admin/lineup?group=%d&add=Alpha", news.ID), nil, c).Body.String())
-	mustContain(t, "no match", found, "No channel in another group has “Alpha” in its name.")
+	mustContain(t, "no match", found, "No channel in another category has “Alpha” in its name.")
 
 	// Outside a group of its own, there is nothing to add to.
 	for _, path := range []string{"/admin/lineup?add=A", "/admin/lineup?group=0&add=A"} {

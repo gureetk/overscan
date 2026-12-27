@@ -1,0 +1,52 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Making a playlist (D136, D188). */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{template "side-choice" $d.Side}}
+<h1>New playlist</h1>
+{{template "alerts" .}}
+<form method="post" action="/admin/lineups/new" hx-post="/admin/lineups/new" class="new-playlist">
+  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+  <input type="hidden" name="back" value="{{$d.View.Back}}">
+  <div class="field">
+    <label for="p-name">Name</label>
+    <input id="p-name" name="name" maxlength="50" value="{{$d.Name}}" required autocomplete="off">
+  </div>
+  <fieldset class="field">
+    <legend>What it starts with</legend>
+    <div class="starts">
+      <label class="start"><input type="radio" name="start" value="own"{{if not $d.Copy}} checked{{end}}><span><strong>Your own categories</strong><small>Empty, until you fill them from any of your sources</small></span></label>
+      <label class="start"><input type="radio" name="start" value="copy"{{if $d.Copy}} checked{{end}}><span><strong>A copy</strong><small>Of a playlist that you have, with what you changed in it</small></span></label>
+    </div>
+  </fieldset>
+  <div class="field if-copy">
+    <label for="p-copy">Copy</label>
+    <select id="p-copy" name="copy_of">
+      {{- range $d.Side.Lineups}}<option value="{{.ID}}"{{if eq .ID $d.CopyOf}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </div>
+  <div class="if-own">
+    <div class="switch-row">
+      <input class="switch" type="checkbox" role="switch" id="p-prefix" name="prefix" value="1"{{if $d.Prefix}} checked{{end}} aria-describedby="p-prefix-text">
+      <div><label for="p-prefix">Put the source in front of names</label><p id="p-prefix-text">So that you see where a channel comes from, by its source's short name.</p></div>
+    </div>
+    <div class="switch-row">
+      <input class="switch" type="checkbox" role="switch" id="p-once" name="once" value="1"{{if $d.Once}} checked{{end}} aria-describedby="p-once-text">
+      <div><label for="p-once">Show a channel once, and use its copies if it does not start</label><p id="p-once-text">Channels with the same name count as one, whatever their quality. You choose which source plays first later.</p></div>
+    </div>
+  </div>
+  <fieldset class="field">
+    <legend>Who gets it</legend>
+    <ul class="ticks">
+      {{- range $d.Accounts}}
+      <li><label class="check"><input type="checkbox" name="account" value="{{.ID}}"{{if index $d.Ticked .ID}} checked{{end}}> <strong>{{.Name}}</strong> <span class="muted">has {{.Has}} now</span></label></li>
+      {{- end}}
+    </ul>
+    <p class="hint">It takes the place of the one that they have. You can leave this for later.</p>
+  </fieldset>
+  <div class="form-buttons">
+    <button type="submit" class="primary">Make the playlist</button>
+    <a class="button quiet" href="{{$d.View.URL 0}}">Cancel</a>
+  </div>
+</form>
+{{end}}

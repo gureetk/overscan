@@ -253,7 +253,7 @@ func TestOwnChannelsPages(t *testing.T) {
 
 	rec := ta.do("GET", "/admin/channels", nil, c)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Make the channel") ||
-		!strings.Contains(rec.Body.String(), "this server transcodes nothing now") {
+		!strings.Contains(rec.Body.String(), "this server converts nothing now") {
 		t.Fatalf("the list: %d %s", rec.Code, rec.Body)
 	}
 	rec = ta.do("POST", "/admin/channels", url.Values{"csrf": {csrf}, "name": {" "}, "profile": {"h264-720p"}}, c)
@@ -270,7 +270,7 @@ func TestOwnChannelsPages(t *testing.T) {
 
 	rec = ta.do("GET", page+"?q=harb&series="+strconv.FormatInt(ids["Coastline"], 10), nil, c)
 	body := rec.Body.String()
-	for _, want := range []string{"Evening Films", "Quiet Harbour (2020)", "Season 1", "S1 E2 · Fog", "Films", "Shows", "Nothing: pick what it plays below."} {
+	for _, want := range []string{"Evening Films", "Quiet Harbour (2020)", "Season 1", "S1 E2, Fog", "Films", "Shows", "Nothing is on: pick what it plays below."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the channel's page lacks %q", want)
 		}
@@ -328,7 +328,7 @@ func TestOwnChannelsPages(t *testing.T) {
 		t.Errorf("saved %+v", ch)
 	}
 	rec = ta.do("GET", "/admin/channels", nil, c)
-	if !strings.Contains(rec.Body.String(), "Late Films") || !strings.Contains(rec.Body.String(), "plays 1 pick") {
+	if !strings.Contains(rec.Body.String(), "Late Films") || !strings.Contains(rec.Body.String(), "<td>1 pick</td>") {
 		t.Errorf("the list after the changes:\n%s", rec.Body)
 	}
 	if rec := ta.do("POST", page+"/remove", url.Values{"csrf": {csrf}}, c); rec.Code != http.StatusSeeOther ||

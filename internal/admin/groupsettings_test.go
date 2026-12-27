@@ -65,25 +65,26 @@ func TestNamesAndFailoverPage(t *testing.T) {
 	back := url.Values{"lineup": {fmt.Sprint(lineup)}, "group": {fmt.Sprint(group)}}.Encode()
 
 	page := ta.do("GET", "/admin/lineup"+in+fmt.Sprintf("&group=%d", group), nil, c).Body.String()
-	mustContain(t, "the group", page, `href="`+path+in+`"`, "Names and failover…")
+	mustContain(t, "the category's channels", page, `href="`+path+in+`"`)
 	page = ta.do("GET", path+in, nil, c).Body.String()
-	mustContain(t, "the page", page, "Names and failover of Granite", `name="also" value="UK |"`, "3 names",
-		`name="short-`+fmt.Sprint(one)+`" maxlength="20" value="" placeholder="one"`, "4 channels. Nothing changes until you save.")
-	mustNotContain(t, "the page", page, "As the lineup says", " disabled")
+	mustContain(t, "the page", page, "<h1>Granite</h1>", `<strong>UK</strong> <span class="muted">from one</span>`, `<strong>Britain</strong> <span class="muted">from two</span>`,
+		`name="also" value="UK |"`, "3 names here start with", `name="short-`+fmt.Sprint(one)+`" maxlength="20" value="" placeholder="one"`, "Granite has 4 channels")
+	mustNotContain(t, "the page", page, "As Ours has it", "Nothing changes until you save")
 
 	// A preview changes nothing.
 	form := []string{"remove", "UK:\r\n\r\n", "also", "UK |", "prefix", "1", "short-" + fmt.Sprint(one), "ON", "copies", "exact",
 		"first_source", fmt.Sprint(two), "first_source", fmt.Sprint(two)}
 	rec := ta.do("POST", path, lineupForm(csrf, back, append(form, "action", "preview")...), c, hx...)
-	mustContain(t, "the preview", rec.Body.String(), "UK:\nUK |</textarea>", "<td>ON | Meadow</td>", "<td>two | Harbour News</td>",
-		`<li>two: UK: Harbour News</li><li>one: UK | Harbour News</li>`, "3 channels, 1 with a backup; 1 copy hides behind it.")
+	mustContain(t, "the preview", rec.Body.String(), `name="remove" value="UK:" checked`, `name="remove" value="UK |" checked`,
+		"<strong>ON | Meadow</strong>", `<strong>two | Harbour News</strong><div class="note">UK: Harbour News on two, then one</div>`,
+		"Granite will have 3 channels", "1 of them has a second source to fall back on. Nothing changes until you save.")
 	if chs, _ := ta.channels(c, in); chs["UK | Meadow"].Name != "UK | Meadow" {
 		t.Errorf("a preview changed the names: %+v", chs["UK | Meadow"])
 	}
 
 	// Saved, it is so.
 	rec = ta.do("POST", path, lineupForm(csrf, back, form...), c, hx...)
-	mustContain(t, "the page saved", rec.Body.String(), "Saved. Devices see it now", `value="ON"`, "<td>two | Harbour News</td>")
+	mustContain(t, "the page saved", rec.Body.String(), "Saved. TVs show it now", `value="ON"`, "<strong>two | Harbour News</strong>", "Granite has 3 channels")
 	chs, _ := ta.channels(c, in)
 	shown, copied := chs["UK: Harbour News"], chs["UK | Harbour News"]
 	if shown.Name != "two | Harbour News" || shown.RuleBackups != 1 || shown.Hidden || !copied.Hidden || copied.MergedInto == nil ||
@@ -91,12 +92,16 @@ func TestNamesAndFailoverPage(t *testing.T) {
 		t.Errorf("the lineup holds %+v", chs)
 	}
 	page = ta.do("GET", "/admin/lineup"+in+fmt.Sprintf("&group=%d", group), nil, c).Body.String()
-	mustContain(t, "the group", page, "3 of 4 channels shown, 1 with a copy as its backup",
-		`title="Granite takes “UK:” and “UK |” out and puts the source&#39;s short name in front and makes channels with the same name one"`,
-		`title="It is a copy of two | Harbour News, which plays it when its own stream cannot start, so its group hides it.">Copy</span>`)
-	mustNotContain(t, "the group", page, "A rule ")
-	panel := ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit%s", shown.ID, in), nil, c, hx...).Body.String()
-	mustContain(t, "the channel's panel", panel, "From its group's failover", "A copy of this channel plays after any backups picked above:")
+	mustContain(t, "the category's channels", page, "1–3 of 3", fmt.Sprintf(`<a href="/admin/lineup?group=%d&amp;lineup=%d&amp;show=copies">1 copy</a>`, group, lineup))
+	page = ta.do("GET", "/admin/lineup"+in+fmt.Sprintf("&group=%d&show=copies", group), nil, c).Body.String()
+	mustContain(t, "the category's copies", page, "1–1 of 1", "ON | Harbour News",
+		`title="A copy of two | Harbour News, which plays it when its own stream does not start.">Copy</span>`)
+	panel := ta.do("GET", fmt.Sprintf("/admin/lineup/groups/%d/settings%s", group, in), nil, c, hx...).Body.String()
+	mustContain(t, "the category's settings", panel, "4 channels, 3 shown.",
+		"Granite takes “UK:” and “UK |” out and puts the source&#39;s short name in front and shows channels with the same name once.")
+	panel = ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit%s", shown.ID, in), nil, c, hx...).Body.String()
+	mustContain(t, "the channel's panel", panel, "ON | Harbour News on one", "Its copies play after any above:")
+	mustNotContain(t, "the channel's panel", panel, "A rule ")
 	page = ta.do("GET", "/admin/sources", nil, c).Body.String()
 	mustContain(t, "the sources' page", page, `name="short_name" maxlength="20" size="12" value="ON" placeholder="one"`)
 
@@ -105,7 +110,7 @@ func TestNamesAndFailoverPage(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("a mistake: status %d", rec.Code)
 	}
-	mustContain(t, "a mistake's page", rec.Body.String(), "not a regular expression that Overscan reads", "/(/</textarea>")
+	mustContain(t, "a mistake's page", rec.Body.String(), "not a regular expression that Overscan reads", `name="remove" value="/(/" checked`)
 	rec = ta.do("POST", path, lineupForm(csrf, back, "remove", "/(/", "copies", "none", "action", "preview"), c, hx...)
 	if rec.Code != http.StatusOK {
 		t.Errorf("a mistake's preview: status %d", rec.Code)
@@ -123,7 +128,7 @@ func TestNamesAndFailoverPage(t *testing.T) {
 	}
 }
 
-// A lineup's own page sets what its groups follow, and a group's page says
+// A playlist's settings set what its categories follow, and a category's page says
 // so, and starts from it once the group no longer does (D186).
 func TestNamesOfEveryGroup(t *testing.T) {
 	ta := newTestAdmin(t)
@@ -138,12 +143,12 @@ func TestNamesOfEveryGroup(t *testing.T) {
 
 	mustContain(t, "the lineup's page", ta.do("GET", "/admin/lineup"+in, nil, c).Body.String(), `href="/admin/lineup/names`+in+`"`)
 	rec := ta.do("POST", "/admin/lineup/names", lineupForm(csrf, back, "remove", "UK |\nUK:", "copies", "exact", "first_source", fmt.Sprint(two)), c, hx...)
-	mustContain(t, "the lineup's names", rec.Body.String(), "Names and failover of Ours", "Saved.", "<td>Harbour News</td>")
-	mustNotContain(t, "the lineup's names", rec.Body.String(), "As the lineup says")
+	mustContain(t, "the lineup's names", rec.Body.String(), "<h1>Settings of Ours</h1>", "Saved.", "<strong>Harbour News</strong>")
+	mustNotContain(t, "the lineup's names", rec.Body.String(), "As Ours has it")
 	page := ta.do("GET", path+in, nil, c).Body.String()
-	mustContain(t, "the group's page", page, `name="follow_names" value="1" checked`, `name="follow_failover" value="1" checked`,
-		"the lineup</a> takes “UK |” and “UK:” out.", "makes channels with the same name one, and plays two first.",
-		`<fieldset class="field" disabled>`, "UK |\nUK:</textarea>")
+	mustContain(t, "the group's page", page, `<select name="follow_names"`, `<select name="follow_failover"`, `<option value="1" selected>As Ours has it</option>`,
+		"Ours</a> takes “UK |” and “UK:” out.", "Ours</a> shows channels with the same name once, and plays two first.")
+	mustNotContain(t, "the group's page", page, `name="remove"`, `name="first_source"`)
 
 	settings := func() store.GroupSettings {
 		t.Helper()
@@ -158,14 +163,12 @@ func TestNamesOfEveryGroup(t *testing.T) {
 	if set := settings(); set != (store.GroupSettings{}) {
 		t.Errorf("a group that follows its lineup: %+v", set)
 	}
-	// The names' box unticked, whose fields were not sent, starts from the
-	// lineup's.
-	rec = ta.do("POST", path, lineupForm(csrf, back, "follow_failover", "1", "action", "preview"), c, hx...)
+	// Names of its own, whose fields were not sent, start from the lineup's.
+	rec = ta.do("POST", path, lineupForm(csrf, back, "follow_names", "", "follow_failover", "1", "action", "preview"), c, hx...)
 	page = rec.Body.String()
-	mustContain(t, "names of its own", page, "UK |\nUK:</textarea>", `name="follow_names" value="1" hx-post`, `name="follow_failover" value="1" checked`)
-	if n := strings.Count(page, `<fieldset class="field" disabled>`); n != 1 {
-		t.Errorf("%d parts are disabled, want 1", n)
-	}
+	mustContain(t, "names of its own", page, `name="remove" value="UK |" checked`, `name="remove" value="UK:" checked`,
+		`<option value="1" selected>As Ours has it</option>`, `<option value="" selected>Just for Granite</option>`)
+	mustNotContain(t, "names of its own", page, `name="first_source"`)
 	// Kept as the sources give them, whatever the lineup says.
 	ta.do("POST", path, lineupForm(csrf, back, "remove", "", "follow_failover", "1"), c, hx...)
 	if set := settings(); set.Names == nil || set.Names.Changes() || set.Failover != nil {

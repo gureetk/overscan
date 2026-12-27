@@ -121,6 +121,7 @@ var ownRates = []string{store.OwnRate24, store.OwnRate25, store.OwnRate30}
 
 // ownChannelsData is what the Own channels page shows.
 type ownChannelsData struct {
+	Side     channelsSide
 	Channels []store.OwnChannel
 	Profiles []streamprofile.Profile
 	Rates    []string
@@ -146,13 +147,16 @@ func (a *Admin) showOwnChannels(w http.ResponseWriter, r *http.Request, s store.
 	if data.Channels, err = a.store.OwnChannels(ctx); err == nil {
 		data.Profiles, err = a.ownProfiles(ctx)
 	}
+	if err == nil {
+		data.Side, err = a.channelsSide(ctx, sideOwn, lineupView{Page: 1}, s.CSRFToken)
+	}
 	if err != nil {
 		a.log.Error("cannot list the household's own channels", "error", err)
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
 	data.CanTranscode = a.canTranscodeOwn(ctx)
-	v.Title, v.Section, v.Session, v.Data = "Own channels", "own", &s, data
+	v.Title, v.Section, v.Session, v.Data = "Made here · Channels", "channels", &s, data
 	a.render(w, r, status, "own-channels", v)
 }
 
@@ -204,6 +208,7 @@ func ownPath(id int64) string { return "/admin/channels/" + strconv.FormatInt(id
 
 // ownChannelData is what an own channel's page shows, and a block's.
 type ownChannelData struct {
+	Side     channelsSide
 	Channel  store.OwnChannel
 	Profiles []streamprofile.Profile
 	Rates    []string
@@ -298,6 +303,9 @@ func (a *Admin) showOwnList(w http.ResponseWriter, r *http.Request, s store.Admi
 	if err == nil {
 		data.Profiles, err = a.ownProfiles(ctx)
 	}
+	if err == nil {
+		data.Side, err = a.channelsSide(ctx, sideOwn, lineupView{Page: 1}, s.CSRFToken)
+	}
 	var prof streamprofile.Profile
 	if err == nil {
 		if prof, err = a.store.TranscodeProfile(ctx, data.Channel.Profile); errors.Is(err, store.ErrNoSuchProfile) {
@@ -377,7 +385,7 @@ func (a *Admin) showOwnList(w http.ResponseWriter, r *http.Request, s store.Admi
 		return
 	}
 	data.CanTranscode = a.canTranscodeOwn(ctx)
-	v.Title, v.Section, v.Session, v.Data = data.Channel.Name, "own", &s, data
+	v.Title, v.Section, v.Session, v.Data = data.Channel.Name+" · Channels", "channels", &s, data
 	page := "own-channel"
 	if data.Block != nil {
 		v.Title, page = data.Block.Name+" · "+data.Channel.Name, "own-block"

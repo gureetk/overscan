@@ -74,7 +74,7 @@ func (a *Admin) importLineups(ctx context.Context, data []byte) ([]store.LineupI
 	got, err := a.store.ImportLineups(ctx, f)
 	if errors.Is(err, store.ErrTooManyLineups) {
 		return nil, badEdit(http.StatusConflict, "too_many_lineups",
-			"The file holds %d %s, and a server has at most %d. Remove some lineups first, or take some out of the file.",
+			"The file holds %d %s, and a server has at most %d. Remove some playlists first, or take some out of the file.",
 			len(f.Lineups), plural(len(f.Lineups), "lineup"), store.MaxLineups)
 	}
 	if err != nil {
@@ -166,22 +166,22 @@ func importNotice(got []store.LineupImport) string {
 	return text
 }
 
-// readLineupUpload reads the lineup file that the Live TV page's form
+// readLineupUpload reads the lineup file that the settings of a playlist's page
 // sends.
 func readLineupUpload(r *http.Request) ([]byte, error) {
 	f, _, err := r.FormFile("file")
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		return nil, badEdit(http.StatusRequestEntityTooLarge, "bad_file", "That file is too large to be a lineup file.")
+		return nil, badEdit(http.StatusRequestEntityTooLarge, "bad_file", "That file is too large to be a playlist file.")
 	}
 	if err != nil {
-		return nil, badEdit(http.StatusBadRequest, "bad_file", "Choose a lineup file.")
+		return nil, badEdit(http.StatusBadRequest, "bad_file", "Choose a playlist file.")
 	}
 	defer f.Close()
 	return io.ReadAll(io.LimitReader(f, lineupfile.MaxBytes+1))
 }
 
-// exportLineupsForm serves every lineup as a file, from the Live TV page.
+// exportLineupsForm serves every lineup as a file, from the page of a playlist's settings.
 func (a *Admin) exportLineupsForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	if err := a.sendLineupFile(w, r); err != nil {
 		a.log.Error("cannot export the lineups", "error", err)
@@ -189,7 +189,7 @@ func (a *Admin) exportLineupsForm(w http.ResponseWriter, r *http.Request, s stor
 	}
 }
 
-// importLineupsForm adds the lineups of a file from the Live TV page, and
+// importLineupsForm adds the lineups of a file from the page of a playlist's settings, and
 // shows the first of them.
 func (a *Admin) importLineupsForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx := r.Context()
@@ -200,12 +200,12 @@ func (a *Admin) importLineupsForm(w http.ResponseWriter, r *http.Request, s stor
 		got, err = a.importLineups(ctx, data)
 	}
 	if err != nil {
-		a.lineupDoneAt(w, r, s, lv, err, "", 0)
+		a.lineupDoneAt(w, r, s, lv, err, "", panelOpen{})
 		return
 	}
 	lv = lineupView{Lineup: got[0].ID, Page: 1}
 	r = r.WithContext(inLineup(ctx, got[0].ID))
-	a.lineupDoneAt(w, r, s, lv, nil, importNotice(got), 0)
+	a.lineupDoneAt(w, r, s, lv, nil, importNotice(got), panelOpen{})
 }
 
 // The API's lineup file.

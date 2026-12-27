@@ -60,7 +60,7 @@
 {{- $csrf := .Session.CSRFToken}}
 <div class="page-head"><div>
   <h1>Parental lock</h1>
-  <p class="lead">Locked channels, groups, films, series and shelves ask for a PIN on the box, and apps do not see them.</p>
+  <p class="lead">Locked channels, categories, films, series and shelves ask for a PIN on the box, and apps do not see them.</p>
 </div></div>
 {{template "alerts" .}}
 {{- if and .Data.AllLocks (not .Data.PINSet)}}
@@ -69,7 +69,7 @@
 <div class="switch-row with-buttons">
   <div>
     <h2 class="row-label">The PIN</h2>
-    <p>{{if .Data.PINSet}}Set{{if .Data.AllLocks}}, and asked for by {{.Data.AllLocks}} {{plural .Data.AllLocks "lock"}}{{else}}. Nothing is locked yet: lock a channel or a group on <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>{{end}}.{{else}}Not set. Lock a channel or a group on <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>.{{end}} Another account has a PIN of its own, on its page.</p>
+    <p>{{if .Data.PINSet}}Set{{if .Data.AllLocks}}, and asked for by {{.Data.AllLocks}} {{plural .Data.AllLocks "lock"}}{{else}}. Nothing is locked yet: lock a channel or a category in <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>{{end}}.{{else}}Not set. Lock a channel or a category in <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>.{{end}} Another account has a PIN of its own, on its page.</p>
   </div>
   <div class="row-buttons">
     <form method="post" action="/admin/settings/pin" hx-post="/admin/settings/pin" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="row-form">

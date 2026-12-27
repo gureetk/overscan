@@ -22,18 +22,18 @@ func TestBackupsOnThePanel(t *testing.T) {
 	path := fmt.Sprintf("/admin/lineup/channels/%d/backups", alpha.ID)
 
 	page := ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", alpha.ID), nil, c).Body.String()
-	mustContain(t, "the panel", page, `<h3 id="backups-title">Backups</h3>`, `placeholder="A channel's number or name"`)
+	mustContain(t, "the panel", page, "If it fails", "Nothing plays instead", `placeholder="Another channel's number or name"`)
 
 	rec := ta.do("POST", path, lineupForm(csrf, "", "op", "add", "backup", fmt.Sprint(*bravo.Number)), c, hx...)
-	mustContain(t, "after adding by number", rec.Body.String(), "Added the backup.", fmt.Sprintf("%d · Bravo", *bravo.Number))
+	mustContain(t, "after adding by number", rec.Body.String(), "Added what plays in its place.", `<details class="line-more" open>`, "Bravo on main")
 	rec = ta.do("POST", path, lineupForm(csrf, "", "op", "add", "backup", "charlie"), c, hx...)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("add by name: status %d", rec.Code)
 	}
 	for _, tc := range []struct{ text, want string }{
-		{"nobody", "No channel of this lineup has that number or name."},
-		{"alpha", "A channel cannot be its own backup, or a backup twice."},
-		{"bravo", "A channel cannot be its own backup, or a backup twice."},
+		{"nobody", "No channel of this playlist has that number or name."},
+		{"alpha", "A channel cannot play in place of itself, or be in the list twice."},
+		{"bravo", "A channel cannot play in place of itself, or be in the list twice."},
 	} {
 		rec := ta.do("POST", path, lineupForm(csrf, "", "op", "add", "backup", tc.text), c, hx...)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.want) {
@@ -47,8 +47,8 @@ func TestBackupsOnThePanel(t *testing.T) {
 	if chs, _ := ta.channels(c, ""); chs["Alpha"].Backups != 2 {
 		t.Errorf("Alpha: %+v", chs["Alpha"])
 	}
-	page = ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "the channels", page, `title="When its stream cannot start, one of its 2 backups plays">2 backups</span>`)
+	page = ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", alpha.ID), nil, c).Body.String()
+	mustContain(t, "the panel", page, "Bravo on main, then 1 more")
 
 	rec = ta.do("POST", path, lineupForm(csrf, "", "op", "up", "backup", fmt.Sprint(charlie.ID)), c, hx...)
 	if list := ta.backupsOf(c, alpha.ID); rec.Code != http.StatusOK || list[0].EntryID != charlie.ID {

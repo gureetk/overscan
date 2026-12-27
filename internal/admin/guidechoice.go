@@ -669,7 +669,7 @@ func safeBack(back string) string {
 func backText(back string) string {
 	switch {
 	case strings.HasPrefix(back, "/admin/lineup"):
-		return "Live TV"
+		return "Channels"
 	case strings.HasPrefix(back, "/admin/guides/channels"):
 		return "Channels and their guides"
 	}
