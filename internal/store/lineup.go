@@ -428,14 +428,12 @@ type EntryQuery struct {
 	Limit   int // 0 for no limit
 }
 
-// LineupEntries returns the entries of a lineup that the query picks, by
-// number, with the unnumbered last, and how many there are in all. Entries
-// of disabled sources are left out, and so are those that a lineup of its
-// own groups does not hold (D136), unless the query asks for them.
-func (s *Store) LineupEntries(ctx context.Context, lineupID int64, q EntryQuery) ([]LineupEntry, int, error) {
+// from returns the tables and the conditions of the entries of a lineup
+// that the query picks, with their arguments.
+func (q EntryQuery) from(lineupID int64) (string, []any, error) {
 	from, cond, err := entryList(q.List)
 	if err != nil {
-		return nil, 0, fmt.Errorf("store: entries of lineup %d: %w", lineupID, err)
+		return "", nil, fmt.Errorf("store: entries of lineup %d: %w", lineupID, err)
 	}
 	where := " WHERE e.lineup_id = ? AND s.enabled = 1 AND " + cond
 	if !q.Untaken {
@@ -459,16 +457,32 @@ func (s *Store) LineupEntries(ctx context.Context, lineupID int64, q EntryQuery)
 		}
 		where += " AND " + name
 	}
+	return from + where, args, nil
+}
+
+// entryOrder is the order of a lineup's entries: by number, with the
+// unnumbered last.
+const entryOrder = `e.number IS NULL, e.number, ` + entryName + `, e.id`
+
+// LineupEntries returns the entries of a lineup that the query picks, by
+// number, with the unnumbered last, and how many there are in all. Entries
+// of disabled sources are left out, and so are those that a lineup of its
+// own groups does not hold (D136), unless the query asks for them.
+func (s *Store) LineupEntries(ctx context.Context, lineupID int64, q EntryQuery) ([]LineupEntry, int, error) {
+	from, args, err := q.from(lineupID)
+	if err != nil {
+		return nil, 0, err
+	}
 	var total int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*)"+from+where, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*)"+from, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("store: entries of lineup %d: %w", lineupID, err)
 	}
 	limit := q.Limit
 	if limit <= 0 {
 		limit = -1
 	}
-	rows, err := s.db.QueryContext(ctx, entrySelect+from+where+`
-		ORDER BY e.number IS NULL, e.number, `+entryName+`, e.id
+	rows, err := s.db.QueryContext(ctx, entrySelect+from+`
+		ORDER BY `+entryOrder+`
 		LIMIT ? OFFSET ?`, append(args, limit, max(q.Offset, 0))...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("store: entries of lineup %d: %w", lineupID, err)
@@ -486,6 +500,26 @@ func (s *Store) LineupEntries(ctx context.Context, lineupID int64, q EntryQuery)
 		return nil, 0, fmt.Errorf("store: entries of lineup %d: %w", lineupID, err)
 	}
 	return out, total, nil
+}
+
+// EntryPlace returns how many entries come before an entry among those that
+// the query picks, in the order of LineupEntries, or ErrNotFound if it does
+// not pick the entry.
+func (s *Store) EntryPlace(ctx context.Context, lineupID int64, q EntryQuery, entryID int64) (int, error) {
+	from, args, err := q.from(lineupID)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = s.db.QueryRowContext(ctx, `SELECT place FROM (SELECT e.id AS id, row_number() OVER (ORDER BY `+entryOrder+`) - 1 AS place`+from+`)
+		WHERE id = ?`, append(args, entryID)...).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("store: the place of lineup entry %d: %w", entryID, err)
+	}
+	return n, nil
 }
 
 // LineupEntry returns an entry of a lineup, or ErrNotFound.

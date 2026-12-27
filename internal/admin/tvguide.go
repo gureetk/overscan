@@ -408,7 +408,16 @@ func (a *Admin) tvData(ctx context.Context, gv tvView, csrf string) (tvData, err
 	}
 	d.Line = newTimeline(d.at().Add(-guideBefore), d.Now, guideHalfHours)
 	d.View.Page = max(1, gv.Page)
-	q := store.EntryQuery{Group: gv.Group, List: store.EntriesShown, Offset: (d.View.Page - 1) * guidePageRows, Limit: guidePageRows}
+	q := store.EntryQuery{Group: gv.Group, List: store.EntriesShown, Limit: guidePageRows}
+	if gv.Entry != 0 && d.View.Page == 1 {
+		// Its channel may be further down, as when the search leads here.
+		if n, err := a.store.EntryPlace(ctx, lineup, q, gv.Entry); err == nil {
+			d.View.Page = n/guidePageRows + 1
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return d, err
+		}
+	}
+	q.Offset = (d.View.Page - 1) * guidePageRows
 	entries, total, err := a.store.LineupEntries(ctx, lineup, q)
 	if err != nil {
 		return d, err

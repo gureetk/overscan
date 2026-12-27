@@ -446,4 +446,83 @@ document.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("resize", placeProgramme);
+// The one that a link opens, such as the search's, may be far down.
+const pickedShow = document.querySelector(".tv-rows .picked");
+if (pickedShow && outOfSight(pickedShow)) {
+  pickedShow.scrollIntoView({ block: "center" });
+}
 placeProgramme();
+
+// The search opens over the page from the bar's field or by the / key. What
+// it found is gone through with the arrows, and Enter opens the one that is
+// picked: at first the best answer.
+const searchBox = document.getElementById("search");
+
+function openSearch() {
+  if (!searchBox || searchBox.open) {
+    return;
+  }
+  for (const menu of document.querySelectorAll("details.popover[open]")) {
+    menu.open = false;
+  }
+  searchBox.showModal();
+  searchBox.querySelector("input").select();
+}
+
+function pickHit(hit) {
+  const input = searchBox.querySelector("input");
+  for (const other of searchBox.querySelectorAll('.hit[aria-selected="true"]')) {
+    other.removeAttribute("aria-selected");
+  }
+  input.setAttribute("aria-expanded", String(Boolean(hit)));
+  if (!hit) {
+    input.removeAttribute("aria-activedescendant");
+    return;
+  }
+  hit.setAttribute("aria-selected", "true");
+  input.setAttribute("aria-activedescendant", hit.id);
+  hit.scrollIntoView({ block: "nearest" });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select, textarea, [contenteditable]")) {
+    return;
+  }
+  e.preventDefault();
+  openSearch();
+});
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-search]") && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    e.preventDefault();
+    openSearch();
+  } else if (searchBox?.open && (e.target === searchBox || e.target.closest("[data-search-close], .hit"))) {
+    // The backdrop is the box itself, its content is within it.
+    searchBox.close();
+  }
+});
+searchBox?.addEventListener("keydown", (e) => {
+  if (e.isComposing || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) {
+    return;
+  }
+  const hits = [...searchBox.querySelectorAll(".hit")];
+  if (hits.length === 0) {
+    return;
+  }
+  e.preventDefault();
+  const at = hits.findIndex((hit) => hit.getAttribute("aria-selected") === "true");
+  pickHit(hits[(at + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length]);
+});
+searchBox?.addEventListener("submit", (e) => {
+  // Before the answer to what was typed last, the page of the search shows it.
+  const hit = searchBox.querySelector('.hit[aria-selected="true"]');
+  if (hit && searchBox.dataset.query === searchBox.querySelector("input").value) {
+    e.preventDefault();
+    hit.click();
+  }
+});
+document.addEventListener("htmx:afterSwap", (e) => {
+  if (e.detail.target?.id === "search-hits") {
+    searchBox.dataset.query = new URLSearchParams(e.detail.pathInfo.finalRequestPath.split("?")[1]).get("q");
+    pickHit(searchBox.querySelector(".hit"));
+  }
+});

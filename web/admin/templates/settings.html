@@ -66,7 +66,7 @@
 {{- if and .Data.AllLocks (not .Data.PINSet)}}
 <p class="state-line warn">Without a PIN, the {{.Data.AllLocks}} {{plural .Data.AllLocks "lock"}} you have set {{if eq .Data.AllLocks 1}}does{{else}}do{{end}} nothing.</p>
 {{- end}}
-<div class="switch-row with-buttons">
+<div class="switch-row with-buttons" id="pin">
   <div>
     <h2 class="row-label">The PIN</h2>
     <p>{{if .Data.PINSet}}Set{{if .Data.AllLocks}}, and asked for by {{.Data.AllLocks}} {{plural .Data.AllLocks "lock"}}{{else}}. Nothing is locked yet: lock a channel or a category in <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>{{end}}.{{else}}Not set. Lock a channel or a category in <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>.{{end}} Another account has a PIN of its own, on its page.</p>
@@ -260,7 +260,7 @@
   <p class="lead">Signed in as <strong>{{.Session.Username}}</strong> since {{at .Session.CreatedAt "2 January 2006, 15:04"}}.</p>
 </div></div>
 {{template "alerts" .}}
-<div class="switch-row with-buttons">
+<div class="switch-row with-buttons" id="password">
   <div>
     <h2 class="row-label">Password</h2>
     <p>A new one signs out every other browser.</p>
@@ -272,14 +272,14 @@
 {{define "help"}}
 <div class="page-head"><div><h1>Help</h1></div></div>
 {{template "alerts" .}}
-<div class="switch-row with-buttons">
+<div class="switch-row with-buttons" id="support">
   <div>
     <h2 class="row-label">Support bundle</h2>
     <p>A file to attach when you report a problem: the version and settings, the state of sources, channels and devices, and the last lines of the log. Addresses, logins and MAC addresses are taken out. Read it before you share it.</p>
   </div>
   <a class="button" href="/admin/support-bundle" download>{{template "i-download"}}Download</a>
 </div>
-<div class="switch-row with-buttons">
+<div class="switch-row with-buttons" id="requests">
   <div>
     <h2 class="row-label">Requests Overscan did not understand</h2>
     <p>{{if .Data.Captured}}{{count .Data.Captured}} {{plural .Data.Captured "kind"}} from boxes and apps. They show what to build next.{{else}}None so far.{{end}}</p>
@@ -293,7 +293,7 @@
   </div>
   <a class="button" href="https://github.com/gureetk/overscan/blob/main/docs/guide.md" rel="noopener noreferrer">Open</a>
 </div>
-<div class="switch-row with-buttons">
+<div class="switch-row with-buttons" id="licence">
   <div>
     <h2 class="row-label">Licence</h2>
     <p>Free software, under the GNU Affero General Public License. The source code is yours to read, change and share.</p>
