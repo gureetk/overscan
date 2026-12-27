@@ -2979,12 +2979,15 @@ paths:
       operationId: scheduleRecording
       summary: Record a programme
       description: >-
-        Schedules a programme of a channel in the household's lineup, named
-        by when it begins, as the guide gives it, as a box does from its
-        guide. Scheduling it again answers the recording already scheduled.
+        Schedules a programme of a channel of the lineup, the household's
+        unless the request names another, by when it begins, as the guide
+        gives it, as a box does from its guide. Scheduling it again answers
+        the recording already scheduled.
         Where it was stopped or failed after it had recorded something, that
         is kept, and the rest of a programme on now is a recording of its
         own, from now.
+      parameters:
+        - $ref: "#/components/parameters/Lineup"
       security:
         - session: []
           csrf: []
@@ -3002,6 +3005,13 @@ paths:
                 start:
                   type: string
                   format: date-time
+                account_id:
+                  type: integer
+                  description: >-
+                    Who it is for, among the accounts that have the lineup
+                    and use a source of the channel (D114, D193). Without
+                    it, the household's account, or the first of those that
+                    can.
       responses:
         "200":
           description: The recording.
@@ -3024,8 +3034,9 @@ paths:
         "409":
           description: >-
             Recording is off (`recording_off`), the programme has ended
-            (`programme_ended`), or it has been recorded already
-            (`recorded`).
+            (`programme_ended`), it has been recorded already (`recorded`),
+            or the account, or every account that has the lineup, uses no
+            source of the channel (`no_account`).
           content:
             application/json:
               schema:
@@ -7556,13 +7567,16 @@ components:
           type: boolean
     Recording:
       type: object
-      required: [id, device_id, entry_id, channel, title, start, stop, state, bytes]
+      required: [id, account_id, device_id, entry_id, channel, title, start, stop, state, bytes]
       properties:
         id:
           type: integer
+        account_id:
+          type: integer
+          description: The account that it is for.
         device_id:
           type: integer
-          description: The box that scheduled it.
+          description: The box that scheduled it, 0 for one scheduled in the admin.
         entry_id:
           type: integer
           description: The lineup entry it records.

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -27,6 +28,8 @@ type Recorder interface {
 	Cancel(id int64) bool
 	// Changed says that a recording's file was deleted.
 	Changed()
+	// Wake starts the recordings that are due now without waiting.
+	Wake()
 }
 
 // UseRecorder gives the admin the recorder; without it, the server does not
@@ -323,6 +326,7 @@ func recordingDirs(rec store.Recording, dir string) []string {
 // apiRecording is a recording, as the API describes it.
 type apiRecording struct {
 	ID       int64     `json:"id"`
+	Account  int64     `json:"account_id"`
 	DeviceID int64     `json:"device_id"`
 	EntryID  int64     `json:"entry_id"`
 	Channel  string    `json:"channel"`
@@ -342,7 +346,7 @@ type apiRecording struct {
 }
 
 func apiRecordingOf(r store.Recording) apiRecording {
-	return apiRecording{ID: r.ID, DeviceID: r.DeviceID, EntryID: r.EntryID, Channel: r.Channel, Title: r.Title,
+	return apiRecording{ID: r.ID, Account: r.AccountID, DeviceID: r.DeviceID, EntryID: r.EntryID, Channel: r.Channel, Title: r.Title,
 		Start: r.Start.UTC(), Stop: r.Stop.UTC(), UntilStopped: r.UntilStopped, Timed: r.Timed, State: r.State, File: r.File,
 		Bytes: r.Size, Error: r.Error}
 }
@@ -381,25 +385,68 @@ func (a *Admin) apiRecordings(w http.ResponseWriter, r *http.Request, _ store.Ad
 	writeJSON(w, http.StatusOK, out)
 }
 
-// apiSchedule asks to record a programme of a channel in the household's
-// lineup, named by its start, as a box does from its guide.
+// apiSchedule asks to record a programme of a channel of a lineup, the
+// household's unless the request names another, by its start, as a box does
+// from its guide.
 func (a *Admin) apiSchedule(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {
 	var body struct {
 		EntryID int64     `json:"entry_id"`
 		Start   time.Time `json:"start"`
+		Account int64     `json:"account_id"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	rec, err := a.schedule(r.Context(), body.EntryID, body.Start)
+	rec, err := a.schedule(r.Context(), body.Account, body.EntryID, body.Start)
 	if a.editAnswer(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, apiRecordingOf(rec))
 }
 
-// schedule records a programme of a lineup entry that has not ended.
-func (a *Admin) schedule(ctx context.Context, entryID int64, start time.Time) (store.Recording, error) {
+// errNoRecorder says that nobody could record a channel, or that the account
+// chosen could not.
+var errNoRecorder = badEdit(http.StatusConflict, "no_account", "Nobody who has this playlist also has this channel's source, so nobody can record it.")
+
+// recordersOf returns the accounts that can have a channel recorded: those
+// that have its lineup and use a source that it plays from (D114), the
+// household first. While no account has the lineup, it is the household.
+func (a *Admin) recordersOf(ctx context.Context, entry store.PlayableEntry) ([]store.Account, error) {
+	accounts, err := a.store.Accounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	has := func(acct store.Account) bool { return acct.LineupID == entry.LineupID }
+	if !slices.ContainsFunc(accounts, has) {
+		has = func(acct store.Account) bool { return acct.ID == householdAccount }
+	}
+	var out []store.Account
+	for _, acct := range accounts {
+		if !has(acct) || acct.Ended(a.now()) {
+			continue
+		}
+		if _, err := acct.Sources.For(entry); errors.Is(err, store.ErrNotFound) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		out = append(out, acct)
+	}
+	slices.SortStableFunc(out, func(x, y store.Account) int {
+		switch {
+		case x.ID == householdAccount:
+			return -1
+		case y.ID == householdAccount:
+			return 1
+		}
+		return 0
+	})
+	return out, nil
+}
+
+// schedule records a programme of a lineup entry that has not ended, for an
+// account, or, if account is 0, for the first that can have it.
+func (a *Admin) schedule(ctx context.Context, account, entryID int64, start time.Time) (store.Recording, error) {
 	gb, err := a.store.RecordingsCap(ctx)
 	if err != nil {
 		return store.Recording{}, err
@@ -430,13 +477,26 @@ func (a *Admin) schedule(ctx context.Context, entryID int64, start time.Time) (s
 	if !p.Stop.After(now) {
 		return store.Recording{}, badEdit(http.StatusConflict, "programme_ended", "The programme has ended.")
 	}
-	rec, err := a.store.ScheduleProgramme(ctx, store.Recording{AccountID: householdAccount, EntryID: entryID,
+	people, err := a.recordersOf(ctx, entry)
+	if err != nil {
+		return store.Recording{}, err
+	}
+	if account == 0 && len(people) > 0 {
+		account = people[0].ID
+	}
+	if !slices.ContainsFunc(people, func(acct store.Account) bool { return acct.ID == account }) {
+		return store.Recording{}, errNoRecorder
+	}
+	rec, err := a.store.ScheduleProgramme(ctx, store.Recording{AccountID: account, EntryID: entryID,
 		Channel: entry.Name, Title: p.Title, Start: p.Start, Stop: p.Stop, CreatedAt: now}, now)
 	if errors.Is(err, store.ErrRecorded) {
 		return rec, badEdit(http.StatusConflict, "recorded", "The programme has been recorded already.")
 	}
 	if err != nil {
 		return rec, err
+	}
+	if !rec.Start.After(now) {
+		a.recorder.Wake()
 	}
 	a.log.Info("a recording scheduled in the admin", "title", rec.Title, "channel", rec.Channel,
 		"start", rec.Start.UTC().Format(time.DateTime))

@@ -1,0 +1,108 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The TV guide of a playlist (D193): its channels one below the other,
+     each with its programmes along the hours, and what is open of one. On a
+     phone, each channel's programmes stand below its name. */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{template "side-choice" $d.Side}}
+<div class="page-top">
+  <h1 id="channels-title">{{$d.Heading}}</h1>
+  {{template "ways" $d.Side}}
+</div>
+{{template "alerts" .}}
+<div id="tv-guide" class="tv-guide"{{if and $d.Rows $d.View.At.IsZero}} data-poll hx-get="{{$d.View.CloseURL}}" hx-trigger="every 60s" hx-target="this" hx-select="#tv-guide" hx-swap="outerHTML"{{end}}>
+{{- if $d.Rows}}
+<div class="tv-when">
+  <nav class="tv-days" aria-label="Days">
+    {{- range $d.Days}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+  </nav>
+  <p class="tv-shown">{{$d.DayText}}, {{$d.HoursText}}</p>
+  <div class="tv-step">
+    <a class="button" href="{{$d.Earlier}}" aria-label="Earlier" title="Earlier">{{template "i-chevron-left"}}</a>
+    <a class="button" href="{{$d.NowURL}}"{{if $d.View.At.IsZero}} aria-current="true"{{end}}>Now</a>
+    <a class="button" href="{{$d.Later}}" aria-label="Later" title="Later">{{template "i-chevron-right"}}</a>
+  </div>
+</div>
+<div class="tv-hours" aria-hidden="true">
+  <div class="hours-line">
+    {{- range $d.Line.Marks}}<span class="at-{{.At}}">{{.Text}}</span>{{end}}
+    {{- if $d.ShowsNow}}<b class="at-{{$d.Line.NowAt}}">{{at $d.Now "15:04"}}</b>{{end}}
+  </div>
+</div>
+<ul class="tv-rows">
+{{- range $r := $d.Rows}}
+  <li>
+    <a class="tv-channel" href="{{$d.View.ChannelURL .E.ID}}">{{template "ch-logo" (dict "Path" .LogoPath "Name" .E.Name)}}<span>{{with .E.Number}}<b class="num">{{.}}</b> {{end}}{{.E.Name}}</span></a>
+    {{- if .Shows}}
+    <div class="strip">
+      {{- range .Shows}}
+      <a class="show at-{{.At}} for-{{.For}}{{if .On}} on{{end}}{{if .Before}} before{{end}}{{if .After}} after{{end}}{{if .Ended}} ended{{end}}{{if .Open}} picked{{end}}" href="{{.View.URL}}" title="{{.Label}}" hx-get="{{.View.PanelURL}}" hx-target="#programme" hx-select="unset" hx-push-url="{{.View.URL}}"><span>{{with .RecText}}<i class="rec-dot" title="{{.}}"></i><span class="sr">{{.}}: </span>{{end}}{{.Title}}</span><small>{{.When}}</small></a>
+      {{- end}}
+      {{- if $d.ShowsNow}}<i class="now at-{{$d.Line.NowAt}}" aria-hidden="true"></i>{{end}}
+    </div>
+    {{- else}}
+    <p class="strip-none">{{if .Lacks}}Nothing in the guide for this channel. <a href="{{.GuideURL}}">Find its guide</a>{{else}}Nothing in the guide at these hours.{{end}}</p>
+    {{- end}}
+  </li>
+{{- end}}
+</ul>
+{{- if gt $d.Pages 1}}
+<nav class="pages" aria-label="Pages">
+  <span>{{$d.First}}–{{$d.Last}} of {{count $d.Total}}</span>
+  {{- with $d.PrevURL}}<a href="{{.}}">Previous</a>{{end}}
+  {{- with $d.NextURL}}<a href="{{.}}">Next</a>{{end}}
+</nav>
+{{- end}}
+{{template "programme" $d.Open}}
+{{- else}}
+<p class="empty">{{if and $d.Group $d.Group.Hidden}}This category is hidden from TVs, with its channels.{{else if $d.Side.Counts.Shown}}TVs show no channel here.{{else}}No channels yet. The guide shows here once Overscan has read a source.{{end}}</p>
+{{- end}}
+</div>
+{{end}}
+
+{{define "programme-fragment"}}{{template "programme" .Data}}{{end}}
+
+{{/* What is open of a programme: . is its programmeCard, or nil. */}}
+{{define "programme"}}
+<div id="programme">
+{{- with .}}
+<section class="programme" data-by=".tv-rows .picked" tabindex="-1" aria-labelledby="programme-title">
+  <a class="panel-close" href="{{.View.CloseURL}}" hx-get="{{.View.CloseURL}}" hx-target="#programme" hx-select="#programme" hx-push-url="{{.View.CloseURL}}" aria-label="Close" data-close>{{template "i-close"}}</a>
+  <h2 id="programme-title">{{.Title}}</h2>
+  <p class="note">{{.When}}, {{.Length}}, on <a href="{{.View.ChannelURL .E.ID}}">{{with .E.Number}}{{.}} {{end}}{{.E.Name}}</a></p>
+  {{- with .SubTitle}}<p class="strong">{{.}}</p>{{end}}
+  {{- with .Description}}<p class="plot">{{.}}</p>{{end}}
+  {{- with .Category}}<p class="note">{{.}}</p>{{end}}
+  {{- with .RecText}}<p class="rec-text">{{.}}</p>{{end}}
+  <div class="row-buttons">
+  {{- if .ToCome}}
+    <form method="post" action="/admin/lineup/guide/calloff" hx-post="/admin/lineup/guide/calloff" hx-target="#app" hx-select="#app"{{if .Begun}} hx-confirm="Stop recording {{.Title}}? What it has recorded so far is kept."{{end}}>
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="back" value="{{.View.Back}}">
+      <input type="hidden" name="recording" value="{{.Rec.ID}}">
+      <button type="submit" class="primary">{{if .Begun}}Stop recording{{else}}Call it off{{end}}</button>
+    </form>
+  {{- else if .People}}
+    <form method="post" action="/admin/lineup/guide/record" hx-post="/admin/lineup/guide/record" hx-target="#app" hx-select="#app" class="record-form">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="back" value="{{.View.Back}}">
+      {{- if gt (len .People) 1}}
+      <label for="record-for">For</label>
+      <select id="record-for" name="account">
+        {{- range .People}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+      </select>
+      {{- end}}
+      <button type="submit" class="primary">{{if .On}}Record the rest{{else}}Record it{{end}}</button>
+    </form>
+  {{- end}}
+  </div>
+  {{- if .Recordable}}
+  {{- if not .CanRecord}}<p class="hint">This server cannot record.</p>
+  {{- else if not .RecordingOn}}<p class="hint">Recording is off. <a href="/admin/recordings">Give recordings some room</a>, and you can record this.</p>
+  {{- else if not .People}}<p class="hint">Nobody who has this playlist also has this channel's source, so nobody can record it.</p>
+  {{- end}}
+  {{- end}}
+</section>
+{{- end}}
+</div>
+{{end}}

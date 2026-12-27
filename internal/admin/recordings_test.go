@@ -23,9 +23,11 @@ type fakeRecorder struct {
 	dir       string
 	cancelled []int64
 	changed   int
+	woken     int
 }
 
 func (f *fakeRecorder) Changed() { f.changed++ }
+func (f *fakeRecorder) Wake()    { f.woken++ }
 
 func (f *fakeRecorder) Dir() string { return f.dir }
 func (f *fakeRecorder) Used() int64 { return 3 << 20 }

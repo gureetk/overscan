@@ -254,6 +254,30 @@ func (s *Store) OverlappingRecording(ctx context.Context, entryID int64, start, 
 	return r, nil
 }
 
+// RecordingsOf returns the recordings of the lineup entries given, in any
+// state, whose time overlaps the one from from to to, by start.
+func (s *Store) RecordingsOf(ctx context.Context, from, to time.Time, entryIDs ...int64) ([]Recording, error) {
+	if len(entryIDs) == 0 {
+		return nil, nil
+	}
+	args := []any{to.Unix(), from.Unix()}
+	for _, id := range entryIDs {
+		args = append(args, id)
+	}
+	var out []Recording
+	err := eachRow(ctx, s.db, `SELECT `+recordingColumns+` FROM recordings
+		WHERE start < ? AND stop > ? AND entry_id IN (?`+strings.Repeat(", ?", len(entryIDs)-1)+`)
+		ORDER BY start, id`, args, func(rows *sql.Rows) error {
+		r, err := scanRecording(rows)
+		out = append(out, r)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: the recordings of some channels: %w", err)
+	}
+	return out, nil
+}
+
 // RecordingByID returns a recording, or ErrNotFound.
 func (s *Store) RecordingByID(ctx context.Context, id int64) (Recording, error) {
 	r, err := scanRecording(s.db.QueryRowContext(ctx, `SELECT `+recordingColumns+` FROM recordings WHERE id = ?`, id))

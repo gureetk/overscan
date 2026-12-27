@@ -5,7 +5,10 @@
 {{- $d := .Data}}
 {{- $csrf := .Session.CSRFToken}}
 <div id="recordings-main">
-<div class="page-head"><div><h1>Recordings</h1></div></div>
+<div class="page-top">
+  <h1>Recordings</h1>
+  <a class="button" href="/admin/lineup/guide">{{template "i-plus"}}Record something</a>
+</div>
 {{template "alerts" .}}
 {{- if not $d.CanRecord}}
 <p class="state-line warn">This server cannot record.</p>
@@ -39,7 +42,7 @@
     </table>
     </div>
     {{- else}}
-    <p class="empty">{{if $d.Cap}}Nothing. On a box, the green key records a programme from the TV Guide, or the channel it shows.{{else}}Recording is off: give it room first.{{end}}</p>
+    <p class="empty">{{if $d.Cap}}Nothing yet. Pick a programme in the <a href="/admin/lineup/guide">TV guide</a>, or press the green key on a box: it records a programme from its guide, or the channel it shows.{{else}}Recording is off: give it room first.{{end}}</p>
     {{- end}}
   </section>
   <section class="card" aria-labelledby="recorded-title">

@@ -86,7 +86,7 @@ Some providers give one picture to every channel that lacks a logo. *Same logo o
 
 *Channels* shows what your TVs get: one playlist at a time, chosen at the top of the side, with its categories below it. In the admin's pages a lineup is a *playlist*, and its groups are its *categories*; the API, the log and this guide's other pages keep the older names (D188). Categories, names, numbers, hidden channels, locks and stream repair stay as you set them when sources change (D47).
 
-Click a channel to change it in the panel at the right, or tick several (*Select* on a phone) to hide, show, move or lock them together. The search finds a channel by its name or number, hidden ones too. At the top right, *List* shows the channels, *Categories* what each category brings in, and *Rules* what changes channels as they come. *To sort out*, at the side, counts the channels that do not start, that have no guide, that have no logo, and that are hidden, and lists each.
+Click a channel to change it in the panel at the right, or tick several (*Select* on a phone) to hide, show, move or lock them together. The search finds a channel by its name or number, hidden ones too. At the top right, *List* shows the channels, *TV guide* their programmes along the hours, *Categories* what each category brings in, and *Rules* what changes channels as they come. *To sort out*, at the side, counts the channels that do not start, that have no guide, that have no logo, and that are hidden, and lists each.
 
 - **A category's settings:** open the category, then *Category settings*, for its name, whether TVs show it, its lock, and the first number of its channels, such as 100: a channel that joins it later takes the next free number after its last, and numbers you keep yourself stay. *Sort by name* there puts its channels in the order of their names, 2 before 10 (D137), and *Merge it into…* puts them all in another.
 - **Find and replace** in the names of every category, with *Categories* → *Change names*, or of every shelf, with *Library* → *Arrange shelves* → *Change names*: to take a provider's prefix out of all of them, for example (D137).
@@ -125,7 +125,7 @@ VLC, Kodi, TiviMate and other apps sign in with a person's login, as to an Xtrea
 
 ## Record and pause
 
-- **Recordings:** *Recordings*, give them room. A box then records from the guide, from *Live TV* and full screen (green or REC), or by time from its *Recordings* screen. They play on *Movies* → *Recordings*.
+- **Recordings:** *Recordings*, give them room. Then pick a programme in *Channels* → *TV guide*, and *Record it* (D193); where several people have the playlist, choose who it is for. A programme that will be recorded has a red dot there, and *Call it off*. A box records from the guide, from *Live TV* and full screen (green or REC), or by time from its *Recordings* screen. They play on *Movies* → *Recordings*.
 - **Pause live TV:** *Settings* → *Playback* → *Pause live TV*, how much to keep.
 - **The shared tuner:** *Settings* → *Playback* → *One stream for boxes on the same channel* lets screens and recordings on the same channel share one connection to its source, which matters for a source that allows one stream. Whether your provider allows it is between you and them.
 

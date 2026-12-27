@@ -197,6 +197,9 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/lineup/channels/{id}/backups", a.page(a.lineupRoute(a.backupsAction)))
 	mux.Handle("POST /admin/lineup/channels/{id}/health", a.page(a.lineupRoute(a.entryHealthForm)))
 	mux.Handle("POST /admin/lineup/channels", a.page(a.lineupRoute(a.changeSome)))
+	mux.Handle("GET /admin/lineup/guide", a.page(a.lineupRoute(a.tvPage)))
+	mux.Handle("GET /admin/lineup/guide/programme", a.page(a.lineupRoute(a.programmePanel)))
+	mux.Handle("POST /admin/lineup/guide/{action}", a.page(a.lineupRoute(a.tvAction)))
 	mux.Handle("GET /admin/lineup/groups", a.page(a.lineupRoute(a.groupsPage)))
 	mux.Handle("GET /admin/lineup/groups/{id}/settings", a.page(a.lineupRoute(a.groupPanelPage)))
 	mux.Handle("POST /admin/lineup/groups", a.page(a.lineupRoute(a.createGroupForm)))
@@ -307,14 +310,14 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "lineup-new", "groups", "rules", "library", "shelves",
+var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "tvguide", "lineup-new", "groups", "rules", "library", "shelves",
 	"source", "source-new", "source-login", "guides", "guide", "guide-new", "guide-channels", "logos", "pack", "pack-new", "logo-channels", "move", "categories",
 	"group-categories", "names", "capture", "settings", "recordings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
 var pageParts = map[string][]string{"library": {"library-side"}, "shelves": {"library-side", "replace-form"},
-	"lineup": {"channels-side"}, "lineup-new": {"channels-side"}, "groups": {"channels-side", "replace-form"}, "rules": {"channels-side"},
+	"lineup": {"channels-side"}, "tvguide": {"channels-side"}, "lineup-new": {"channels-side"}, "groups": {"channels-side", "replace-form"}, "rules": {"channels-side"},
 	"names": {"channels-side"}, "group-categories": {"channels-side"}, "own-channels": {"channels-side"},
 	"person": {"people-side", "people-parts"}, "person-new": {"people-side"}, "device-new": {"people-side", "people-parts"}, "devices-away": {"people-side"},
 	"messages": {"people-side"}, "apps": {"people-side"}, "own-channel": {"channels-side", "own-parts"}, "own-block": {"channels-side", "own-parts"},

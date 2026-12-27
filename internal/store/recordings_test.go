@@ -381,3 +381,89 @@ func TestRecordingOfTheProgrammeBefore(t *testing.T) {
 		t.Errorf("the next programme again %+v", rest)
 	}
 }
+
+// RecordingsOf finds the recordings of some channels in a part of the day,
+// whatever became of them, and GuideReach how far those channels' guide
+// goes (D193).
+func TestRecordingsOfSome(t *testing.T) {
+	st := openTest(t, newPath(t))
+	ctx := context.Background()
+	src := addSources(t, st, source.Settings{Name: "main", URL: "http://provider.example/main.m3u"})["main"]
+	at := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	if _, err := st.ApplyCatalog(ctx, src, []CatalogChannel{{IdentityKey: "1", Name: "One", StreamURL: "http://streams.example/1.ts"},
+		{IdentityKey: "2", Name: "Two", StreamURL: "http://streams.example/2.ts"}}, at); err != nil {
+		t.Fatal(err)
+	}
+	entries, _, err := st.LineupEntries(ctx, DefaultLineupID, EntryQuery{})
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("entries %+v, %v", entries, err)
+	}
+	one, two := entries[0].ID, entries[1].ID
+	for i, r := range []Recording{{EntryID: one, Start: at, Title: "News"}, {EntryID: one, Start: at.Add(time.Hour), Title: "Weather"},
+		{EntryID: two, Start: at, Title: "Bowls"}} {
+		r.AccountID, r.Stop, r.CreatedAt = 1, r.Start.Add(time.Hour), at
+		made, err := st.ScheduleRecording(ctx, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err := st.SetRecordingState(ctx, made.ID, RecordingDone, "", "News.ts", 188, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		from, to time.Time
+		entries  []int64
+		want     string
+	}{
+		{at, at.Add(2 * time.Hour), []int64{one}, "News, Weather"},
+		{at, at.Add(time.Hour), []int64{one, two}, "News, Bowls"},
+		{at.Add(time.Hour), at.Add(3 * time.Hour), []int64{one, two}, "Weather"},
+		{at, at.Add(time.Hour), nil, ""},
+	} {
+		recs, err := st.RecordingsOf(ctx, tc.from, tc.to, tc.entries...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range recs {
+			got = append(got, r.Title)
+		}
+		if strings.Join(got, ", ") != tc.want {
+			t.Errorf("of %v from %v to %v: %q, want %q", tc.entries, tc.from, tc.to, got, tc.want)
+		}
+	}
+
+	if reach, err := st.GuideReach(ctx, DefaultLineupID, one, two); err != nil || !reach.IsZero() {
+		t.Errorf("without a guide it reaches %v, %v", reach, err)
+	}
+	channels, err := st.GuideChannels(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := st.BeginGuide(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gc := range channels {
+		start := at
+		if gc.Name == "Two" {
+			start = at.Add(48 * time.Hour)
+		}
+		if err := w.Add(ctx, GuideProgramme{ChannelID: gc.ID, Start: start, Stop: start.Add(time.Hour), Title: gc.Name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Commit(ctx, at, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		entries []int64
+		want    time.Time
+	}{{[]int64{one}, at}, {[]int64{one, two}, at.Add(48 * time.Hour)}, {nil, time.Time{}}} {
+		if reach, err := st.GuideReach(ctx, DefaultLineupID, tc.entries...); err != nil || !reach.Equal(tc.want) {
+			t.Errorf("the guide of %v reaches %v, want %v, %v", tc.entries, reach, tc.want, err)
+		}
+	}
+}
