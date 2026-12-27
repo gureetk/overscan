@@ -56,7 +56,7 @@ The key file never changes: keep a copy of it apart from everything else, for ex
 
     docker compose exec overscan cat /var/lib/overscan/secret.key
 
-To copy the database out of the container, into the current folder:
+*Settings* → *Backups* in the admin backs the database up, now or every night, and downloads the copies. To copy the database out of the container with a command, into the current folder:
 
     docker compose exec overscan overscan backup /var/lib/overscan/backups/overscan.db
     docker compose cp overscan:/var/lib/overscan/backups/overscan.db ./overscan.db

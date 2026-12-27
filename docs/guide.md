@@ -158,7 +158,7 @@ The films and series of Xtream servers, Stalker portals, Jellyfin, Plex and fold
 
 ## Back up, upgrade, go back, remove
 
-- **A backup:** `overscan backup` copies the database while the server runs; keep a copy of the key file apart, once ([backup.md](backup.md)).
+- **A backup:** *Settings* → *Backups* makes one now, or every night or week, lets you download it, and goes back to one. Keep a copy of the key file apart, once ([backup.md](backup.md)).
 - **An upgrade** keeps everything, and copies the database first when its schema changes ([upgrading.md](upgrading.md)).
 - **Going back** to the version before: [upgrading.md](upgrading.md), *Going back*.
 - **Removing it:** `sudo ./install.sh --uninstall`, or `sudo apt remove overscan` for the package. Both keep the configuration and the data ([install-lxc.md](install-lxc.md)).

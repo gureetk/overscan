@@ -38,7 +38,7 @@ var searchIndex = []searchPlace{
 	{"Your TMDB key", "Settings, Film details", "/admin/settings/details#tmdb-title", "posters plots ratings cast movie database api metadata"},
 	{"Fill in a provider's missing posters", "Settings, Film details", "/admin/settings/details#tmdb-pictures", "tmdb pictures artwork covers"},
 	{"This server", "Settings: its version, addresses and clock", "/admin/settings/server", "version update portal address url time zone uptime ffmpeg about"},
-	{"Backups", "Settings", "/admin/settings/backups", "copy restore database save download"},
+	{"Backups", "Settings", "/admin/settings/backups", "copy restore database save download schedule nightly weekly go back"},
 	{"Password", "Settings, Your sign-in", "/admin/settings/sign-in#password", "change login account administrator"},
 	{"Support bundle", "Settings, Help", "/admin/settings/help#support", "log logs report problem bug diagnostics"},
 	{"Requests Overscan did not understand", "Settings, Help", "/admin/settings/help#requests", "capture unknown stalker"},

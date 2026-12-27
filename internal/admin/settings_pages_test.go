@@ -95,6 +95,10 @@ func TestSettingsFormsComeBackToTheirPage(t *testing.T) {
 				if m[1] != "transcode" && m[1] != "server-transcode" {
 					t.Errorf("%s has the form %s", p.Path, m[1])
 				}
+			} else if p.Key == "backups" {
+				if m[1] != "backups" {
+					t.Errorf("%s has the form %s", p.Path, m[1])
+				}
 			} else if settingsForms[m[1]] != p.Key {
 				t.Errorf("%s has the form %s, which answers with %q", p.Path, m[1], settingsForms[m[1]])
 			}

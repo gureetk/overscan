@@ -2854,6 +2854,135 @@ paths:
         "403":
           $ref: "#/components/responses/CSRF"
 
+  /backups:
+    get:
+      tags: [server]
+      operationId: getBackups
+      summary: The database's backups
+      description: >-
+        The copies of the database in the backups folder, the newest first
+        (D198): those made in the admin and with `overscan backup`, on the
+        schedule (`backup_every` in the settings), before an upgrade and
+        before another was put back, and files that somebody put there.
+      responses:
+        "200":
+          description: The backups.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Backup"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [server]
+      operationId: makeBackup
+      summary: Back up now
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "201":
+          description: The new backup.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Backup"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "507":
+          $ref: "#/components/responses/NoRoom"
+  /backups/{file}:
+    parameters:
+      - $ref: "#/components/parameters/BackupFile"
+    get:
+      tags: [server]
+      operationId: downloadBackup
+      summary: Download a backup
+      description: >-
+        The file, an SQLite database. The addresses and logins of the sources
+        in it are sealed with the server's key file, which is not in it (D46).
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/vnd.sqlite3:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [server]
+      operationId: deleteBackup
+      summary: Delete a backup
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /backups/{file}/restore:
+    parameters:
+      - $ref: "#/components/parameters/BackupFile"
+    post:
+      tags: [server]
+      operationId: restoreBackup
+      summary: Go back to a backup
+      description: >-
+        The backup takes the database's place, and everything changed since
+        it was made is lost. The server first makes a backup of the database
+        as it is, then stops, which ends every stream, and starts again. Every
+        session has ended then: sign in with the password that the backup
+        has. If the backup cannot be opened, the database that was there comes
+        back.
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "202":
+          description: The backup, for which the server now starts again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Backup"
+        "400":
+          description: The file is not a backup of Overscan, or it is damaged (`not_a_backup`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: >-
+            A newer version of Overscan made it (`newer_backup`), or this
+            server cannot start itself again (`no_restart`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "507":
+          $ref: "#/components/responses/NoRoom"
   /settings:
     get:
       tags: [lineup]
@@ -2992,6 +3121,18 @@ paths:
                   description: >-
                     How many streams at once the server's graphics may
                     transcode, 0 for none (D148).
+                backup_every:
+                  type: string
+                  enum: [never, night, week]
+                  description: >-
+                    When the server backs the database up by itself (D198):
+                    every night or every Monday at four by its clock, or
+                    never.
+                backup_keep:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  description: How many of the backups that it makes by itself the server keeps.
       responses:
         "200":
           $ref: "#/components/responses/Settings"
@@ -5228,6 +5369,13 @@ paths:
 
 components:
   parameters:
+    BackupFile:
+      name: file
+      in: path
+      required: true
+      description: The backup's `file`.
+      schema:
+        type: string
     ID:
       name: id
       in: path
@@ -5307,6 +5455,26 @@ components:
         Every request that changes something sends it.
 
   schemas:
+    Backup:
+      type: object
+      required: [file, kind, made_at, size]
+      properties:
+        file:
+          type: string
+          description: Its file's name in the backups folder.
+        kind:
+          type: string
+          enum: [by_hand, scheduled, before_upgrade, before_restore, uploaded, other]
+          description: >-
+            What made it: the administrator, the schedule, an upgrade (D117),
+            another backup that was put back, a file sent in on the admin's
+            page, or `other` for a file that somebody put into the folder.
+        made_at:
+          type: string
+          format: date-time
+        size:
+          type: integer
+          description: In bytes.
     MovableChannel:
       type: object
       required: [id, source_id, name, category, xmltv_id]
@@ -8188,7 +8356,7 @@ components:
         application/json:
           schema:
             type: object
-            required: [repair_default, repair_hls, transcode_video, convert_sound, server_transcodes, adult_marks, radio_apart, tmdb_key_set, tmdb_language, recordings_cap, recordings_until, recordings_max_hours, timeshift_minutes, shared_tuner, outputs, outputs_anywhere, guide_placeholders, tmdb_pictures, logo_source, logo_placeholders, live_transcode, vod_transcode, gpu_transcodes]
+            required: [repair_default, repair_hls, transcode_video, convert_sound, server_transcodes, adult_marks, radio_apart, tmdb_key_set, tmdb_language, recordings_cap, recordings_until, recordings_max_hours, timeshift_minutes, shared_tuner, outputs, outputs_anywhere, guide_placeholders, tmdb_pictures, logo_source, logo_placeholders, live_transcode, vod_transcode, gpu_transcodes, backup_every, backup_keep]
             properties:
               repair_default:
                 type: boolean
@@ -8345,6 +8513,20 @@ components:
                   How many streams at once the server's graphics may transcode
                   (D148), apart from the number in software
                   (`transcode_video`); 0 for none. 2 at first.
+              backup_every:
+                type: string
+                enum: [never, night, week]
+                description: >-
+                  When the server backs the database up by itself (D198):
+                  every night or every Monday at four by its clock, or never,
+                  as at first.
+              backup_keep:
+                type: integer
+                minimum: 1
+                maximum: 100
+                description: >-
+                  How many of the backups that it makes by itself the server
+                  keeps. 7 at first.
     Graphics:
       description: What the server's graphics can do for ffmpeg, as the last test found.
       content:
@@ -8688,6 +8870,12 @@ components:
             $ref: "#/components/schemas/Error"
     Unauthenticated:
       description: There is no valid session (`unauthenticated`); sign in with `POST /session`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NoRoom:
+      description: The server's disk has no room for it (`no_room`).
       content:
         application/json:
           schema:

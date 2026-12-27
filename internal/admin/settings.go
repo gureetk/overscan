@@ -58,6 +58,8 @@ type apiSettings struct {
 	LiveTranscode    apiTranscode `json:"live_transcode"`
 	VODTranscode     apiTranscode `json:"vod_transcode"`
 	GPUTranscodes    int          `json:"gpu_transcodes"`
+	BackupEvery      string       `json:"backup_every"`
+	BackupKeep       int          `json:"backup_keep"`
 }
 
 func (a *Admin) apiSettings(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {
@@ -117,6 +119,11 @@ func (a *Admin) apiSettings(w http.ResponseWriter, r *http.Request, _ store.Admi
 	}
 	if err == nil {
 		v.LogoPlaceholders, err = a.store.LogoPlaceholders(ctx)
+	}
+	if err == nil {
+		var set store.BackupSchedule
+		set, err = a.store.BackupSchedule(ctx)
+		v.BackupEvery, v.BackupKeep = set.Every, set.Keep
 	}
 	if a.editAnswer(w, err) {
 		return
@@ -212,6 +219,10 @@ func (a *Admin) settingChange(ctx context.Context, name string, v json.RawMessag
 		return readSetting(v, logoSourceHint, checkLogoSource, a.setLogoSource)
 	case "logo_placeholders":
 		return readSetting(v, "logo_placeholders is true or false.", nil, a.setLogoPlaceholders)
+	case "backup_every":
+		return readSetting(v, `backup_every is "never", "night" or "week".`, checkBackupEvery, a.setBackupEvery)
+	case "backup_keep":
+		return readSetting(v, fmt.Sprintf("backup_keep is a whole number from 1 to %d.", store.MaxBackupKeep), checkBackupKeep, a.setBackupKeep)
 	case "guide_placeholders":
 		return readSetting(v, placeholdersHint, checkPlaceholders, a.setPlaceholders)
 	}

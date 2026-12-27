@@ -44,7 +44,7 @@ Nothing is needed: before the new version changes the database's schema, it copi
 
     /var/lib/overscan/backups/before-upgrade-20270115-093000-schema42.db
 
-The name says when the copy was made, in UTC, and which schema it has. Overscan keeps the newest three such copies and removes older ones; it never touches the copies that `overscan backup` makes. If the copy cannot be made, for example because the disk is full, the server does not start, and leaves the database as it was: free some room and start it again. An upgrade that leaves the schema as it was makes no copy.
+The name says when the copy was made, in UTC, and which schema it has. Overscan keeps the newest three such copies and removes older ones; it never touches those that you make. If the copy cannot be made, for example because the disk is full, the server does not start, and leaves the database as it was: free some room and start it again. An upgrade that leaves the schema as it was makes no copy.
 
 The copy holds the database only. Keep a copy of the key file apart from it, once, as [backup.md](backup.md) says, and copy the recordings folder yourself if you want to keep the recordings safe.
 
@@ -65,7 +65,7 @@ To go back to the version you had, in a Proxmox container or another Debian syst
 
 1. Stop the server: `systemctl stop overscan`.
 2. Put the older version's binary in place, from its unpacked archive: `install -m 0755 overscan /usr/local/bin/overscan`.
-3. Restore the copy made before the upgrade, the one whose name has the older version's schema, as [backup.md](backup.md) says under *Restoring*: put it in place of `overscan.db`, and remove `overscan.db-wal` and `overscan.db-shm`.
+3. Restore the copy made before the upgrade, the one whose name has the older version's schema, as [backup.md](backup.md) says under *Restoring by hand*: put it in place of `overscan.db`, and remove `overscan.db-wal` and `overscan.db-shm`.
 4. Start the server: `systemctl start overscan`.
 
 With Docker, restore the copy into the volume as [install-docker.md](install-docker.md) says, then run `docker compose up -d --build` in the older archive's folder, or set the older release's tag of the published image and run `docker compose up -d`.

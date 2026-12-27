@@ -258,6 +258,7 @@ func (a *Admin) needs(ctx context.Context, d homeData) ([]need, error) {
 		return nil, err
 	}
 	out = append(out, recordings...)
+	out = append(out, a.backupNeeds(d.Now)...)
 	guides, err := a.guideNeed(ctx, d.Now)
 	if err != nil {
 		return nil, err
@@ -438,6 +439,24 @@ func (a *Admin) guideNeed(ctx context.Context, now time.Time) ([]need, error) {
 		n.Text = "One of them has a likely match in a guide that you have."
 	}
 	return []need{n}, nil
+}
+
+// backupNeeds says that the last scheduled backup failed, or that a backup
+// was not put back (D198).
+func (a *Admin) backupNeeds(now time.Time) []need {
+	if a.copies == nil {
+		return nil
+	}
+	var out []need
+	if at, err := a.copies.Failed(); err != nil {
+		out = append(out, need{Title: "Overscan could not back itself up", Bad: true, Text: whenText(at, now) + ": " + backupTrouble(err),
+			Link: backupsPath, Open: "See the backups"})
+	}
+	if res := a.copies.Restored(); res != nil && res.Err != nil {
+		out = append(out, need{Title: "The backup was not put back", Bad: true, Text: "It could not be opened, so everything is as it was before.",
+			Link: backupsPath, Open: "See the backups"})
+	}
+	return out
 }
 
 // settingNeeds says which settings do nothing as things are: locks without a

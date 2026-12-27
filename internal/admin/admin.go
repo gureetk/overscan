@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"overscan.gureet.ca/internal/backups"
 	"overscan.gureet.ca/internal/routes"
 	"overscan.gureet.ca/internal/store"
 	"overscan.gureet.ca/internal/tmdb"
@@ -69,6 +70,8 @@ type Admin struct {
 	uploadLimit int64
 	uploadStall time.Duration // uploadStall, unless a test shortens it
 	undos       undoList      // the changes that can be undone (D197)
+	// copies keeps the database's backups (D198).
+	copies *backups.Keeper
 }
 
 // New returns the admin, which keeps its administrator and sessions in st.
@@ -253,6 +256,14 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/settings", a.page(a.settingsPage))
 	mux.Handle("GET /admin/settings/{page}", a.page(a.settingsPage))
 	mux.Handle("GET /admin/settings/converting", a.page(a.transcodingPage))
+	mux.Handle("GET "+backupsPath, a.page(a.withBackups(a.backupsPage)))
+	mux.Handle("POST "+backupsPath, a.page(a.withBackups(a.makeBackupForm)))
+	mux.Handle("POST "+backupsPath+"/schedule", a.page(a.withBackups(a.backupScheduleForm)))
+	mux.Handle("POST "+backupsPath+"/upload", a.uploadBackup())
+	mux.Handle("GET "+backupsPath+"/restarted", a.page(a.backupsRestarted))
+	mux.Handle("GET "+backupsPath+"/{file}", a.page(a.withBackups(a.backupPage)))
+	mux.Handle("GET "+backupsPath+"/{file}/download", a.page(a.withBackups(a.downloadBackup)))
+	mux.Handle("POST "+backupsPath+"/{file}/{action}", a.page(a.withBackups(a.backupAction)))
 	mux.Handle("POST /admin/settings/repair", a.page(a.repairForm))
 	mux.Handle("POST /admin/settings/repair-hls", a.page(a.repairHLSForm))
 	mux.Handle("POST /admin/settings/transcode", a.page(a.transcodeForm))
@@ -321,7 +332,7 @@ type view struct {
 // "content" for the layout.
 var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "tvguide", "lineup-new", "groups", "rules", "library", "shelves",
 	"source", "source-new", "source-login", "guides", "guide", "guide-new", "guide-channels", "logos", "pack", "pack-new", "logo-channels", "move", "categories",
-	"group-categories", "names", "capture", "settings", "recordings", "transcoding", "search",
+	"group-categories", "names", "capture", "settings", "backups", "backup", "backup-restarting", "recordings", "transcoding", "search",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
@@ -334,7 +345,7 @@ var pageParts = map[string][]string{"library": {"library-side"}, "shelves": {"li
 	"guides": {"sources-side"}, "guide": {"sources-side"}, "guide-new": {"sources-side"}, "guide-channels": {"sources-side"},
 	"logos": {"sources-side"}, "pack": {"sources-side"}, "pack-new": {"sources-side"}, "logo-channels": {"sources-side"},
 	"move": {"sources-side"}, "categories": {"sources-side"},
-	"settings": {"settings-side"}, "transcoding": {"settings-side"}, "capture": {"settings-side"}, "password": {"settings-side"}}
+	"settings": {"settings-side"}, "transcoding": {"settings-side"}, "backups": {"settings-side"}, "backup": {"settings-side"}, "backup-restarting": {"settings-side"}, "capture": {"settings-side"}, "password": {"settings-side"}}
 
 func (a *Admin) parsePages() map[string]*template.Template {
 	funcs := template.FuncMap{"asset": a.assetPath, "csrfHeaders": csrfHeaders, "ago": ago, "dict": dict, "count": count, "plural": plural, "initial": initial, "size": sizeText,

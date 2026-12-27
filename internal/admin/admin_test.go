@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"overscan.gureet.ca/internal/backups"
 	"overscan.gureet.ca/internal/secrets"
 	"overscan.gureet.ca/internal/store"
 )
@@ -32,16 +33,19 @@ type testAdmin struct {
 func newTestAdmin(t *testing.T) *testAdmin {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), store.FileName), log)
+	dir := t.TempDir()
+	st, err := store.Open(context.Background(), filepath.Join(dir, store.FileName), log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.UseKey(secrets.NewRandomBox())
+	box := secrets.NewRandomBox()
+	st.UseKey(box)
 	t.Cleanup(func() { _ = st.Close() })
 	ta := &testAdmin{t: t, st: st, clock: time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)}
 	ta.Admin = New(st, log, "test")
 	ta.params = cheap
 	ta.now = func() time.Time { return ta.clock }
+	ta.UseBackups(backups.New(st, log, dir, box))
 	ta.handler = ta.Handler()
 	return ta
 }
