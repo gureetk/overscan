@@ -38,6 +38,10 @@ type Account struct {
 	OutputProfile string
 	// Sources are the sources that its devices and players use (D114).
 	Sources Sources
+	// LoginUsed and LinksUsed are when a player last used its login, and the
+	// addresses of its playlist and guide (D190), as NoteUse says; zero if
+	// none has.
+	LoginUsed, LinksUsed time.Time
 }
 
 // Outputs are the outputs that an account may use (D102). Each starts off.
@@ -81,16 +85,16 @@ func (s *Store) Account(ctx context.Context, id int64) (Account, error) {
 // accountColumns are what scanAccount reads.
 const accountColumns = "id, name, lineup_id, expires_at, created_at, COALESCE(pin_hash, ''), COALESCE(theme_id, 0), " +
 	"COALESCE(username, ''), password_hash, token_hash IS NOT NULL, max_streams, output_m3u, output_xtream, output_profile, output_hls, " +
-	"sources_limited, (SELECT COALESCE(group_concat(source_id), '') FROM account_sources WHERE account_id = accounts.id)"
+	"login_used_at, links_used_at, sources_limited, (SELECT COALESCE(group_concat(source_id), '') FROM account_sources WHERE account_id = accounts.id)"
 
 // scanAccount reads a row of accountColumns.
 func scanAccount(row rowScanner) (Account, error) {
 	var a Account
-	var expires sql.NullString
+	var expires, login, links sql.NullString
 	var created, sources string
 	err := row.Scan(&a.ID, &a.Name, &a.LineupID, &expires, &created, &a.PINHash, &a.ThemeID,
 		&a.Username, &a.PasswordHash, &a.HasToken, &a.MaxStreams, &a.Outputs.M3U, &a.Outputs.Xtream, &a.OutputProfile,
-		&a.Outputs.HLS, &a.Sources.Only, &sources)
+		&a.Outputs.HLS, &login, &links, &a.Sources.Only, &sources)
 	if err != nil {
 		return Account{}, err
 	}
@@ -100,9 +104,14 @@ func scanAccount(row rowScanner) (Account, error) {
 	if a.CreatedAt, err = parseTime(created); err != nil {
 		return Account{}, err
 	}
-	if expires.Valid {
-		if a.ExpiresAt, err = parseTime(expires.String); err != nil {
-			return Account{}, err
+	for _, t := range []struct {
+		from sql.NullString
+		to   *time.Time
+	}{{expires, &a.ExpiresAt}, {login, &a.LoginUsed}, {links, &a.LinksUsed}} {
+		if t.from.Valid {
+			if *t.to, err = parseTime(t.from.String); err != nil {
+				return Account{}, err
+			}
 		}
 	}
 	return a, nil

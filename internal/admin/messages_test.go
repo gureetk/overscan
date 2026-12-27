@@ -28,28 +28,29 @@ func (ta *testAdmin) pairedBoxes() {
 	}
 }
 
-func TestMessagesOnTheDevicesPage(t *testing.T) {
+func TestMessagesPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
 	c, csrf := ta.signIn("correct horse")
 	hx := []string{"HX-Request", "true"}
 
-	if body := ta.do("GET", "/admin/devices", nil, c).Body.String(); !strings.Contains(body, "No box runs Overscan&#39;s page yet") &&
-		!strings.Contains(body, "No box runs Overscan's page yet") {
-		t.Error("with no box, the page does not say there is none to send to")
-	}
+	mustContain(t, "the page with no box", ta.do("GET", "/admin/messages", nil, c).Body.String(), "<h1>Message the TVs</h1>",
+		"No box runs Overscan's page yet, so there is none to send a message to.")
 	ta.pairedBoxes()
-	body := ta.do("GET", "/admin/devices", nil, c).Body.String()
+	body := ta.do("GET", "/admin/messages", nil, c).Body.String()
 	if !strings.Contains(body, `<option value="`+boxMAC+`">To Living room</option>`) || strings.Contains(body, `<option value="`+clientMAC+`"`) {
 		t.Error("the boxes to send to are not the paired box alone")
 	}
+	// A device's own link chooses it.
+	mustContain(t, "the page for one box", ta.do("GET", "/admin/messages?to="+url.QueryEscape(boxMAC), nil, c).Body.String(),
+		`<option value="`+boxMAC+`" selected>To Living room</option>`)
 
 	rec := ta.do("POST", "/admin/messages", url.Values{"csrf": {csrf}, "text": {"Dinner is ready.\r\nCome down."}}, c, hx...)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sent the message. Boxes show it within five minutes.") {
 		t.Fatalf("send: status %d", rec.Code)
 	}
 	body = rec.Body.String()
-	if !strings.Contains(body, `<p class="message-text">Dinner is ready.`+"\n"+`Come down.</p>`) || !strings.Contains(body, "To every box · sent just now · Waiting") {
+	if !strings.Contains(body, `<p class="message-text">Dinner is ready.`+"\n"+`Come down.</p>`) || !strings.Contains(body, "To every box, just now. Waiting") {
 		t.Error("the list does not show the message as sent")
 	}
 	list, err := ta.st.Messages(context.Background(), householdAccount, 10)
@@ -147,7 +148,7 @@ func TestMessagesToEveryAccount(t *testing.T) {
 	if _, err := ta.approveCode(ctx, "135791", sam.ID, "Sam's room"); err != nil {
 		t.Fatal(err)
 	}
-	page := ta.do("GET", "/admin/devices", nil, c).Body.String()
+	page := ta.do("GET", "/admin/messages", nil, c).Body.String()
 	mustContain(t, "the form", page, `To Living room (Household)</option>`, `To Sam&#39;s room (Sam)</option>`)
 
 	rec := ta.do("POST", "/admin/messages", url.Values{"csrf": {csrf}, "text": {"Dinner is ready."}, "to": {""}}, c, hx...)

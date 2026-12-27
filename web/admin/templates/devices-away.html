@@ -1,0 +1,38 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{define "content"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{template "people-choice" $d.Side}}
+<div class="page-top"><h1>Turned away</h1></div>
+{{template "alerts" .}}
+{{- if $d.Away}}
+<p class="lead">These get nothing, and do not ask again. Remove one to let it ask again.</p>
+<table class="list devices">
+  <thead><tr><th>Device</th><th>What it is</th><th>Last seen</th><th><span class="sr">Let it in, or remove it</span></th></tr></thead>
+  <tbody>
+  {{- range $d.Away}}
+    <tr>
+      <td class="who"><strong>{{.Name}}</strong>{{if .Label}} <span class="muted mac">{{.MAC}}</span>{{end}}</td>
+      <td class="what">{{if .Model}}{{.Model}}{{else}}<span class="muted">Unknown</span>{{end}}</td>
+      <td class="on">{{ago .LastSeen $d.Now}}</td>
+      <td class="right"><div class="row-buttons">
+        <form method="post" action="/admin/devices/{{.MAC}}/approve" hx-post="/admin/devices/{{.MAC}}/approve">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <input type="hidden" name="back" value="{{$d.View.URL}}">
+          {{- if .AccountID}}<input type="hidden" name="account" value="{{.AccountID}}">{{end}}
+          <button type="submit">Let it in</button>
+        </form>
+        <form method="post" action="/admin/devices/{{.MAC}}/remove" hx-post="/admin/devices/{{.MAC}}/remove">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <input type="hidden" name="back" value="{{$d.View.URL}}">
+          <button type="submit" class="quiet">Remove</button>
+        </form>
+      </div></td>
+    </tr>
+  {{- end}}
+  </tbody>
+</table>
+{{- else}}
+<p class="empty">Nothing is turned away.</p>
+{{- end}}
+{{end}}

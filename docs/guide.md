@@ -2,7 +2,7 @@
 
 What a household does with Overscan, task by task: where in the admin each is done, and which page says more. [trying-it.md](trying-it.md) walks through all of it in order, and [troubleshooting.md](troubleshooting.md) starts from what goes wrong.
 
-The admin is at `http://<server>:8080/admin/`. Its tabs are *Home*; *Channels*, with a playlist and its categories at the side; *Library*, with *Films* and *Series*; *Recordings*; *People*, with *Devices* and *Accounts*; *Sources*, with *Guides* and *Logos*; and *Settings*, whose pages are listed at its side. *Add* at the top adds a device, a person, a source, a guide or a channel of your own from anywhere. On a phone the tabs are along the bottom, the last three under *More*. Times are by the server's clock.
+The admin is at `http://<server>:8080/admin/`. Its tabs are *Home*; *Channels*, with a playlist and its categories at the side; *Library*, with *Films* and *Series*; *Recordings*; *People*, with everyone at the side and a page for each; *Sources*, with *Guides* and *Logos*; and *Settings*, whose pages are listed at its side. *Add* at the top adds a device, a person, a source, a guide or a channel of your own from anywhere. On a phone the tabs are along the bottom, the last three under *More*. Times are by the server's clock.
 
 *Home* starts with what needs you, each with what puts it right: a box that wants to join, with the code on its screen; a source that cannot be read, or whose subscription ends within two weeks; channels that do not start; a recording that failed; channels without a guide while a guide of yours has a likely match. Below it is what is on now, each TV with its channel's programmes along the hours, films with how much is left, and the recordings under way and soon to come, with *Stop* or *Call off* beside each; click where it comes from, such as *From main*, for what its stream holds and what is done to it. *Where it comes from* says when each source was read, what it brings and how many of its streams are in use (D189).
 
@@ -103,24 +103,25 @@ Click a channel to change it in the panel at the right, or tick several (*Select
 
 ## Add a box
 
-On the MAG box, set the portal to `http://<server>:8080/c/` and restart the portal. It shows a six-digit code: approve it on *Devices* (or `overscan devices approve <code>`). The box then shows Home, and comes back after a restart without another approval ([trying-it.md](trying-it.md), section 3).
+On the MAG box, set the portal to `http://<server>:8080/c/` and restart the portal. It shows a six-digit code: type it on *Add* → *A device*, and say whose the box is and what you call it (or `overscan devices approve <code>`). The box then shows Home, and comes back after a restart without another approval ([trying-it.md](trying-it.md), section 3).
 
-- **Profiles** for each person who watches, with their own favourites and resume points, and a PIN if you like: *Devices* → *Profiles*.
+- **Its page.** *People* lists each person's devices, with what each plays. Click one to rename it, give it to somebody else, choose the profile that it plays as, see what it can play, or take it away.
+- **Profiles** for those who share a TV, each with favourites and resume points of their own, and a PIN if you like: *Profiles*, on the page of the person whose boxes they are.
 - **The parental PIN** and locks: *Settings* → *Parental lock*, and the lock on a group, a channel, a shelf or a title.
-- **Messages** to one box or every box: *Devices* → *Messages*.
+- **Messages** to one box or every box: *People* → *Message the TVs*.
 - **A theme** for the boxes: *Settings* → *On the TV* ([themes.md](themes.md)).
 
 ## Add a Stalker app
 
-In the app, add a Stalker portal at `http://<server>:8080/stalker_portal/c/` with a MAC address of its own, never a box's. Its first connection is refused and waits for approval on *Devices* ([trying-it.md](trying-it.md), section 4; [compatibility.md](compatibility.md) for StbEmu, OTT Navigator and TiviMate).
+In the app, add a Stalker portal at `http://<server>:8080/stalker_portal/c/` with a MAC address of its own, never a box's. Its first connection is refused, and it then waits to join on *Add* → *A device* ([trying-it.md](trying-it.md), section 4; [compatibility.md](compatibility.md) for StbEmu, OTT Navigator and TiviMate).
 
-## Serve players
+## Add a TV app
 
-VLC, Kodi, TiviMate and other players read an account's M3U playlist and XMLTV guide, or sign in with an account's Xtream login. Everything starts off: turn on *Accounts* → *Outputs for players*, then, on the account's page, its *Playlist and guide* or its *Login for players* ([outputs.md](outputs.md)). Players are answered on your own networks only, unless you choose otherwise.
+VLC, Kodi, TiviMate and other apps sign in with a person's login, as to an Xtream server, or read a playlist and a guide at that person's links. *Add* → *A device* → *A TV app* makes both, with a password to copy; the same is on the person's page, under *For a TV app*, with when each was last used ([outputs.md](outputs.md)). TV apps are off at first: *Let TV apps in* turns them on for everyone. They are let in from your own networks only, unless you choose otherwise in *People* → *TV apps*.
 
-## Give people accounts
+## Add a person
 
-*Accounts* → *Add an account*, which opens the new account's page, then move their devices to it on *Devices*. Each account has a page of its own, opened from the list, for a limit on the streams it plays at once, the lineup it sees, the sources it uses, an end date, a parental PIN, a theme, how its live channels are sent (*Live streams*), and its own playlist and login for players.
+*Add* → *A person* opens the new person's page. Give them a device that is there already with *Whose*, in its panel, or say *Someone new* as you let a box in. Under *What they get*, their page has the playlist and the sources that they get, how many streams they play at once, how live channels are sent, a PIN, the last day that they play (*Until*), and how Overscan looks on their boxes (*TV pages*). The API and the command line call a person an account.
 
 ## Record and pause
 
@@ -146,7 +147,7 @@ The films and series of Xtream servers, Stalker portals, Jellyfin, Plex and fold
 
 - **Make one:** *Own channels* → *Make a channel*, with a name, a number, a transcoding profile and its pictures a second; then, on its page, add films, series, seasons, episodes or shelves, in the order they should play.
 - **Its guide** is its schedule, a week ahead, in every output: the box's guide, Stalker clients, the XMLTV guides and the Xtream login.
-- **Accounts with only some sources** see such channels when *overscan* is ticked on their page, and play one when the sources of what it plays are ticked too.
+- **People with only some sources** see such channels when *overscan* is ticked on their page, and play one when the sources of what it plays are ticked too.
 - **Each channel watched takes one transcode,** however many screens watch it: *Settings* → *Converting* → *Conversions at once, on the processor*, or the graphics.
 
 ## Back up, upgrade, go back, remove

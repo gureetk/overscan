@@ -64,7 +64,8 @@ func playersOf(accountID int64, outputs ...string) func(hub.Player) bool {
 	}
 }
 
-// outputsForm sets the outputs' switches from the Accounts page.
+// outputsForm sets which TV apps are let in, from the page about them or a
+// person's.
 func (a *Admin) outputsForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx := r.Context()
 	var err error
@@ -73,22 +74,22 @@ func (a *Admin) outputsForm(w http.ResponseWriter, r *http.Request, s store.Admi
 	case "on":
 		on := r.PostFormValue("on") != ""
 		if err = a.setOutputsOn(ctx, on); err == nil {
-			notice = "The outputs are off: players get nothing from them."
+			notice = "TV apps get nothing now. Boxes play as before."
 			if on {
-				notice = "The outputs are on: the players of each account whose playlist or Xtream login is on can use them."
+				notice = "TV apps are let in now, with a person's login or links."
 			}
 		}
 	case "anywhere":
 		on := r.PostFormValue("on") != ""
 		if err = a.setOutputsAnywhere(ctx, on); err == nil {
-			notice = "The outputs answer players on this server's own networks only."
+			notice = "TV apps are let in from your own network only."
 			if on {
-				notice = "The outputs answer players from any address. Keep the server behind a VPN or a proxy with TLS."
+				notice = "TV apps are let in from anywhere. Keep the server behind a VPN or a proxy with TLS."
 			}
 		}
 	default:
 		a.notFound(w, r)
 		return
 	}
-	a.accountsDone(w, r, s, err, notice, accountsData{})
+	a.peopleDone(w, r, s, peopleBack(r, peopleView{Page: pageApps}), err, notice, peopleTyped{Part: "apps"})
 }

@@ -183,7 +183,7 @@ func (a *Admin) profileAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		account := int64(householdAccount)
 		if v := r.PostFormValue("account"); v != "" {
 			if account, err = strconv.ParseInt(v, 10, 64); err != nil {
-				err = badDevice(http.StatusBadRequest, "no_such_account", "Choose an account.")
+				err = badDevice(http.StatusBadRequest, "bad_account", "Choose whose profile it is.")
 				break
 			}
 		}
@@ -213,7 +213,11 @@ func (a *Admin) profileAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		a.notFound(w, r)
 		return
 	}
-	a.devicesDone(w, r, s, err, notice, devicesData{ProfileName: truncate(strings.TrimSpace(r.PostFormValue("name")), 400)})
+	typed := peopleTyped{Part: "profiles"}
+	if action == "" {
+		typed.Name = truncate(strings.TrimSpace(r.PostFormValue("name")), 400)
+	}
+	a.peopleDone(w, r, s, peopleBack(r, peopleView{Page: pagePerson, Person: householdAccount}), err, notice, typed)
 }
 
 // The API.

@@ -33,8 +33,8 @@
     <details class="popover">
       <summary class="button">{{template "i-plus"}}<span class="words">Add</span></summary>
       <div class="menu choices">
-        <a href="/admin/devices#pair-title">A device<small>A TV box, or an app on a phone or TV</small></a>
-        <a href="/admin/accounts#add-account">A person<small>With their own channels and limits</small></a>
+        <a href="/admin/devices/new">A device<small>A TV box, or an app on a phone or TV</small></a>
+        <a href="/admin/accounts/new">A person<small>With their own channels and limits</small></a>
         <a href="/admin/sources#add-source">A source<small>Channels, films and series</small></a>
         <a href="/admin/guides#add-guide">A guide<small>What is on, for channels whose source does not say</small></a>
         <a href="/admin/channels#add-own">A channel of your own<small>From films, series and recordings you have</small></a>
@@ -42,7 +42,7 @@
     </details>
   </div>
 </header>
-<div id="app" class="app{{if .Index}} at-index{{else}} at-page{{end}}"{{if .InTab "channels"}} hx-target="#app" hx-select="#app" hx-swap="outerHTML"{{end}}>
+<div id="app" class="app{{if .Index}} at-index{{else}} at-page{{end}}"{{if or (.InTab "channels") (.InTab "people")}} hx-target="#app" hx-select="#app" hx-swap="outerHTML"{{end}}{{if .InTab "people"}} hx-select-oob="#nav-people,#tab-people"{{end}}>
 {{- block "side" .}}{{end}}
 <main class="page" id="main">
 <div class="page-inner">
@@ -82,14 +82,14 @@
 {{end}}
 
 {{/* The tab of those who watch, which says how many devices wait to be let in. */}}
-{{define "nav-people"}}<a id="nav-people" href="/admin/devices"{{if .InTab "people"}} aria-current="page"{{end}}>People{{template "pending" .}}</a>{{end}}
+{{define "nav-people"}}<a id="nav-people" href="/admin/accounts/1"{{if .InTab "people"}} aria-current="page"{{end}}>People{{template "pending" .}}</a>{{end}}
 
-{{define "tab-people"}}<a id="tab-people" href="/admin/devices"{{if .InTab "people"}} aria-current="page"{{end}}>{{template "i-user"}}{{template "pending" .}}People</a>{{end}}
+{{define "tab-people"}}<a id="tab-people" href="/admin/accounts/1"{{if .InTab "people"}} aria-current="page"{{end}}>{{template "i-user"}}{{template "pending" .}}People</a>{{end}}
 
 {{/* The links again, for htmx to put in place of the bar's and the tabs' when part of a page is refreshed. */}}
-{{define "nav-people-oob"}}<a id="nav-people" hx-swap-oob="true" href="/admin/devices"{{if .InTab "people"}} aria-current="page"{{end}}>People{{template "pending" .}}</a><a id="tab-people" hx-swap-oob="true" href="/admin/devices"{{if .InTab "people"}} aria-current="page"{{end}}>{{template "i-user"}}{{template "pending" .}}People</a>{{end}}
+{{define "nav-people-oob"}}<a id="nav-people" hx-swap-oob="true" href="/admin/accounts/1"{{if .InTab "people"}} aria-current="page"{{end}}>People{{template "pending" .}}</a><a id="tab-people" hx-swap-oob="true" href="/admin/accounts/1"{{if .InTab "people"}} aria-current="page"{{end}}>{{template "i-user"}}{{template "pending" .}}People</a>{{end}}
 
-{{define "pending"}}{{if .Pending}}<b class="count" title="{{.Pending}} waiting for approval">{{.Pending}}</b>{{end}}{{end}}
+{{define "pending"}}{{if .Pending}}<b class="count" title="{{.Pending}} waiting to join">{{.Pending}}</b>{{end}}{{end}}
 
 {{/* The pages of a tab that has no list of them at its side. */}}
 {{define "views"}}

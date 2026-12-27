@@ -1,0 +1,48 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Messages to the TVs (D96): sending one, and the last sent. */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $m := $d.Messages}}
+{{- $csrf := .Session.CSRFToken}}
+{{template "people-choice" $d.Side}}
+<div class="page-top"><h1>Message the TVs</h1></div>
+{{template "alerts" .}}
+<p class="lead">A message shows on the TV over whatever plays, within five minutes, until someone presses OK. TV apps get none.</p>
+{{- if $m.Boxes}}
+<form method="post" action="/admin/messages" hx-post="/admin/messages" class="message-form">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <textarea name="text" rows="3" maxlength="500" placeholder="Such as: Dinner is ready." aria-label="Message" required>{{$d.Typed.Message}}</textarea>
+  <div class="row-form">
+    <select name="to" aria-label="Send it to">
+      <option value="">To every box</option>
+      {{- range $m.Boxes}}
+      <option value="{{.MAC}}"{{if eq .MAC $m.To}} selected{{end}}>To {{.Name}}{{if gt (len $d.Accounts) 1}} ({{.Account}}){{end}}</option>
+      {{- end}}
+    </select>
+    <button class="primary" type="submit">Send</button>
+  </div>
+</form>
+{{- else}}
+<p class="empty">No box runs Overscan's page yet, so there is none to send a message to.</p>
+{{- end}}
+{{- if $m.Sent}}
+<section aria-labelledby="sent-title">
+<h2 id="sent-title">Sent</h2>
+<ul class="messages">
+  {{- range $m.Sent}}
+  <li>
+    <p class="message-text">{{.Text}}</p>
+    <div class="message-foot">
+      <span class="muted">{{.To}}, {{ago .SentAt .Now}}. {{.Status}}.</span>
+      <form method="post" action="/admin/messages/{{.ID}}/delete" hx-post="/admin/messages/{{.ID}}/delete">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <button type="submit" class="small quiet">Delete</button>
+      </form>
+    </div>
+  </li>
+  {{- end}}
+</ul>
+<p class="hint">A box that has not shown a message within a week never will.</p>
+</section>
+{{- end}}
+{{end}}

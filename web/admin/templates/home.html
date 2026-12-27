@@ -15,7 +15,7 @@
   {{- range $d.Waiting}}
     <li>
       <div class="need-text">
-        <strong>{{if eq .Asks "replace"}}{{with .Label}}{{.}}{{else}}A paired box{{end}} asks to pair again{{else if eq .Asks "pair"}}A box asks to be paired under the address of {{with .Label}}{{.}}{{else}}a TV app that is let in{{end}}{{else if .PairingCode}}A new box wants to join{{else}}A TV app wants to join{{end}}</strong>
+        <strong>{{.JoinTitle}}</strong>
         {{- if .PairingCode}}
         <span>{{with .Model}}A {{.}} is showing{{else}}It is showing{{end}} <b class="code">{{.Code}}</b> on its TV, and asked to pair {{ago .PairingAt $d.Now}}. Check that the number matches before you let it in.</span>
         {{- else}}
@@ -74,7 +74,7 @@
 <section class="at-home" aria-labelledby="on-title">
   <div class="section-head">
     <h2 id="on-title">On now, at home</h2>
-    <a href="/admin/devices#messages">Send a message to the TVs</a>
+    <a href="/admin/messages">Send a message to the TVs</a>
   </div>
   {{- if $d.On}}
   <div class="hours" aria-hidden="true">

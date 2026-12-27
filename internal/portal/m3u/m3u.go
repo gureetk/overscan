@@ -94,6 +94,9 @@ func (o *Output) account(w http.ResponseWriter, r *http.Request, token string) (
 		(&output.Refusal{Status: http.StatusForbidden, Text: "This account has ended."}).Refuse(w)
 		return store.Account{}, false
 	}
+	if err := o.store.NoteAccountUse(ctx, acct, true, o.now()); err != nil {
+		o.log.Warn("cannot note that a playlist was used", "account", acct.Name, "error", err)
+	}
 	return acct, true
 }
 

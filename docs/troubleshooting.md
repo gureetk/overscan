@@ -40,22 +40,22 @@ What to check when something goes wrong, by what you see. [guide.md](guide.md) s
 
 ## Boxes and Stalker apps
 
-**A box shows *Waiting for approval* with a code.** Approve it on *Devices*, or with `overscan devices approve <code>`. A new box that does not appear there may be behind a full list: at most 100 devices wait at a time, and the box then says so in place of a code. Remove or block those that should not wait, or approve the box's MAC address, and the box shows its code to approve.
+**A box shows *Waiting for approval* with a code.** Type the code on *Add* → *A device* in the admin, or run `overscan devices approve <code>`. A new box that does not appear there may be behind a full list: at most 100 devices wait at a time, and the box then says so in place of a code. Turn away those that should not wait, or let in the box's MAC address under *It shows no digits*, and the box shows its code.
 
-**A box shows *Waiting for approval* without a code, and says that a request to pair under its MAC address waits already.** That request is kept for five minutes. It is the box's own if the box was restarted, or lost the server's answer, before it had kept its secret; otherwise another device asked under the same MAC address. If *Devices* shows a code that no box of yours shows, do not approve it. The box gets a code of its own within a few minutes, or at once after you remove the waiting device on *Devices*.
+**A box shows *Waiting for approval* without a code, and says that a request to pair under its MAC address waits already.** That request is kept for five minutes. It is the box's own if the box was restarted, or lost the server's answer, before it had kept its secret; otherwise another device asked under the same MAC address. If the admin shows a code that no box of yours shows, do not let it in. The box gets a code of its own within a few minutes, or at once after `overscan devices remove <MAC>`.
 
-**A box that was approved by its MAC address shows a code.** Approving a MAC address is for Stalker clients, and pairs nothing. Approve the code that the box shows. A box that was paired by mistake, or in place of a Stalker client, is unpaired on *Devices*, or with `overscan devices unpair <MAC>`. The device then waits for approval again: approve the code that the right box shows, or the MAC address for a Stalker client. What the unpaired box plays stops.
+**A box that was approved by its MAC address shows a code.** Approving a MAC address is for Stalker clients, and pairs nothing. Let in the code that the box shows. A box that was paired by mistake, or in place of a Stalker client, is unpaired with *Take it away* → *Ask for its code again*, in its panel on its person's page, or with `overscan devices unpair <MAC>`. The device then waits for approval again: approve the code that the right box shows, or the MAC address for a Stalker client. What the unpaired box plays stops.
 
-**A box shows *This box is blocked*.** It was blocked on *Devices*: approve it again there.
+**A box shows *This box is blocked*.** It was turned away: let it in again on *People* → *Turned away*.
 
-**A box shows *This account has ended*.** Its account's end date has passed: change it or remove it on *Accounts*.
+**A box shows *This account has ended*.** The end date of the person whose it is has passed: change it or remove it on their page in *People*, at *Until*.
 
-**A Stalker app cannot connect.** Its first connection waits for approval on *Devices*. It needs a MAC address of its own: the Stalker API refuses the MAC address of a box paired with Overscan's page.
+**A Stalker app cannot connect.** It waits to join, once it has tried to connect: let it in on *Add* → *A device*. It needs a MAC address of its own: the Stalker API refuses the MAC address of a box paired with Overscan's page.
 
 **A channel does not play.** The box says why. A channel that is missing altogether may be hidden, in a group that is hidden, in another lineup, or from a source that the account does not use (*Sources* on its page).
 
 - *All connections to this source are in use.*: the source plays as many streams as its *Streams at once* allows, and Overscan never goes over it. The log says `stream refused: the source is at its connection limit`. *Home* says how many of each source's streams are in use, and *On now, at home* there what holds them, and *Stop* ends a stream that a forgotten player holds. Stop a stream elsewhere, or turn on *Settings* → *Playback* → *One stream for boxes on the same channel* if screens watch the same channel.
-- *This account plays as many streams at once as it may. Stop one elsewhere first.*: the account's limit, on its page on *Accounts*. The log says `stream refused: the account plays as many streams as it may`.
+- *This account plays as many streams at once as it may. Stop one elsewhere first.*: the limit of the person whose it is, at *Streams* on their page in *People*. The log says `stream refused: the account plays as many streams as it may`.
 - A film that was paused, or a past programme, does not go on: while it was stopped it held no connection, and another stream has taken its place since. The log says `a stream that had stopped cannot go on`, with the limit that is full. It goes on from where it was once a stream elsewhere stops. A player that pauses by no longer reading, for more than a minute, loses its connection to the server, since the server ends a request whose player has taken nothing for a minute (D172); it goes on by asking again, which needs a place.
 - Nothing plays, or the picture stays black: the log says `a stream's source refused it` with what the source answered, or `cannot reach a stream`. A channel can have backups that play when its own stream cannot start. `overscan debug channel <number>` checks the channel from the server ([trying-it.md](trying-it.md), section 6).
 
@@ -88,7 +88,7 @@ What to check when something goes wrong, by what you see. [guide.md](guide.md) s
 
 ## Players
 
-**A player gets *404 page not found* for its playlist or login.** The outputs are off: *Accounts* → *Outputs for players*, and the account's own *Playlist and guide* or its login. New addresses from *Make new addresses* replace the old ones, which then answer 404.
+**A player gets *404 page not found* for its playlist or login.** TV apps are off, for everyone at *People* → *TV apps*, or for that person: *Can sign in* and *Links work*, on their page. *Make new links* replaces the old ones, which then answer 404.
 
 **A player gets *403*: *Overscan's outputs answer players on its own networks only.*** The player is not on your own networks, or comes through a reverse proxy that names no client. Away from home, connect through a VPN into your home network; behind a reverse proxy, name it in `trusted_proxies` ([outputs.md](outputs.md), D119).
 

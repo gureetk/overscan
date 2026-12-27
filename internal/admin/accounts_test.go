@@ -32,35 +32,32 @@ func (ta *testAdmin) accountsByName() map[string]store.Account {
 	return out
 }
 
-// The Accounts page lists the accounts and adds one; each account's own
-// page gives it a login, a limit, an end date and a PIN, and removes it
-// once no device is approved for it (D102).
-func TestAccountsPage(t *testing.T) {
+// Each person has a page, which gives them a login, a limit, an end date and
+// a PIN, and removes them once no device is theirs (D102, D190).
+func TestPeoplePages(t *testing.T) {
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
 	c, csrf := ta.signIn("correct horse")
 	hx := []string{"HX-Request", "true"}
 
-	rec := ta.do("GET", "/admin/accounts", nil, c)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<a class="account-link" href="/admin/accounts/1">Household</a>`) ||
-		!strings.Contains(rec.Body.String(), `href="/admin/accounts" aria-current="page"`) {
+	// The household's page has no way to remove it.
+	rec := ta.do("GET", "/admin/accounts/1", nil, c)
+	if rec.Code != http.StatusOK {
 		t.Fatalf("the page: status %d", rec.Code)
 	}
-	// The household's own page has no way to remove it.
-	rec = ta.do("GET", "/admin/accounts/1", nil, c)
-	if page := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(page, "<h1>Household</h1>") ||
-		!strings.Contains(page, `href="/admin/accounts" aria-current="page"`) || strings.Contains(page, "Remove the account") {
-		t.Errorf("the household's page: status %d", rec.Code)
-	}
-	for _, path := range []string{"/admin/accounts/99", "/admin/accounts/one"} {
+	mustContain(t, "the household's page", rec.Body.String(), "<h1>Household</h1>", `<a href="/admin/accounts/1" aria-current="page"><span class="side-name">Household</span>`,
+		`<a id="nav-people" href="/admin/accounts/1" aria-current="page">People</a>`, "No devices yet.")
+	mustNotContain(t, "the household's page", rec.Body.String(), "/admin/accounts/1/remove")
+	for _, path := range []string{"/admin/accounts/99", "/admin/accounts/one", "/admin/accounts/0", "/admin/accounts/-1"} {
 		if rec := ta.do("GET", path, nil, c); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d", path, rec.Code)
 		}
 	}
 
-	// A new account's page opens, saying that it was added.
+	// The page of someone new opens, saying that they were added.
+	mustContain(t, "the page that adds one", ta.do("GET", "/admin/accounts/new", nil, c).Body.String(), "<h1>Add a person</h1>", `action="/admin/accounts"`)
 	rec = ta.do("POST", "/admin/accounts", url.Values{"csrf": {csrf}, "name": {"Sam"}}, c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Added the account Sam.") || !strings.Contains(rec.Body.String(), "<h1>Sam</h1>") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Added Sam.") || !strings.Contains(rec.Body.String(), "<h1>Sam</h1>") {
 		t.Fatalf("add: status %d", rec.Code)
 	}
 	sam, ok := ta.accountsByName()["Sam"]
@@ -72,7 +69,7 @@ func TestAccountsPage(t *testing.T) {
 		t.Errorf("the address after adding: %q, want %q", got, path)
 	}
 	if rec := ta.do("POST", "/admin/accounts", url.Values{"csrf": {csrf}, "name": {"sam"}}, c, hx...); rec.Code != http.StatusBadRequest ||
-		!strings.Contains(rec.Body.String(), `value="sam"`) {
+		!strings.Contains(rec.Body.String(), `value="sam"`) || !strings.Contains(rec.Body.String(), "is not somebody else&#39;s") {
 		t.Errorf("a second Sam: status %d", rec.Code)
 	}
 	// Without htmx, the browser goes to the new page, and back to it after
@@ -96,16 +93,16 @@ func TestAccountsPage(t *testing.T) {
 	}{
 		{"login", url.Values{"username": {"sam"}, "password": {"short"}}, http.StatusBadRequest, "at least 8 characters"},
 		{"login", url.Values{"username": {"sam"}, "password": {"has spaces in it"}}, http.StatusBadRequest, "letters without accents"},
-		{"login", url.Values{"username": {"sam"}, "password": {"correct-horse"}}, http.StatusOK, "Saved the login of Sam: sam."},
+		{"login", url.Values{"username": {"sam"}, "password": {"correct-horse"}}, http.StatusOK, "Saved the login of Sam. Copy the password now: Overscan does not show it again."},
 		{"login", url.Values{"username": {"sam two"}}, http.StatusBadRequest, "A username has"},
-		{"streams", url.Values{"streams": {"2"}}, http.StatusOK, "Sam plays 2 streams at once now."},
-		{"streams", url.Values{"streams": {"0"}}, http.StatusOK, "Sam plays any number of streams at once now."},
+		{"streams", url.Values{"streams": {"2"}}, http.StatusOK, "Sam can play 2 streams at once now."},
+		{"streams", url.Values{"streams": {"0"}}, http.StatusOK, "Sam can play any number of streams at once now."},
 		{"streams", url.Values{"streams": {"101"}}, http.StatusBadRequest, "streams at once"},
 		{"expiry", url.Values{"date": {"2026-12-31"}}, http.StatusOK, "Sam plays until the end of 31 December 2026."},
 		{"expiry", url.Values{"date": {"31/12/2026"}}, http.StatusBadRequest, "as a day"},
 		{"pin", url.Values{"pin": {"12"}}, http.StatusBadRequest, "4 to 8 digits"},
-		{"pin", url.Values{"pin": {"2468"}}, http.StatusOK, "Set the parental PIN of Sam."},
-		{"rename", url.Values{"name": {"Sam and Kim"}}, http.StatusOK, "Renamed the account Sam and Kim."},
+		{"pin", url.Values{"pin": {"2468"}}, http.StatusOK, "Set the PIN of Sam."},
+		{"rename", url.Values{"name": {"Sam and Kim"}}, http.StatusOK, "The name is Sam and Kim now."},
 	} {
 		step.form.Set("csrf", csrf)
 		rec := ta.do("POST", path+step.action, step.form, c, hx...)
@@ -123,7 +120,7 @@ func TestAccountsPage(t *testing.T) {
 
 	// The household's login cannot take Sam's username.
 	rec = ta.do("POST", "/admin/accounts/1/login", url.Values{"csrf": {csrf}, "username": {"SAM"}, "password": {"another-one"}}, c, hx...)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another account has this username.") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Someone else has this user name.") {
 		t.Errorf("a taken username: status %d", rec.Code)
 	}
 
@@ -133,20 +130,21 @@ func TestAccountsPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = ta.do("POST", path+"remove", url.Values{"csrf": {csrf}}, c, hx...)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "move them to another account") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "give those to someone else") {
 		t.Errorf("remove with a device: status %d", rec.Code)
 	}
-	rec = ta.do("POST", "/admin/devices/"+boxMAC+"/account", url.Values{"csrf": {csrf}, "account": {"1"}}, c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Den ("+boxMAC+") belongs to Household now") {
+	rec = ta.do("POST", "/admin/devices/"+boxMAC+"/save", url.Values{"csrf": {csrf}, "back": {strings.TrimSuffix(path, "/") + "?device=" + url.QueryEscape(boxMAC)},
+		"label": {"Den"}, "account": {"1"}}, c, hx...)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Den ("+boxMAC+") is with Household now") || strings.Contains(rec.Body.String(), `class="drawer`) {
 		t.Errorf("move the box: status %d", rec.Code)
 	}
 	if d := ta.device(boxMAC); d.AccountID != householdAccount {
 		t.Errorf("the box's account: %d", d.AccountID)
 	}
-	// Once it is removed, the Accounts page says so.
+	// Once they are removed, the household's page says so.
 	rec = ta.do("POST", path+"remove", url.Values{"csrf": {csrf}}, c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Removed the account Sam and Kim") ||
-		rec.Header().Get("HX-Push-Url") != "/admin/accounts" {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Removed Sam and Kim.") ||
+		rec.Header().Get("HX-Push-Url") != "/admin/accounts/1" {
 		t.Errorf("remove: status %d, to %q", rec.Code, rec.Header().Get("HX-Push-Url"))
 	}
 	if _, ok := ta.accountsByName()["Sam and Kim"]; ok {
@@ -154,12 +152,12 @@ func TestAccountsPage(t *testing.T) {
 	}
 	// A form of its page, open in another tab, finds it gone.
 	rec = ta.do("POST", path+"pin", url.Values{"csrf": {csrf}, "pin": {"1357"}}, c, hx...)
-	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "There is no such account.") ||
-		!strings.Contains(rec.Body.String(), "<h1>Accounts</h1>") {
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "There is no such person any more.") ||
+		!strings.Contains(rec.Body.String(), "<h1>Household</h1>") {
 		t.Errorf("a removed account's form: status %d", rec.Code)
 	}
 	rec = ta.do("POST", fmt.Sprintf("/admin/accounts/%d/remove", kim.ID), url.Values{"csrf": {csrf}}, c)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/accounts" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/accounts/1" {
 		t.Errorf("remove without htmx: status %d, to %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if rec := ta.do("POST", "/admin/accounts/1/remove", url.Values{"csrf": {csrf}}, c, hx...); rec.Code != http.StatusConflict {
@@ -170,14 +168,38 @@ func TestAccountsPage(t *testing.T) {
 	}
 }
 
-// What came of a form shows once, in the form's own part of an account's
-// page, or at the top for a form whose part the page does not show.
-func TestAccountPageSaysWhereItChanged(t *testing.T) {
+// A person is added with a playlist of their own, or not at all.
+func TestAddAPersonWithAPlaylist(t *testing.T) {
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
 	c, csrf := ta.signIn("correct horse")
-	part := func(page, id string) string {
-		start := strings.Index(page, `<section class="panel" id="`+id+`"`)
+	mustNotContain(t, "with one playlist", ta.do("GET", "/admin/accounts/new", nil, c).Body.String(), `name="lineup"`)
+	kids, err := ta.st.CopyLineup(context.Background(), store.DefaultLineupID, "Kids")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "with two", ta.do("GET", "/admin/accounts/new", nil, c).Body.String(), fmt.Sprintf(`<option value="%d">Kids</option>`, kids))
+	add := func(name, lineup string) int {
+		t.Helper()
+		return ta.do("POST", "/admin/accounts", url.Values{"csrf": {csrf}, "name": {name}, "lineup": {lineup}}, c, "HX-Request", "true").Code
+	}
+	if status := add("Sam", "999"); status == http.StatusOK || len(ta.accountsByName()) != 1 {
+		t.Errorf("a playlist that is not there: status %d, %v", status, ta.accountsByName())
+	}
+	if status := add("Sam", fmt.Sprint(kids)); status != http.StatusOK || ta.accountsByName()["Sam"].LineupID != kids {
+		t.Errorf("status %d, %+v", status, ta.accountsByName()["Sam"])
+	}
+}
+
+// What came of a form shows once, in the form's own part of a person's
+// page, or at its top.
+func TestPersonPageSaysWhereItChanged(t *testing.T) {
+	ta := newTestAdmin(t)
+	ta.setPassword("correct horse")
+	c, csrf := ta.signIn("correct horse")
+	parts := map[string]string{"get": "get-title", "apps": "app-title", "profiles": "profiles-title"}
+	part := func(page, title string) string {
+		start := strings.Index(page, `<section aria-labelledby="`+title+`"`)
 		if start < 0 {
 			return ""
 		}
@@ -190,28 +212,38 @@ func TestAccountPageSaysWhereItChanged(t *testing.T) {
 		part   string // "" for the top, before the first part
 		says   string
 	}{
-		{"pin", url.Values{"pin": {"2468"}}, http.StatusOK, "account-pin", "Set the parental PIN of Household."},
-		{"pin", url.Values{"pin": {"12"}}, http.StatusBadRequest, "account-pin", "A PIN has 4 to 8 digits."},
-		{"streams", url.Values{"streams": {"2"}}, http.StatusOK, "account-watching", "Household plays 2 streams at once now."},
-		{"expiry", url.Values{"date": {"2027-12-31"}}, http.StatusOK, "account-end", "Household plays until the end of 31 December 2027."},
-		{"login", url.Values{"username": {"home"}, "password": {"short"}}, http.StatusBadRequest, "account-login", "at least 8 characters"},
-		{"playlist", url.Values{"on": {"1"}}, http.StatusOK, "account-playlist", "can read its playlist and guide"},
-		{"rename", url.Values{"name": {"Home"}}, http.StatusOK, "", "Renamed the account Home."},
-		// The page has no part for these: there are no themes, and the
-		// household's account cannot be removed.
-		{"theme", url.Values{"theme": {"7"}}, http.StatusNotFound, "", "There is no such theme."},
-		{"remove", url.Values{}, http.StatusConflict, "", "The household&#39;s account cannot be removed."},
+		{"pin", url.Values{"pin": {"2468"}}, http.StatusOK, "get", "Set the PIN of Household."},
+		{"pin", url.Values{"pin": {"12"}}, http.StatusBadRequest, "get", "A PIN has 4 to 8 digits."},
+		{"streams", url.Values{"streams": {"2"}}, http.StatusOK, "get", "Household can play 2 streams at once now."},
+		{"expiry", url.Values{"date": {"2027-12-31"}}, http.StatusOK, "get", "Household plays until the end of 31 December 2027."},
+		{"theme", url.Values{"theme": {"7"}}, http.StatusNotFound, "get", "There is no such theme."},
+		{"login", url.Values{"username": {"home"}, "password": {"short"}}, http.StatusBadRequest, "apps", "at least 8 characters"},
+		{"playlist", url.Values{"on": {"1"}}, http.StatusOK, "apps", "TV apps can use the links of Household now."},
+		{"rename", url.Values{"name": {"Home"}}, http.StatusOK, "", "The name is Home now."},
+		{"remove", url.Values{}, http.StatusConflict, "", "The first person cannot be removed."},
 	} {
 		step.form.Set("csrf", csrf)
 		rec := ta.do("POST", "/admin/accounts/1/"+step.action, step.form, c, "HX-Request", "true")
 		page := rec.Body.String()
-		where := page[:max(strings.Index(page, `<section class="panel"`), 0)]
+		where := page[:max(strings.Index(page, `<div class="person-parts">`), 0)]
 		if step.part != "" {
-			where = part(page, step.part)
+			where = part(page, parts[step.part])
 		}
 		if rec.Code != step.status || !strings.Contains(where, step.says) || strings.Count(page, step.says) != 1 {
 			t.Errorf("%s %v: status %d, want %d saying %q once, in %q", step.action, step.form, rec.Code, step.status, step.says, step.part)
 		}
+	}
+	// A device that is open says what came of its own form.
+	ta.pairedBoxes()
+	back := "/admin/accounts/1?device=" + url.QueryEscape(boxMAC)
+	rec := ta.do("POST", "/admin/devices/"+boxMAC+"/save", url.Values{"csrf": {csrf}, "back": {back}, "label": {"Den"}}, c, "HX-Request", "true")
+	page := rec.Body.String()
+	at := strings.Index(page, `<aside id="device-panel"`)
+	if rec.Code != http.StatusOK || at < 0 || !strings.Contains(page[at:], `role="status">Saved.</p>`) || strings.Contains(page[:at], "Saved.") {
+		t.Errorf("a device's form: status %d\n%s", rec.Code, page)
+	}
+	if got := rec.Header().Get("HX-Replace-Url"); got != back {
+		t.Errorf("the address after: %q, want %q", got, back)
 	}
 }
 
@@ -261,8 +293,15 @@ func TestAccountsAPI(t *testing.T) {
 
 	var alex accountJSON
 	if status := decode(ta.apiDo("POST", "accounts", `{"name": "Alex"}`, c, h...), &alex); status != http.StatusCreated ||
-		alex.Name != "Alex" || alex.Profiles != 1 || alex.MaxStreams != 0 {
+		alex.Name != "Alex" || alex.Profiles != 1 || alex.MaxStreams != 0 || alex.LoginUsedAt != nil || alex.TokenUsedAt != nil {
 		t.Fatalf("add: status %d, %+v", status, alex)
+	}
+	if err := ta.st.NoteAccountUse(context.Background(), ta.accountsByName()["Alex"], true, ta.clock); err != nil {
+		t.Fatal(err)
+	}
+	if status := decode(ta.apiDo("GET", fmt.Sprintf("accounts/%d", alex.ID), "", c), &alex); status != http.StatusOK || alex.LoginUsedAt != nil ||
+		alex.TokenUsedAt == nil || !alex.TokenUsedAt.Equal(ta.clock) {
+		t.Errorf("after its links were used: status %d, %+v", status, alex)
 	}
 	id := fmt.Sprint(alex.ID)
 	apiErrorOf(t, ta.apiDo("POST", "accounts", `{"name": ""}`, c, h...), http.StatusBadRequest, "bad_name")
@@ -455,9 +494,9 @@ func TestLogins(t *testing.T) {
 	}
 }
 
-// The Accounts page turns the outputs on, and an account's playlist, which
-// makes it a token and shows its addresses (D103).
-func TestOutputsOnAccountsPage(t *testing.T) {
+// One page lets TV apps in, and a person's makes their links and shows them
+// (D103).
+func TestTVAppsAndLinks(t *testing.T) {
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
 	c, csrf := ta.signIn("correct horse")
@@ -465,19 +504,18 @@ func TestOutputsOnAccountsPage(t *testing.T) {
 	ctx := context.Background()
 	ta.UseSupport(Support{Listen: ":8080"})
 
-	rec := ta.do("GET", "/admin/accounts", nil, c)
-	if !strings.Contains(rec.Body.String(), `id="outputs-on" name="on" value="1" aria-describedby`) {
-		t.Error("the outputs' switch is not off at first")
-	}
+	rec := ta.do("GET", "/admin/accounts/outputs", nil, c)
+	mustContain(t, "TV apps", rec.Body.String(), `id="outputs-on" name="on" value="1" aria-describedby`, "TV apps get nothing, whatever a person's page says.")
+	mustContain(t, "a person's page", ta.do("GET", "/admin/accounts/1", nil, c).Body.String(), "they are off for everyone", ">Make links</button>")
 	rec = ta.do("POST", "/admin/accounts/outputs/on", url.Values{"csrf": {csrf}, "on": {"1"}}, c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "The outputs are on") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "TV apps are let in now, with a person&#39;s login or links.") {
 		t.Errorf("turn on: status %d", rec.Code)
 	}
 	if on, _ := ta.st.Outputs(ctx); !on {
 		t.Error("the outputs are off")
 	}
 	rec = ta.do("POST", "/admin/accounts/1/playlist", url.Values{"csrf": {csrf}, "on": {"1"}}, c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "can read its playlist and guide") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "TV apps can use the links of Household now.") {
 		t.Errorf("the household's playlist: status %d", rec.Code)
 	}
 	token, err := ta.st.AccountToken(ctx, householdAccount)
@@ -539,9 +577,9 @@ func (s *stopRecorder) StopCut(accountID int64, reason string) int {
 	return 0
 }
 
-// An account's page turns its HLS for players on and off (D153); turning
-// it off ends the HLS that its players play, and nothing else.
-func TestHLSOnAccountPage(t *testing.T) {
+// A person's page turns HLS for their TV apps on and off (D153); turning
+// it off ends the HLS that those play, and nothing else.
+func TestHLSOnAPersonsPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
 	c, csrf := ta.signIn("correct horse")
@@ -557,16 +595,17 @@ func TestHLSOnAccountPage(t *testing.T) {
 		}
 		return rec.Body.String()
 	}
-	rec := ta.do("GET", "/admin/accounts/1", nil, c)
-	if page := rec.Body.String(); !strings.Contains(page, `<label for="hls">HLS for players</label>`) ||
-		!strings.Contains(page, "Off: its players get each channel as one stream, as before.") ||
-		strings.Contains(page, `id="hls" name="on" value="1" checked`) {
-		t.Errorf("the switch while off:\n%s", page)
+	// Without a login or links there is nothing to switch.
+	mustNotContain(t, "without a login", ta.do("GET", "/admin/accounts/1", nil, c).Body.String(), `id="hls"`)
+	if _, err := ta.st.NewAccountToken(ctx, householdAccount); err != nil {
+		t.Fatal(err)
 	}
+	mustContain(t, "the switch while off", ta.do("GET", "/admin/accounts/1", nil, c).Body.String(), `<label class="line-name" for="hls">HLS</label>`,
+		`id="hls" name="on" value="1" aria-describedby`)
 	page := post(url.Values{"on": {"1"}})
 	if a, _ := ta.st.Account(ctx, householdAccount); !a.Outputs.HLS || a.Outputs.M3U || a.Outputs.Xtream ||
-		!strings.Contains(page, "players that ask for HLS get it, from the next channel they start") ||
-		!strings.Contains(page, "share its one connection to its source, even while the shared tuner is off") {
+		!strings.Contains(page, "The TV apps of Household that ask for HLS get it, from the next channel that they start.") ||
+		!strings.Contains(page, `id="hls" name="on" value="1" checked`) {
 		t.Errorf("on: %+v\n%s", a.Outputs, page)
 	}
 	if len(hubs.stopped) != 0 {
@@ -581,10 +620,10 @@ func TestHLSOnAccountPage(t *testing.T) {
 	}
 }
 
-// The Accounts page lets an account's players sign in with its login
-// (D104), and shows them where; what a switch, a login or a token let a
-// player open stops when it no longer would.
-func TestXtreamOnAccountsPage(t *testing.T) {
+// A person's page makes a login that TV apps sign in with (D104), and shows
+// where; what a switch, a login or a token let an app open stops when it no
+// longer would.
+func TestLoginOnAPersonsPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
 	c, csrf := ta.signIn("correct horse")
@@ -604,20 +643,24 @@ func TestXtreamOnAccountsPage(t *testing.T) {
 	}
 
 	post("/admin/accounts/outputs/on", url.Values{"on": {"1"}})
-	page := post("/admin/accounts/1/xtream", url.Values{"on": {"1"}})
-	if a, _ := ta.st.Account(ctx, householdAccount); !a.Outputs.Xtream || !strings.Contains(page, "once it has one") ||
-		!strings.Contains(page, "Give it a login below first.") {
-		t.Errorf("the switch without a login: %+v", a.Outputs)
+	mustContain(t, "before there is a login", ta.do("GET", "/admin/accounts/1", nil, c).Body.String(), `value="household"`, ">Make a login</button>")
+	page := post("/admin/accounts/1/login", url.Values{"username": {"alex"}, "password": {"correct-horse-battery"}})
+	mustContain(t, "the login just made", page, `<span class="line-text">http://example.com:8080</span>`, `<span class="line-text">alex</span>`,
+		`<span class="line-text strong">correct-horse-battery</span>`, `data-copy="correct-horse-battery"`, "It is not shown again")
+	if a, _ := ta.st.Account(ctx, householdAccount); !a.Outputs.Xtream {
+		t.Errorf("a first login is not in use: %+v", a.Outputs)
 	}
-	page = post("/admin/accounts/1/login", url.Values{"username": {"alex"}, "password": {"correct-horse-battery"}})
-	if !strings.Contains(page, `<dt>Server</dt><dd class="mono">http://example.com:8080</dd>`) ||
-		!strings.Contains(page, `value="alex"`) || strings.Contains(page, "below first") {
-		t.Errorf("the address is not shown:\n%s", page)
-	}
+	// The password shows once.
+	mustNotContain(t, "the page after", ta.do("GET", "/admin/accounts/1", nil, c).Body.String(), "correct-horse-battery")
 	if len(hubs.stopped) != 0 {
 		t.Errorf("a first login stopped players: %v", hubs.stopped)
 	}
+	// Another password leaves a login off that was turned off; a user name
+	// alone keeps the password, and shows none.
 	post("/admin/accounts/1/login", url.Values{"username": {"alex"}, "password": {"another-horse-battery"}})
+	page = post("/admin/accounts/1/login", url.Values{"username": {"alexandra"}})
+	mustContain(t, "after another user name", page, "Saved the login of Household.", "Set, and not shown again")
+	mustNotContain(t, "after another user name", page, "Copy the password now")
 	post("/admin/accounts/outputs/anywhere", url.Values{"on": {"1"}})
 	post("/admin/accounts/outputs/anywhere", url.Values{})
 	post("/admin/accounts/1/playlist", url.Values{"on": {"1"}})
@@ -627,7 +670,8 @@ func TestXtreamOnAccountsPage(t *testing.T) {
 	post("/admin/accounts/1/expiry", url.Values{"date": {"2001-01-01"}})
 	post("/admin/accounts/outputs/on", url.Values{})
 	want := []string{
-		"the account's login changed: 1",
+		"the account's login changed: 1", // the password
+		"the account's login changed: 1", // the user name
 		"the outputs answer players on the server's own networks only: 1",
 		"the account's playlist has new addresses: 0",
 		"the account's Xtream login was turned off: 1",

@@ -183,7 +183,7 @@ func (a *Admin) homeData(ctx context.Context) (homeData, error) {
 	}
 	for _, dev := range devices {
 		if dev.State == store.DevicePending || dev.PairingCode != "" {
-			d.Waiting = append(d.Waiting, deviceRow{Device: dev})
+			d.Waiting = append(d.Waiting, deviceRow{Device: dev, Now: d.Now})
 		}
 	}
 	if d.Accounts, err = a.store.Accounts(ctx); err != nil {
@@ -200,7 +200,7 @@ func (a *Admin) homeData(ctx context.Context) (homeData, error) {
 	if n := len(d.Waiting) - shownWaiting; n > 0 {
 		d.Waiting = d.Waiting[:shownWaiting]
 		d.Needs = append([]need{{Title: fmt.Sprintf("%s more %s to join", upperFirst(inWords(n)), map[bool]string{true: "device wants", false: "devices want"}[n == 1]),
-			Text: "They have waited longer.", Link: "/admin/devices", Open: "See them"}}, d.Needs...)
+			Text: "They have waited longer.", Link: peopleView{Page: pageAdd}.URL(), Open: "See them"}}, d.Needs...)
 	}
 	d.On, err = a.onNow(ctx, d.Line, devices, d.Accounts)
 	return d, err
@@ -240,7 +240,7 @@ func (a *Admin) needs(ctx context.Context, d homeData) ([]need, error) {
 			out = append(out, need{Title: "The household's account has ended", Bad: true,
 				Text: "Its end date was " + lastDay(acct.ExpiresAt, time.Local).Format("2 January 2006") +
 					". Its boxes play nothing, and its TV apps are refused, until it has a later end date or none.",
-				Link: "/admin/accounts/1#account-end", Open: "Change its end"})
+				Link: accountPath(householdAccount), Open: "Change its end"})
 		}
 	}
 	for _, s := range d.Sources {
@@ -470,6 +470,9 @@ func (a *Admin) settingNeeds(ctx context.Context) ([]need, error) {
 	return out, nil
 }
 
+// nothingOn stands for the programme of a channel whose guide has none.
+const nothingOn = "Nothing in its guide"
+
 // onRow is something that plays or records, or is about to, as Home shows
 // it.
 type onRow struct {
@@ -487,8 +490,13 @@ type onRow struct {
 	Until    string
 	Part     int // how much of it is over, in hundredths; -1 if not known
 	Stream   string
-	Record   int64 // the recording, 0 for a stream
-	Begun    bool  // the recording has
+	Device   int64     // the device that plays it, 0 for none
+	Player   bool      // a TV app plays it, with a login or links
+	Account  int64     // whose it is
+	Since    time.Time // when it began to play
+	Changed  string    // what this server does to it: "converted"
+	Record   int64     // the recording, 0 for a stream
+	Begun    bool      // the recording has
 }
 
 // Key names the row, for what the page keeps open.
@@ -497,6 +505,27 @@ func (r onRow) Key() string {
 		return "recording-" + strconv.FormatInt(r.Record, 10)
 	}
 	return "stream-" + r.Stream
+}
+
+// Playing names what plays, for a list of devices: the programme, or the film
+// or channel.
+func (r onRow) Playing() string {
+	if r.Film || r.On == "" || r.On == nothingOn {
+		return r.Name
+	}
+	return r.On
+}
+
+// PlayingNote says where it plays, since when, and what is done to it.
+func (r onRow) PlayingNote() string {
+	text := "Since " + clockText(r.Since)
+	if r.Playing() != r.Name {
+		text = r.Name + ", since " + clockText(r.Since)
+	}
+	if r.Changed != "" {
+		text += ", " + r.Changed
+	}
+	return text
 }
 
 // Current sets what the row says is on now, from its shows.
@@ -531,7 +560,13 @@ func (a *Admin) onNow(ctx context.Context, line timeline, devices []store.Device
 			continue // the recording's own row says it
 		}
 		row := onRow{Who: upperFirst(s.Device), For: s.Account, Number: s.Number, Name: s.Channel, Part: -1, How: s.howText(), Warn: s.warnText(),
-			Waits: !s.Playing, Facts: s.facts(), Stream: s.ID}
+			Waits: !s.Playing, Facts: s.facts(), Stream: s.ID, Account: s.AccountID, Player: s.Player != "", Since: s.Started}
+		if s.DeviceID > 0 && !row.Player {
+			row.Device = s.DeviceID
+		}
+		if s.Transcoded || s.Converted {
+			row.Changed = "converted"
+		}
 		if row.For == "" {
 			row.For = s.Model
 		}
@@ -639,7 +674,7 @@ func (a *Admin) channelRow(ctx context.Context, row *onRow, line timeline, s str
 			return nil
 		}
 	}
-	title := "Nothing in its guide"
+	title := nothingOn
 	if s.Programme != "" {
 		title = s.Programme // what a channel of the household's own plays
 	}
@@ -824,7 +859,7 @@ func (a *Admin) homeDone(w http.ResponseWriter, r *http.Request, s store.AdminSe
 	var bad *editError
 	switch {
 	case errors.As(err, &badDevice):
-		a.showHome(w, r, s, badDevice.status, view{Error: badDevice.text})
+		a.showHome(w, r, s, badDevice.status, view{Error: pageText(badDevice)})
 	case errors.As(err, &bad):
 		a.showHome(w, r, s, bad.status, view{Error: bad.text})
 	case err != nil:

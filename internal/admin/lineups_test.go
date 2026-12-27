@@ -114,14 +114,14 @@ func TestPlaylistsOnTheChannelsPages(t *testing.T) {
 		t.Errorf("another's name: status %d", rec.Code)
 	}
 
-	// Sam sees it, from the Accounts page: it cannot be removed then.
+	// Sam sees it, from their own page: it cannot be removed then.
 	sam, err := ta.st.AddAccount(ctx, "Sam")
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec = ta.do("POST", fmt.Sprintf("/admin/accounts/%d/lineup", sam.ID), url.Values{"csrf": {csrf}, "lineup": {fmt.Sprint(kids.ID)}}, c, hx...)
 	if a, _ := ta.st.Account(ctx, sam.ID); rec.Code != http.StatusOK || a.LineupID != kids.ID ||
-		!strings.Contains(rec.Body.String(), "Sam has the playlist Children now") || !strings.Contains(rec.Body.String(), "· sees Children") {
+		!strings.Contains(rec.Body.String(), "Sam has the playlist Children now") || !strings.Contains(rec.Body.String(), ">Children</option>") {
 		t.Errorf("Sam's lineup: status %d, %+v", rec.Code, a)
 	}
 	page = ta.do("GET", "/admin/lineup/names"+in, nil, c).Body.String()

@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{define "content"}}
+{{- $d := .Data}}
+{{template "people-choice" $d.Side}}
+<div class="page-top"><h1>Add a person</h1></div>
+{{template "alerts" .}}
+<p class="lead">Someone with devices of their own. They get their own PIN, profiles, limit on streams and login for TV apps, and can have a playlist of their own. One household needs only one.</p>
+<form method="post" action="/admin/accounts" hx-post="/admin/accounts" class="stack">
+  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+  <label for="new-name">Name</label>
+  <input id="new-name" name="name" maxlength="50" placeholder="Such as Alex" required value="{{$d.Typed.Name}}">
+  {{- if gt (len $d.Lineups) 1}}
+  <label for="new-lineup">Playlist</label>
+  <select id="new-lineup" name="lineup">
+    {{- range $d.Lineups}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+  </select>
+  {{- end}}
+  <button type="submit" class="primary">Add them</button>
+</form>
+{{end}}

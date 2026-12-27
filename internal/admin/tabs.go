@@ -30,7 +30,7 @@ var tabs = []tab{
 	{"channels", "Channels", "/admin/lineup"},
 	{"library", "Library", "/admin/movies"},
 	{"recordings", "Recordings", "/admin/recordings"},
-	{"people", "People", "/admin/devices"},
+	{"people", "People", "/admin/accounts/1"},
 	{"sources", "Sources", "/admin/sources"},
 	{"settings", "Settings", "/admin/settings"},
 }
@@ -43,11 +43,10 @@ type tabPage struct {
 	Path string
 }
 
-// tabPages are the pages of the tabs that hold several, by tab. Channels
-// and Settings list theirs at the side of their pages.
+// tabPages are the pages of the tabs that hold several, by tab. Channels,
+// People and Settings list theirs at the side of their pages.
 var tabPages = map[string][]tabPage{
 	"library": {{"movies", "Films", "/admin/movies"}, {"series", "Series", "/admin/series"}},
-	"people":  {{"devices", "Devices", "/admin/devices"}, {"accounts", "Accounts", "/admin/accounts"}},
 	"sources": {{"sources", "Sources", "/admin/sources"}, {"guides", "Guides", "/admin/guides"}, {"logos", "Logos", "/admin/logos"}},
 }
 

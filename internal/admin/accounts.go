@@ -16,7 +16,6 @@ import (
 	"overscan.gureet.ca/internal/portal/output"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
-	"overscan.gureet.ca/internal/streamprofile"
 )
 
 // Accounts (D102): who uses Overscan. A household starts with one account,
@@ -521,271 +520,58 @@ func (a *Admin) moveDevice(ctx context.Context, mac string, accountID int64) (st
 	return moved, acct, nil
 }
 
-// The page.
+// The pages.
 
-// accountRow is an account as the Accounts page shows it.
+// accountRow is an account as the pages show it.
 type accountRow struct {
 	store.Account
-	Devices   int    // approved devices
-	Profiles  int    // its profiles
-	Token     string // its playlist token, "" if none
-	ThemeName string // its theme's, "" for Overscan's own
-	EndText   string // the last day it plays, "" if it never ends
-	EndDay    string // the same, as a date input takes it
-	IsEnded   bool
+	EndText string // the last day it plays, "" if it never ends
+	EndDay  string // the same, as a date input takes it
+	IsEnded bool
 	// Playlist and Guide are its playlist's and guide's addresses, while
 	// it may use them and has a token (D103); "" otherwise.
 	Playlist, Guide string
 	// Server is the address that its players sign in at, while it may use
 	// the Xtream API and has a login (D104); "" otherwise.
 	Server string
-	// LineupName is the name of the lineup it sees (D106).
-	LineupName string
 }
 
 // Household says that it is the household's account, which cannot be
 // removed.
 func (r accountRow) Household() bool { return r.ID == householdAccount }
 
-// SourcesText says which sources it uses, if only some (D114), for its
-// card's summary.
-func (r accountRow) SourcesText() string {
-	switch {
-	case !r.Sources.Only:
-		return ""
-	case len(r.Sources.IDs) == 0:
-		return "no source"
-	case len(r.Sources.IDs) == 1:
-		return "1 source"
-	}
-	return strconv.Itoa(len(r.Sources.IDs)) + " sources"
-}
-
-// LiveText says how its devices and players get live channels, if not as
-// their sources send them (D110), for its card's summary.
-func (r accountRow) LiveText() string {
-	p, fixed := streamprofile.Find(r.OutputProfile)
-	switch {
-	case fixed && p.Transcodes():
-		return "live as " + p.Label
-	case fixed || r.OutputProfile == "":
-		return ""
-	}
-	return "live with " + r.OutputProfile
-}
-
-// accountsData is what the Accounts page shows, and what an account's own
-// page offers.
-type accountsData struct {
-	Accounts []accountRow
-	// OutputsOn says that the outputs that players use are on, and
-	// Anywhere that they answer players from any address (D103).
-	OutputsOn, Anywhere bool
-	Themes              []store.Theme
-	Name                string // typed into the form that adds an account
-	Streams             []int  // the limits the page offers
-	Lineups             []store.LineupInfo
-	// OutputProfiles are the output profiles that the page offers (D110),
-	// and TranscodeNote says why they would transcode nothing now.
-	OutputProfiles []profileOption
-	TranscodeNote  string
-	// Sources are the server's sources, which each account may use or not
-	// (D114).
-	Sources []sourceRow
-}
-
-// accountsData returns what the Accounts page shows; base is the portal's
-// address, for the addresses of the accounts' playlists.
-func (a *Admin) accountsData(ctx context.Context, base string) (accountsData, error) {
-	accounts, err := a.store.Accounts(ctx)
-	if err != nil {
-		return accountsData{}, err
-	}
-	devices, err := a.store.Devices(ctx)
-	if err != nil {
-		return accountsData{}, err
-	}
-	themes, err := a.store.Themes(ctx)
-	if err != nil {
-		return accountsData{}, err
-	}
-	themeNames := map[int64]string{}
-	for _, th := range themes {
-		themeNames[th.ID] = th.Name
-	}
-	approved := map[int64]int{}
-	for _, d := range devices {
-		if d.State == store.DeviceApproved {
-			approved[d.AccountID]++
-		}
-	}
-	lineups, err := a.store.Lineups(ctx)
-	if err != nil {
-		return accountsData{}, err
-	}
-	lineupNames := map[int64]string{}
-	for _, l := range lineups {
-		lineupNames[l.ID] = l.Name
-	}
-	now := a.now()
-	data := accountsData{Themes: themes, Streams: []int{1, 2, 3, 4, 5, 6, 8, 10}, Lineups: lineups, OutputProfiles: a.profileOptions(ctx)}
-	if data.TranscodeNote, err = a.transcodeNote(ctx); err != nil {
-		return accountsData{}, err
-	}
-	if data.OutputsOn, err = a.store.Outputs(ctx); err != nil {
-		return accountsData{}, err
-	}
-	if data.Anywhere, err = a.store.OutputsAnywhere(ctx); err != nil {
-		return accountsData{}, err
-	}
-	sources, err := a.accountSources(ctx)
-	if err != nil {
-		return accountsData{}, err
-	}
-	for _, src := range sources {
-		data.Sources = append(data.Sources, sourceRow{Source: src})
-	}
-	for _, acct := range accounts {
-		row := accountRow{Account: acct, Devices: approved[acct.ID], ThemeName: themeNames[acct.ThemeID], IsEnded: acct.Ended(now),
-			LineupName: lineupNames[acct.LineupID]}
-		profiles, err := a.store.Profiles(ctx, acct.ID)
+// accountRow returns an account as the pages show it; base is the portal's
+// address, for the addresses that TV apps use.
+func (a *Admin) accountRow(ctx context.Context, acct store.Account, base string) accountRow {
+	row := accountRow{Account: acct, IsEnded: acct.Ended(a.now())}
+	if acct.HasToken && acct.Outputs.M3U && base != "" {
+		token, err := a.store.AccountToken(ctx, acct.ID)
 		if err != nil {
-			return accountsData{}, err
-		}
-		row.Profiles = len(profiles)
-		if acct.HasToken {
-			if row.Token, err = a.store.AccountToken(ctx, acct.ID); err != nil {
-				a.log.Warn("cannot read an account's playlist token", "account", acct.Name, "error", err)
-			}
-		}
-		if row.Token != "" && acct.Outputs.M3U && base != "" {
-			row.Playlist, row.Guide = base+"/playlist/"+row.Token+".m3u", base+"/epg/"+row.Token+".xml.gz"
-		}
-		if acct.Username != "" && acct.Outputs.Xtream {
-			row.Server = base
-		}
-		if !acct.ExpiresAt.IsZero() {
-			day := lastDay(acct.ExpiresAt, time.Local)
-			row.EndText, row.EndDay = day.Format("2 January 2006"), day.Format(dayForm)
-		}
-		data.Accounts = append(data.Accounts, row)
-	}
-	return data, nil
-}
-
-// accountData is what an account's own page shows: the account, what its
-// forms offer, and its devices and profiles, which the Devices page
-// changes.
-type accountData struct {
-	accountsData
-	Account  accountRow
-	Devices  []store.Device  // its approved devices
-	Profiles []store.Profile // its profiles
-	Now      time.Time
-	// Panel names the part of the page whose form was sent last, which
-	// says what came of it; "" says it at the top.
-	Panel string
-}
-
-// accountPath is the address of an account's own page.
-func accountPath(id int64) string { return "/admin/accounts/" + strconv.FormatInt(id, 10) }
-
-// accountData returns what an account's page shows, or the store's
-// ErrNotFound if there is no such account.
-func (a *Admin) accountData(ctx context.Context, id int64, base string) (accountData, error) {
-	all, err := a.accountsData(ctx, base)
-	if err != nil {
-		return accountData{}, err
-	}
-	data := accountData{accountsData: all, Now: a.now()}
-	found := false
-	for _, row := range all.Accounts {
-		if row.ID == id {
-			data.Account, found = row, true
+			a.log.Warn("cannot read an account's playlist token", "account", acct.Name, "error", err)
+		} else {
+			row.Playlist, row.Guide = base+"/playlist/"+token+".m3u", base+"/epg/"+token+".xml.gz"
 		}
 	}
-	if !found {
-		return accountData{}, store.ErrNotFound
+	if acct.Username != "" && acct.Outputs.Xtream {
+		row.Server = base
 	}
-	devices, err := a.store.Devices(ctx)
-	if err != nil {
-		return accountData{}, err
+	if !acct.ExpiresAt.IsZero() {
+		day := lastDay(acct.ExpiresAt, time.Local)
+		row.EndText, row.EndDay = day.Format("2 January 2006"), day.Format(dayForm)
 	}
-	for _, d := range devices {
-		if d.AccountID == id && d.State == store.DeviceApproved {
-			data.Devices = append(data.Devices, d)
-		}
-	}
-	if data.Profiles, err = a.store.Profiles(ctx, id); err != nil {
-		return accountData{}, err
-	}
-	return data, nil
+	return row
 }
 
-// accountsPage shows the accounts.
-func (a *Admin) accountsPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	a.showAccounts(w, r, s, http.StatusOK, view{})
+// accountParts name the part of a person's page that each of its forms is
+// in, which says what came of it: "" for the head of the page.
+var accountParts = map[string]string{
+	"rename": "", "remove": "", "lineup": "get", "sources": "get", "streams": "get", "live": "get",
+	"pin": "get", "remove-pin": "get", "theme": "get", "expiry": "get",
+	"playlist": "apps", "token": "apps", "hls": "apps", "xtream": "apps", "login": "apps", "remove-login": "apps",
 }
 
-// showAccounts renders the Accounts page with v's error or notice.
-func (a *Admin) showAccounts(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, v view) {
-	data, err := a.accountsData(r.Context(), portalBase(r.Host, a.support.Listen))
-	if err != nil {
-		a.log.Error("cannot list the accounts", "error", err)
-		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
-		return
-	}
-	if typed, ok := v.Data.(accountsData); ok {
-		data.Name = typed.Name
-	}
-	v.Title, v.Section, v.Session, v.Data = "Accounts", "accounts", &s, data
-	a.render(w, r, status, "accounts", v)
-}
-
-// accountPage shows an account's own page.
-func (a *Admin) accountPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		a.notFound(w, r)
-		return
-	}
-	a.showAccount(w, r, s, id, http.StatusOK, view{}, "")
-}
-
-// showAccount renders an account's page with v's error or notice, in the
-// part that panel names. Without such an account, it shows that there is
-// no such page.
-func (a *Admin) showAccount(w http.ResponseWriter, r *http.Request, s store.AdminSession, id int64, status int, v view, panel string) {
-	data, err := a.accountData(r.Context(), id, portalBase(r.Host, a.support.Listen))
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		a.notFound(w, r)
-		return
-	case err != nil:
-		a.log.Error("cannot show an account", "error", err)
-		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
-		return
-	}
-	// A part that the page does not show leaves what came of the form at
-	// the top.
-	if (panel == "theme" && len(data.Themes) == 0) || (panel == "remove" && data.Account.Household()) {
-		panel = ""
-	}
-	data.Panel = panel
-	v.Title, v.Section, v.Session, v.Data = data.Account.Name, "accounts", &s, data
-	a.render(w, r, status, "account", v)
-}
-
-// accountPanels name the part of an account's page that each of its forms
-// is in.
-var accountPanels = map[string]string{
-	"rename": "", "lineup": "watching", "sources": "watching", "streams": "watching", "live": "watching", "hls": "watching",
-	"pin": "pin", "remove-pin": "pin", "theme": "theme", "expiry": "end", "playlist": "playlist", "token": "playlist",
-	"xtream": "login", "login": "login", "remove-login": "login", "remove": "remove",
-}
-
-// accountAction serves the forms of the Accounts page, which adds an
-// account, and of an account's own page, which the path's last part names.
+// accountAction serves the form that adds a person, and those of a person's
+// page, which the path's last part names.
 func (a *Admin) accountAction(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx := r.Context()
 	action := r.PathValue("action")
@@ -793,43 +579,57 @@ func (a *Admin) accountAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		a.addAccountForm(w, r, s)
 		return
 	}
-	panel, ok := accountPanels[action]
+	part, ok := accountParts[action]
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if !ok || err != nil {
 		a.notFound(w, r)
 		return
 	}
+	typed := peopleTyped{Part: part}
 	var acct store.Account
 	var notice string
 	switch action {
 	case "rename":
 		if acct, err = a.renameAccount(ctx, id, r.PostFormValue("name")); err == nil {
-			notice = "Renamed the account " + acct.Name + "."
+			notice = "The name is " + acct.Name + " now."
 		}
 	case "login":
-		if acct, err = a.setLogin(ctx, id, r.PostFormValue("username"), r.PostFormValue("password")); err == nil {
-			notice = "Saved the login of " + acct.Name + ": " + acct.Username + "."
+		typed.Username = truncate(r.PostFormValue("username"), 4*store.MaxUsername)
+		first := false
+		if acct, err = a.account(ctx, id); err == nil {
+			first = acct.Username == ""
+			acct, err = a.setLogin(ctx, id, r.PostFormValue("username"), r.PostFormValue("password"))
+		}
+		if err == nil && first {
+			// A login is made to be used.
+			acct, err = a.setXtream(ctx, id, true)
+		}
+		if err == nil {
+			notice = "Saved the login of " + acct.Name + "."
+			if typed.NewPassword = r.PostFormValue("password"); typed.NewPassword != "" {
+				notice += " Copy the password now: Overscan does not show it again."
+			}
 		}
 	case "remove-login":
 		if acct, err = a.removeLogin(ctx, id); err == nil {
-			notice = "Removed the login of " + acct.Name + "."
+			notice = "Removed the login of " + acct.Name + ". TV apps that used it get nothing."
 		}
 	case "token":
 		if acct, _, err = a.newToken(ctx, id); err == nil {
-			notice = "Made a new playlist token for " + acct.Name + ". Addresses with the old one stop working."
+			notice = "Made new links for " + acct.Name + ". The old ones have stopped working."
 		}
 	case "streams":
 		n, perr := strconv.Atoi(r.PostFormValue("streams"))
 		if perr != nil {
-			err = badDevice(http.StatusBadRequest, "bad_streams", "Choose how many streams it plays at once.")
+			err = badDevice(http.StatusBadRequest, "bad_streams", "Choose how many streams play at once.")
 		} else if acct, err = a.setStreams(ctx, id, n); err == nil {
-			notice = acct.Name + " plays " + streamsText(n) + " at once now."
+			notice = acct.Name + " can play " + streamsText(n) + " at once now."
 		}
 	case "expiry":
 		day := strings.TrimSpace(r.PostFormValue("date"))
 		if r.PostFormValue("remove") != "" || day == "" {
 			if acct, err = a.setAccountExpiry(ctx, id, time.Time{}); err == nil {
-				notice = "Removed the end date of " + acct.Name + ": it never ends."
+				notice = "Removed the end date of " + acct.Name + "."
 			}
 			break
 		}
@@ -842,7 +642,7 @@ func (a *Admin) accountAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		if acct, err = a.setAccountExpiry(ctx, id, ends); err == nil {
 			notice = acct.Name + " plays until the end of " + d.Format("2 January 2006") + "."
 			if !a.now().Before(ends) {
-				notice = acct.Name + " has ended: its devices play nothing."
+				notice = acct.Name + " has ended: the devices play nothing."
 			}
 		}
 	case "pin":
@@ -850,25 +650,25 @@ func (a *Admin) accountAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		if pin == "" {
 			err = badDevice(http.StatusBadRequest, "bad_pin", "Type the PIN.")
 		} else if acct, err = a.setAccountPIN(ctx, id, pin); err == nil {
-			notice = "Set the parental PIN of " + acct.Name + "."
+			notice = "Set the PIN of " + acct.Name + "."
 		}
 	case "remove-pin":
 		if acct, err = a.setAccountPIN(ctx, id, ""); err == nil {
-			notice = "Removed the parental PIN of " + acct.Name + ": its locks do nothing until it has one."
+			notice = "Removed the PIN of " + acct.Name + ": locks do nothing there until there is one."
 		}
 	case "theme":
 		themeID, terr := themeID(r.PostFormValue("theme"))
 		if terr != nil {
 			err = terr
 		} else if acct, err = a.setAccountTheme(ctx, id, themeID); err == nil {
-			notice = "Chose the theme of " + acct.Name + ". Its boxes show it within five minutes."
+			notice = "The boxes of " + acct.Name + " look like that within five minutes."
 		}
 	case "playlist":
 		on := r.PostFormValue("on") != ""
 		if acct, err = a.setPlaylist(ctx, id, on); err == nil {
-			notice = acct.Name + "'s players can no longer read its playlist and guide."
+			notice = "The links of " + acct.Name + " are off: TV apps get nothing from them."
 			if on {
-				notice = acct.Name + "'s players can read its playlist and guide at the addresses below."
+				notice = "TV apps can use the links of " + acct.Name + " now."
 			}
 		}
 	case "sources":
@@ -881,82 +681,71 @@ func (a *Admin) accountAction(w http.ResponseWriter, r *http.Request, s store.Ad
 				err = nerr
 				break
 			}
-			notice = acct.Name + " uses " + names + " now."
+			notice = acct.Name + " gets " + names + " now."
 			if acct.Sources.Only {
-				notice += " What its devices and players played from another source has stopped."
+				notice += " What played from another source has stopped."
 			}
 		}
 	case "live":
 		if acct, err = a.setOutputProfile(ctx, id, r.PostFormValue("output_profile")); err == nil {
-			notice = acct.Name + "'s devices and players get live channels " + profileText(acct.OutputProfile) +
-				", from the next channel they start."
+			notice = acct.Name + " gets live channels " + profileText(acct.OutputProfile) + ", from the next channel that starts."
 		}
 	case "lineup":
 		lineupID, _, ok := formInt(r, "lineup")
 		if !ok || lineupID <= 0 {
 			err = badDevice(http.StatusBadRequest, "bad_lineup", "Choose a playlist.")
 		} else if acct, err = a.setAccountLineup(ctx, id, lineupID); err == nil {
-			notice = acct.Name + " has the playlist " + a.lineupName(ctx, lineupID) + " now. Its boxes show it within five minutes."
+			notice = acct.Name + " has the playlist " + a.lineupName(ctx, lineupID) + " now. The boxes show it within five minutes."
 		}
 	case "hls":
 		on := r.PostFormValue("on") != ""
 		if acct, err = a.setHLS(ctx, id, on); err == nil {
-			notice = acct.Name + "'s players get its channels as one stream each, as before."
+			notice = "The TV apps of " + acct.Name + " get each channel as one stream."
 			if on {
-				notice = acct.Name + "'s players that ask for HLS get it, from the next channel they start."
+				notice = "The TV apps of " + acct.Name + " that ask for HLS get it, from the next channel that they start."
 			}
 		}
 	case "xtream":
 		on := r.PostFormValue("on") != ""
 		if acct, err = a.setXtream(ctx, id, on); err == nil {
-			switch {
-			case !on:
-				notice = acct.Name + "'s players can no longer sign in with its login."
-			case acct.Username == "":
-				notice = acct.Name + "'s players can sign in with its login once it has one: give it one below."
-			default:
-				notice = acct.Name + "'s players can sign in as " + acct.Username + " at the address below."
+			notice = "The login of " + acct.Name + " is off: TV apps cannot sign in with it."
+			if on {
+				notice = "TV apps can sign in as " + acct.Username + " now."
 			}
 		}
 	case "remove":
 		if acct, err = a.removeAccount(ctx, id); err == nil {
-			// Its page has gone with it: the Accounts page says so.
-			moveTo(w, r, "/admin/accounts", func() {
-				a.showAccounts(w, r, s, http.StatusOK, view{Notice: "Removed the account " + acct.Name + ", with its profiles."})
-			})
+			// The page has gone with them: the household's says so.
+			a.personMove(w, r, s, householdAccount, "Removed "+acct.Name+".")
 			return
 		}
 	default:
 		a.notFound(w, r)
 		return
 	}
-	a.accountDone(w, r, s, id, err, notice, panel)
+	a.peopleDone(w, r, s, peopleBack(r, peopleView{Page: pagePerson, Person: id}), err, notice, typed)
 }
 
-// addAccountForm adds an account and opens its page, where the rest of it
-// is set. A mistake shows on the Accounts page, with the name as typed.
+// addAccountForm adds a person and opens their page, where the rest is set.
+// The playlist can be chosen at once. A mistake shows on the page that the
+// form is on, with the name as typed.
 func (a *Admin) addAccountForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	acct, err := a.addAccount(r.Context(), r.PostFormValue("name"))
+	ctx := r.Context()
+	lineup, given, ok := formInt(r, "lineup")
+	var acct store.Account
+	var err error
+	if given && !ok {
+		err = badDevice(http.StatusBadRequest, "bad_lineup", "Choose a playlist.")
+	} else if acct, err = a.addAccount(ctx, r.PostFormValue("name")); err == nil && given && lineup != acct.LineupID {
+		if _, err = a.setAccountLineup(ctx, acct.ID, lineup); err != nil {
+			_ = a.store.RemoveAccount(ctx, acct.ID) // which nobody has used yet
+		}
+	}
 	if err != nil {
-		a.accountsDone(w, r, s, err, "", accountsData{Name: truncate(strings.TrimSpace(r.PostFormValue("name")), 400)})
+		a.peopleDone(w, r, s, peopleView{Page: pageNew}, err, "", peopleTyped{Name: truncate(strings.TrimSpace(r.PostFormValue("name")), 400)})
 		return
 	}
-	moveTo(w, r, accountPath(acct.ID), func() {
-		a.showAccount(w, r, s, acct.ID, http.StatusOK,
-			view{Notice: "Added the account " + acct.Name + ". Approve devices for it, or move devices to it, on the Devices page."}, "")
-	})
-}
-
-// moveTo answers a form after which another page is the one to see, at
-// path: with htmx, show writes that page and the address bar takes its
-// path; without, the browser is sent there.
-func moveTo(w http.ResponseWriter, r *http.Request, path string, show func()) {
-	if r.Header.Get("HX-Request") != "true" {
-		http.Redirect(w, r, path, http.StatusSeeOther)
-		return
-	}
-	w.Header().Set("HX-Push-Url", path)
-	show()
+	a.personMove(w, r, s, acct.ID, "Added "+acct.Name+". Add a device next, or make a login for a TV app.")
 }
 
 // streamsText says how many streams an account plays at once.
@@ -965,51 +754,6 @@ func streamsText(n int) string {
 		return "any number of streams"
 	}
 	return strconv.Itoa(n) + " " + plural(n, "stream")
-}
-
-// accountsDone answers a form of the Accounts page, as devicesDone does.
-func (a *Admin) accountsDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, err error, notice string, typed accountsData) {
-	var bad *deviceError
-	var badEditErr *editError
-	switch {
-	case errors.As(err, &bad):
-		a.showAccounts(w, r, s, bad.status, view{Error: bad.text, Data: typed})
-	case errors.As(err, &badEditErr):
-		a.showAccounts(w, r, s, badEditErr.status, view{Error: badEditErr.text, Data: typed})
-	case err != nil:
-		a.log.Error("cannot change an account", "error", err)
-		a.showAccounts(w, r, s, http.StatusInternalServerError, view{Error: "Something went wrong; the server's log says what."})
-	case r.Header.Get("HX-Request") == "true":
-		a.showAccounts(w, r, s, http.StatusOK, view{Notice: notice})
-	default:
-		http.Redirect(w, r, "/admin/accounts", http.StatusSeeOther)
-	}
-}
-
-// accountDone answers a form of an account's page, as accountsDone does,
-// with what came of it in the form's part of the page.
-func (a *Admin) accountDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, id int64, err error, notice, panel string) {
-	var bad *deviceError
-	var badEditErr *editError
-	switch {
-	case errors.As(err, &bad) && bad.code == "no_such_account":
-		// Removed meanwhile, as from another tab: its page has gone.
-		if r.Header.Get("HX-Request") == "true" {
-			w.Header().Set("HX-Push-Url", "/admin/accounts")
-		}
-		a.showAccounts(w, r, s, bad.status, view{Error: bad.text})
-	case errors.As(err, &bad):
-		a.showAccount(w, r, s, id, bad.status, view{Error: bad.text}, panel)
-	case errors.As(err, &badEditErr):
-		a.showAccount(w, r, s, id, badEditErr.status, view{Error: badEditErr.text}, panel)
-	case err != nil:
-		a.log.Error("cannot change an account", "error", err)
-		a.showAccount(w, r, s, id, http.StatusInternalServerError, view{Error: "Something went wrong; the server's log says what."}, panel)
-	case r.Header.Get("HX-Request") == "true":
-		a.showAccount(w, r, s, id, http.StatusOK, view{Notice: notice}, panel)
-	default:
-		http.Redirect(w, r, accountPath(id), http.StatusSeeOther)
-	}
 }
 
 // The API.
@@ -1026,10 +770,14 @@ type accountJSON struct {
 	Outputs    apiOutputs `json:"outputs"`
 	ExpiresAt  *time.Time `json:"expires_at"`
 	Ended      bool       `json:"ended"`
-	PIN        bool       `json:"pin"`
-	ThemeID    int64      `json:"theme_id"`
-	Devices    int        `json:"devices"`
-	Profiles   int        `json:"profiles"`
+	// LoginUsedAt and TokenUsedAt are when a player last used its login,
+	// and the addresses with its token; null for never.
+	LoginUsedAt *time.Time `json:"login_used_at"`
+	TokenUsedAt *time.Time `json:"token_used_at"`
+	PIN         bool       `json:"pin"`
+	ThemeID     int64      `json:"theme_id"`
+	Devices     int        `json:"devices"`
+	Profiles    int        `json:"profiles"`
 	// OutputProfile names how its devices and players get live channels
 	// (D110).
 	OutputProfile string `json:"output_profile"`
@@ -1059,9 +807,11 @@ func (a *Admin) accountBody(ctx context.Context, acct store.Account) (accountJSO
 		u := acct.Username
 		out.Username = &u
 	}
-	if !acct.ExpiresAt.IsZero() {
-		t := acct.ExpiresAt.UTC()
-		out.ExpiresAt = &t
+	for at, to := range map[**time.Time]time.Time{&out.ExpiresAt: acct.ExpiresAt, &out.LoginUsedAt: acct.LoginUsed, &out.TokenUsedAt: acct.LinksUsed} {
+		if !to.IsZero() {
+			t := to.UTC()
+			*at = &t
+		}
 	}
 	devices, err := a.store.Devices(ctx)
 	if err != nil {

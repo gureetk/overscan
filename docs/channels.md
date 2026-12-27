@@ -66,7 +66,7 @@ A channel's schedule is its guide, in every output that shows one: the box's gui
 
 ## Who sees it
 
-- **Boxes, Stalker clients and players** get it as any channel: through the box's *Live TV*, the Stalker portal, an account's playlist, its Xtream login, and its *HLS for players* ([outputs.md](outputs.md)).
+- **Boxes, Stalker clients and players** get it as any channel: through the box's *Live TV*, the Stalker portal, an account's playlist, its Xtream login, and its *HLS* ([outputs.md](outputs.md)).
 - **An account that uses every source** sees it. One that uses only some sees it when it uses *overscan*, which its page offers once there is a channel of your own, and plays it only when it also uses the sources of what the channel plays. What its screens play stops once that is no longer so: when the account stops using one of those sources, or the channel comes to play from a source that the account does not use. A channel that you remove stops on every screen.
 - **A channel that plays a locked film, series or shelf** is locked, as a locked channel is, and asks for the PIN. A film or series that has left its library locks nothing.
 - **A hidden film or series** can still be picked and played: you chose it for the channel.

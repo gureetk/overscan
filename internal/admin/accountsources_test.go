@@ -32,7 +32,7 @@ func (s *sourceStopper) StopSources(accountID int64, u store.Sources, reason str
 // An account's page chooses the sources that it uses: every source, or
 // those ticked; the change is logged, and what the account plays from
 // another source stops (D114).
-func TestAccountSourcesOnAccountsPage(t *testing.T) {
+func TestSourcesOnAPersonsPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	var logs bytes.Buffer
 	ta.log = slog.New(slog.NewTextHandler(&logs, nil))
@@ -56,7 +56,7 @@ func TestAccountSourcesOnAccountsPage(t *testing.T) {
 
 	rec := ta.do("GET", fmt.Sprintf("/admin/accounts/%d", sam.ID), nil, c)
 	page := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(page, `<span class="row-label" id="sources-label">Sources</span>`) ||
+	if rec.Code != http.StatusOK || !strings.Contains(page, `<span class="line-name">Sources</span><span class="line-text">Every source</span>`) ||
 		!strings.Contains(page, `<input type="checkbox" name="every" value="1" checked> Every source, and those added later`) ||
 		!strings.Contains(page, fmt.Sprintf(`<input type="checkbox" name="source" value="%d" checked> one <span class="muted">M3U playlist</span>`, one)) {
 		t.Fatalf("the page: status %d", rec.Code)
@@ -64,8 +64,8 @@ func TestAccountSourcesOnAccountsPage(t *testing.T) {
 
 	path := fmt.Sprintf("/admin/accounts/%d/sources", sam.ID)
 	rec = ta.do("POST", path, url.Values{"csrf": {csrf}, "source": {fmt.Sprint(one)}}, c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sam uses one now. What its devices and players played from another source has stopped.") ||
-		!strings.Contains(rec.Body.String(), " · 1 source") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sam gets one now. What played from another source has stopped.") ||
+		!strings.Contains(rec.Body.String(), `<span class="line-name">Sources</span><span class="line-text">One</span>`) {
 		t.Errorf("one source: status %d", rec.Code)
 	}
 	if got := ta.accountsByName()["Sam"].Sources; !got.Only || !slices.Equal(got.IDs, []int64{one}) {
@@ -93,7 +93,7 @@ func TestAccountSourcesOnAccountsPage(t *testing.T) {
 		t.Errorf("no such source: status %d", rec.Code)
 	}
 	rec = ta.do("POST", path, url.Values{"csrf": {csrf}, "every": {"1"}, "source": {fmt.Sprint(one)}}, c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sam uses every source now.") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sam gets every source now.") {
 		t.Errorf("every source: status %d", rec.Code)
 	}
 	if got := ta.accountsByName()["Sam"].Sources; got.Only {

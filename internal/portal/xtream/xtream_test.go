@@ -329,6 +329,9 @@ func TestAccount(t *testing.T) {
 		u.Active != "0" || len(u.Formats) != 1 || u.Formats[0] != "ts" || u.Trial != "0" {
 		t.Errorf("user_info: %+v", u)
 	}
+	if acct, err := h.store.Account(ctx, store.HouseholdAccount); err != nil || !acct.LoginUsed.Equal(h.now) || !acct.LinksUsed.IsZero() {
+		t.Errorf("the login was last used at %v, want %v: %v", acct.LoginUsed, h.now, err)
+	}
 	host, port, _ := strings.Cut(strings.TrimPrefix(h.front.URL, "http://"), ":")
 	if s.URL != host || s.Port != port || s.Protocol != "http" || s.Timezone != "UTC" || s.Timestamp != h.now.Unix() ||
 		s.TimeNow != "2026-12-04 10:30:00" {

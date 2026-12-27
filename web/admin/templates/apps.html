@@ -1,0 +1,47 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Which TV apps are let in (D103), and whose are used. */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $a := $d.Apps}}
+{{- $csrf := .Session.CSRFToken}}
+{{template "people-choice" $d.Side}}
+<div class="page-top"><h1>TV apps</h1></div>
+{{template "alerts" .}}
+<p class="lead">Apps such as Kodi, VLC and TiviMate play the channels, films and series through Overscan, with a login or links that each person has. Boxes need none of this.</p>
+<div class="settings">
+<form method="post" action="/admin/accounts/outputs/on" hx-post="/admin/accounts/outputs/on" hx-trigger="change" class="switch-row">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input class="switch" role="switch" type="checkbox" id="outputs-on" name="on" value="1"{{if $a.On}} checked{{end}} aria-describedby="outputs-on-text">
+  <div>
+    <label for="outputs-on">Let TV apps in</label>
+    <p id="outputs-on-text">{{if $a.On}}Everyone's logins and links work, but for those that are off on a person's page.{{else}}TV apps get nothing, whatever a person's page says.{{end}}</p>
+    <noscript><button class="small" type="submit">Save</button></noscript>
+  </div>
+</form>
+<form method="post" action="/admin/accounts/outputs/anywhere" hx-post="/admin/accounts/outputs/anywhere" hx-trigger="change" class="switch-row">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input class="switch" role="switch" type="checkbox" id="outputs-anywhere" name="on" value="1"{{if $a.Anywhere}} checked{{end}} aria-describedby="outputs-anywhere-text">
+  <div>
+    <label for="outputs-anywhere">From anywhere</label>
+    <p id="outputs-anywhere-text">{{if $a.Anywhere}}Apps from any address are let in.{{else}}Only apps on your own network are let in: private addresses, this server itself, and VPNs in the shared address space.{{end}}</p>
+    <noscript><button class="small" type="submit">Save</button></noscript>
+  </div>
+</form>
+<p class="hint">Apps send the login in every address that they ask for, and links play without a password. To reach them from outside, use a VPN, or a proxy with TLS, rather than an open port.</p>
+</div>
+<section class="app-people" aria-labelledby="app-people-title">
+<h2 id="app-people-title">Whose are in use</h2>
+<table class="list">
+  <thead><tr><th>Person</th><th>Login</th><th>Links</th></tr></thead>
+  <tbody>
+  {{- range $a.People}}
+    <tr>
+      <td><a class="entry-link" href="/admin/accounts/{{.ID}}#tv-app">{{.Name}}</a></td>
+      <td>{{if not .Username}}<span class="muted">None</span>{{else if not .Outputs.Xtream}}<span class="muted">Off</span>{{else}}{{.LoginText $d.Now}}{{end}}</td>
+      <td>{{if not .HasToken}}<span class="muted">None</span>{{else if not .Outputs.M3U}}<span class="muted">Off</span>{{else}}{{.LinksText $d.Now}}{{end}}</td>
+    </tr>
+  {{- end}}
+  </tbody>
+</table>
+</section>
+{{end}}

@@ -114,6 +114,9 @@ func (o *Output) login(ctx context.Context, r *http.Request, username, password 
 	case !acct.Outputs.Xtream:
 		return store.Account{}, nil, errNotXtream
 	}
+	if err := o.store.NoteAccountUse(ctx, acct, false, o.now()); err != nil {
+		o.log.Warn("cannot note that a login was used", "account", acct.Name, "error", err)
+	}
 	return acct, nil, nil
 }
 

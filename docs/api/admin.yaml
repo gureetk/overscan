@@ -5741,7 +5741,7 @@ components:
           description: How many of them read it.
     OverscanAccount:
       type: object
-      required: [id, name, lineup_id, username, token, max_streams, outputs, expires_at, ended, pin, theme_id, devices, profiles, output_profile, sources]
+      required: [id, name, lineup_id, username, token, max_streams, outputs, expires_at, ended, login_used_at, token_used_at, pin, theme_id, devices, profiles, output_profile, sources]
       properties:
         id:
           type: integer
@@ -5767,6 +5767,20 @@ components:
           format: date-time
         ended:
           type: boolean
+        login_used_at:
+          type: ["string", "null"]
+          format: date-time
+          description: >-
+            When a player last used its login, or null if none has. Uses are
+            noted ten minutes apart, so a player may have used it up to ten
+            minutes later than this says.
+        token_used_at:
+          type: ["string", "null"]
+          format: date-time
+          description: >-
+            When a player last read its playlist or guide, or played, at the
+            addresses with its token, noted as `login_used_at` is; null if
+            none has.
         pin:
           type: boolean
           description: Whether it has a parental PIN.

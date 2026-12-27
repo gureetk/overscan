@@ -149,9 +149,23 @@ func (h *harness) get(path string) (*http.Response, string) {
 
 func TestPlaylist(t *testing.T) {
 	h := newHarness(t)
+	used := func() time.Time {
+		t.Helper()
+		acct, err := h.store.Account(context.Background(), store.HouseholdAccount)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return acct.LinksUsed
+	}
+	if h.get("/playlist/not-a-token.m3u"); !used().IsZero() {
+		t.Error("a wrong token counts as a use of the account's links")
+	}
 	resp, body := h.get("/playlist/" + h.token + ".m3u")
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "audio/x-mpegurl") {
 		t.Fatalf("status %s, %s", resp.Status, resp.Header.Get("Content-Type"))
+	}
+	if !used().Equal(h.now.Truncate(time.Second)) {
+		t.Errorf("the links were last used at %v, want %v", used(), h.now)
 	}
 	base := h.front.URL
 	a, b, r := h.ids[`Alpha "One"`], h.ids["Bravo & Co"], h.ids["Radio <Three>"]
