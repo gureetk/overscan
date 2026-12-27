@@ -27,8 +27,9 @@ const hdBytesPerHour = 8_000_000 / 8 * 3600
 // recordingRow is a recording as the page lists it.
 type recordingRow struct {
 	store.Recording
-	For string // the device that asked for it, or the account
-	now time.Time
+	For    string // the device that asked for it, or the account
+	Repeat string // "every week" or "whole series" for one of a recording that repeats
+	now    time.Time
 }
 
 // Now reports whether it is being recorded.
@@ -93,6 +94,7 @@ type recordingsData struct {
 	Until     string // what a recording that a box starts on a channel runs until (D98)
 	Hours     int    // the most hours that one which runs until stopped may run
 	Upcoming  []recordingRow
+	Repeats   []repeatRow
 	Recent    []recordingRow
 }
 
@@ -171,10 +173,17 @@ func (a *Admin) recordingsData(ctx context.Context) (recordingsData, error) {
 		names[acct.ID] = acct.Name
 	}
 	now := a.now()
+	if d.Repeats, err = a.repeatRows(ctx, names, now); err != nil {
+		return d, err
+	}
+	kinds := make(map[int64]string, len(d.Repeats))
+	for _, r := range d.Repeats {
+		kinds[r.ID] = repeatShort(r.Kind)
+	}
 	rows := func(recs []store.Recording) []recordingRow {
 		out := make([]recordingRow, len(recs))
 		for i, rec := range recs {
-			out[i] = recordingRow{Recording: rec, For: devices[rec.DeviceID], now: now}
+			out[i] = recordingRow{Recording: rec, For: devices[rec.DeviceID], Repeat: kinds[rec.RepeatID], now: now}
 			if out[i].For == "" {
 				out[i].For = names[rec.AccountID]
 			}

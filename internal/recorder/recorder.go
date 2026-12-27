@@ -117,8 +117,15 @@ func (r *Recorder) Run(ctx context.Context) {
 	r.recover(ctx)
 	t := time.NewTicker(tick)
 	defer t.Stop()
-	var pruned time.Time
+	var pruned, repeated time.Time
 	for {
+		// Before the recordings that are due begin, as they may have moved.
+		if now := r.now(); now.Sub(repeated) >= repeatEvery {
+			repeated = now
+			if err := r.Repeat(ctx); err != nil && ctx.Err() == nil {
+				r.log.Error("cannot schedule the recordings that repeat", "error", err)
+			}
+		}
 		r.Check(ctx)
 		if now := r.now(); now.Sub(pruned) >= time.Hour {
 			pruned = now

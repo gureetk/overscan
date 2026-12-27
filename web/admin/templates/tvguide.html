@@ -74,28 +74,22 @@
   {{- with .Description}}<p class="plot">{{.}}</p>{{end}}
   {{- with .Category}}<p class="note">{{.}}</p>{{end}}
   {{- with .RecText}}<p class="rec-text">{{.}}</p>{{end}}
-  <div class="row-buttons">
+  {{- with .Repeat}}<p>{{.Text}}</p>{{end}}
   {{- if .ToCome}}
+  <div class="row-buttons">
     <form method="post" action="/admin/lineup/guide/calloff" hx-post="/admin/lineup/guide/calloff" hx-target="#app" hx-select="#app"{{if .Begun}} hx-confirm="Stop recording {{.Title}}? What it has recorded so far is kept."{{end}}>
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="back" value="{{.View.Back}}">
       <input type="hidden" name="recording" value="{{.Rec.ID}}">
-      <button type="submit" class="primary">{{if .Begun}}Stop recording{{else}}Call it off{{end}}</button>
+      <button type="submit" class="primary">{{if .Begun}}Stop recording{{else if .Repeat}}Call this one off{{else}}Call it off{{end}}</button>
     </form>
-  {{- else if .People}}
-    <form method="post" action="/admin/lineup/guide/record" hx-post="/admin/lineup/guide/record" hx-target="#app" hx-select="#app" class="record-form">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="back" value="{{.View.Back}}">
-      {{- if gt (len .People) 1}}
-      <label for="record-for">For</label>
-      <select id="record-for" name="account">
-        {{- range .People}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
-      </select>
-      {{- end}}
-      <button type="submit" class="primary">{{if .On}}Record the rest{{else}}Record it{{end}}</button>
-    </form>
-  {{- end}}
+    {{- with .Repeat}}{{template "stop-repeat" dict "Card" $ "Repeat" .}}{{end}}
   </div>
+  {{- if and .People .ToRepeat}}{{template "record-form" dict "Card" . "More" true}}{{end}}
+  {{- else}}
+  {{- if and .People (or .Recordable .ToRepeat)}}{{template "record-form" dict "Card" . "More" (not .Recordable)}}{{end}}
+  {{- with .Repeat}}<div class="row-buttons">{{template "stop-repeat" dict "Card" $ "Repeat" .}}</div>{{end}}
+  {{- end}}
   {{- if .Recordable}}
   {{- if not .CanRecord}}<p class="hint">This server cannot record.</p>
   {{- else if not .RecordingOn}}<p class="hint">Recording is off. <a href="/admin/recordings">Give recordings some room</a>, and you can record this.</p>
@@ -106,3 +100,41 @@
 {{- end}}
 </div>
 {{end}}
+
+{{/* Records a programme: .Card is its programmeCard, and .More is set where
+     only those after it can be recorded, as it is to be itself already, or
+     has ended. */}}
+{{define "record-form"}}
+{{- $more := .More}}
+{{- with .Card}}
+<form method="post" action="/admin/lineup/guide/record" hx-post="/admin/lineup/guide/record" hx-target="#app" hx-select="#app" class="record-form">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="back" value="{{.View.Back}}">
+  {{- if .ToRepeat}}
+  <label for="record-repeat">Record</label>
+  <select id="record-repeat" name="repeat">
+    {{- if not $more}}<option value="">{{if .On}}The rest of it{{else}}Just this one{{end}}</option>{{end}}
+    {{- range .ToRepeat}}<option value="{{.Kind}}">{{.Text}}</option>{{end}}
+  </select>
+  {{- end}}
+  {{- if gt (len .People) 1}}
+  <label for="record-for">For</label>
+  <select id="record-for" name="account">
+    {{- range .People}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+  </select>
+  {{- end}}
+  <button type="submit"{{if not $more}} class="primary"{{end}}>Record</button>
+</form>
+{{- end}}
+{{- end}}
+
+{{/* Stops a recording that repeats, .Repeat, from the card of a programme
+     that it takes, .Card. */}}
+{{define "stop-repeat"}}
+<form method="post" action="/admin/lineup/guide/norepeat" hx-post="/admin/lineup/guide/norepeat" hx-target="#app" hx-select="#app" hx-confirm="Stop recording {{.Repeat.Title}}{{if eq .Repeat.Kind "weekly"}} every week{{end}}? Those to come are called off, and what was recorded is kept.">
+  <input type="hidden" name="csrf" value="{{.Card.CSRF}}">
+  <input type="hidden" name="back" value="{{.Card.View.Back}}">
+  <input type="hidden" name="repeat" value="{{.Repeat.ID}}">
+  <button type="submit">{{if eq .Repeat.Kind "weekly"}}Stop every week{{else}}Stop the series{{end}}</button>
+</form>
+{{- end}}
