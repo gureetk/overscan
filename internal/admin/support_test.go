@@ -159,5 +159,5 @@ func TestSupportBundle(t *testing.T) {
 	if rec := ta.do("GET", "/admin/support-bundle", nil, nil); rec.Code == http.StatusOK {
 		t.Error("the bundle without signing in")
 	}
-	mustContain(t, "the overview", ta.do("GET", "/admin/", nil, c).Body.String(), `<a href="/admin/support-bundle" download>`)
+	mustContain(t, "Help", ta.do("GET", "/admin/settings/help", nil, c).Body.String(), `href="/admin/support-bundle" download>`)
 }

@@ -375,23 +375,17 @@ func TestAccountsAPI(t *testing.T) {
 }
 
 // The overview names each stream's account once there is more than one.
-func TestOverviewNamesAccounts(t *testing.T) {
+func TestHomeNamesAccounts(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, _ := ta.withActivity()
 	d := ta.device("00:1A:79:00:00:01")
 	ta.UseStreams(fakeStreams{{Kind: hub.PlaysChannel, DeviceID: d.ID, AccountID: householdAccount, EntryID: 1,
 		SourceID: ta.sourceID("main"), Source: "main", Channel: "Alpha", Started: ta.clock.Add(-time.Minute), Playing: true}})
-	rec := ta.do("GET", "/admin/", nil, c)
-	if strings.Contains(rec.Body.String(), " · Household") {
-		t.Error("a household with one account sees its name on each stream")
-	}
+	mustNotContain(t, "Home with one account", ta.home(c), "Household")
 	if _, err := ta.st.AddAccount(context.Background(), "Sam"); err != nil {
 		t.Fatal(err)
 	}
-	rec = ta.do("GET", "/admin/", nil, c)
-	if !strings.Contains(rec.Body.String(), "Household</div>") {
-		t.Errorf("the overview does not name the household's account:\n%s", rec.Body)
-	}
+	mustContain(t, "Home with two", ta.home(c), `<strong>Living room</strong><span class="note">Household</span>`)
 }
 
 func TestLogins(t *testing.T) {

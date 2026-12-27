@@ -5,7 +5,6 @@ package admin
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -17,96 +16,12 @@ import (
 // Channel health, from what happens as people watch (D134, D138): the
 // channels whose streams failed to start the last time that they were
 // played, which can be hidden until they play again; what each stream
-// holds; and stopping a stream from the overview. Overscan never opens a
+// holds; and stopping a stream from Home. Overscan never opens a
 // channel to test it.
 
 // stoppedReason is what the log says of a stream stopped in the admin's
 // pages.
 const stoppedReason = "stopped in the admin"
-
-// healthData is what the page of channels that failed shows.
-type healthData struct {
-	Channels      []store.FailedChannel
-	Total         int // as Channels, but all of them
-	Failing, Held int // shown, and hidden until they play again
-	Now           time.Time
-	CSRF          string
-}
-
-// healthPage lists the channels that failed.
-func (a *Admin) healthPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	a.showHealth(w, r, s, http.StatusOK, view{})
-}
-
-func (a *Admin) showHealth(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, v view) {
-	ctx := r.Context()
-	d := healthData{Now: a.now(), CSRF: s.CSRFToken}
-	var err error
-	if d.Channels, d.Total, err = a.store.FailedChannels(ctx); err == nil {
-		d.Failing, d.Held, err = a.store.HealthCounts(ctx)
-	}
-	if err != nil {
-		a.log.Error("cannot list the channels that failed", "error", err)
-		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
-		return
-	}
-	v.Title, v.Section, v.Session, v.Data = "Channels that failed", "home", &s, d
-	a.render(w, r, status, "health", v)
-}
-
-// healthForm hides a channel that failed until it plays again, or shows
-// it again; or every one at once.
-func (a *Admin) healthForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	ctx := r.Context()
-	var err error
-	var notice string
-	switch op := r.PostFormValue("op"); op {
-	case "hide-all", "show-all":
-		var n int
-		n, err = a.store.SetFailingHeld(ctx, op == "hide-all")
-		if err == nil {
-			switch {
-			case op == "show-all":
-				notice = fmt.Sprintf("Showed %d %s again.", n, plural(n, "channel"))
-			case n == 1:
-				notice = "Hid 1 channel until it plays again."
-			default:
-				notice = fmt.Sprintf("Hid %d channels until they play again.", n)
-			}
-			if n > 0 {
-				a.log.Info("channels that failed "+map[bool]string{true: "hidden until they play", false: "shown again"}[op == "hide-all"]+" in the admin", "channels", n)
-			}
-		}
-	case "hide", "show":
-		id, perr := strconv.ParseInt(r.PostFormValue("channel"), 10, 64)
-		if perr != nil {
-			a.notFound(w, r)
-			return
-		}
-		var name string
-		name, err = a.holdChannel(ctx, id, op == "hide")
-		if err == nil {
-			notice = "Hid " + name + " until it plays again."
-			if op == "show" {
-				notice = "Showed " + name + " again."
-			}
-		}
-	default:
-		a.notFound(w, r)
-		return
-	}
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		a.showHealth(w, r, s, http.StatusNotFound, view{Error: "There is no such channel."})
-	case err != nil:
-		a.log.Error("cannot hide or show a channel that failed", "error", err)
-		a.showHealth(w, r, s, http.StatusInternalServerError, view{Error: "Something went wrong; the server's log says what."})
-	case r.Header.Get("HX-Request") == "true":
-		a.showHealth(w, r, s, http.StatusOK, view{Notice: notice})
-	default:
-		http.Redirect(w, r, "/admin/health", http.StatusSeeOther)
-	}
-}
 
 // holdChannel hides a channel until it plays again, or shows it again, and
 // logs it; it returns the channel's name as its source gives it.
@@ -156,19 +71,23 @@ func (a *Admin) entryHealthForm(w http.ResponseWriter, r *http.Request, s store.
 	if !held {
 		notice = "Showed " + e.Name + " again."
 	}
-	if r.PostFormValue("from") == "list" {
+	switch r.PostFormValue("from") {
+	case "home":
+		a.homeDone(w, r, s, err, notice)
+		return
+	case "list":
 		a.lineupDone(w, r, s, err, notice, 0)
 		return
 	}
 	a.panelDone(w, r, s, lv, panelOpen{entry: id}, err, notice)
 }
 
-// stopStream ends a stream from the overview.
+// stopStream ends a stream from Home.
 func (a *Admin) stopStream(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	id := r.PathValue("id")
 	rows, err := a.streamRows(r.Context())
 	if err != nil {
-		a.overviewDone(w, r, s, err, "")
+		a.homeDone(w, r, s, err, "")
 		return
 	}
 	notice := "That stream had already ended."
@@ -181,7 +100,7 @@ func (a *Admin) stopStream(w http.ResponseWriter, r *http.Request, s store.Admin
 			notice = "Stopped " + row.Channel + " on " + row.Device + "."
 		}
 	}
-	a.overviewDone(w, r, s, nil, notice)
+	a.homeDone(w, r, s, nil, notice)
 }
 
 // The API.

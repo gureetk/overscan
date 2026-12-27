@@ -14,14 +14,16 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// The overview, what is playing, and the capture log of requests that
-// Overscan does not support yet (D13).
+// What is playing, and the capture log of requests that Overscan does not
+// support yet (D13).
 
 // Streams lists what is playing, and says whether it can repair streams,
 // convert films and episodes that a box cannot play, and transcode their
 // video, and stops what players play; the stream hub does.
 type Streams interface {
 	Streams() []hub.Stream
+	// Connections counts the streams that each source runs now.
+	Connections() map[int64]int
 	CanRepair() bool
 	CanConvert() bool
 	Encoder() hub.Encoder
@@ -44,9 +46,8 @@ type Streams interface {
 	OwnChanged(ctx context.Context, channel int64) int
 }
 
-// UseStreams gives the admin what lists the streams playing. Without it, the
-// overview shows none, and the Lineup page says that streams cannot be
-// repaired.
+// UseStreams gives the admin what lists the streams playing. Without it,
+// Home shows none, and the pages say that streams cannot be repaired.
 func (a *Admin) UseStreams(s Streams) { a.streams = s }
 
 // canRepair reports whether channels set to be repaired go through ffmpeg.
@@ -81,7 +82,7 @@ func (a *Admin) deviceNames(ctx context.Context) (map[int64]string, error) {
 	return names, nil
 }
 
-// streamRow is a stream as the overview shows it.
+// streamRow is a stream as Home shows it.
 type streamRow struct {
 	hub.Stream
 	Device  string
@@ -205,92 +206,6 @@ func (a *Admin) streamRowsOf(ctx context.Context, devices []store.Device, lineup
 	return rows, nil
 }
 
-// overviewData is what the overview shows.
-type overviewData struct {
-	Streams                    []streamRow
-	Sources                    []sourceRow
-	Waiting                    []deviceRow // pending, or asking to pair again
-	Approved, Pending, Blocked int
-	Shown, Channels, Groups    int
-	Captured                   int // kinds of request in the capture log
-	// Failing counts the channels that failed to start the last time that
-	// they were played, and Held those hidden until they play again (D138).
-	Failing, Held            int
-	PINSet                   bool // the household has a parental PIN (D55)
-	Locks                    int  // locked groups, and channels locked one by one
-	RepairDefault, CanRepair bool // every channel is repaired; there is an ffmpeg to do it
-	// Ended is when the household's account ended, if it has (D95).
-	Ended        time.Time
-	Started, Now time.Time
-}
-
-// Repaired counts the streams that go through ffmpeg.
-func (d overviewData) Repaired() int {
-	n := 0
-	for _, s := range d.Streams {
-		if s.Repaired {
-			n++
-		}
-	}
-	return n
-}
-
-// FromHLS counts the streams whose source sends HLS.
-func (d overviewData) FromHLS() int {
-	n := 0
-	for _, s := range d.Streams {
-		if s.HLS {
-			n++
-		}
-	}
-	return n
-}
-
-// SourcesOff counts the sources that are turned off.
-func (d overviewData) SourcesOff() int {
-	n := 0
-	for _, s := range d.Sources {
-		if !s.Enabled {
-			n++
-		}
-	}
-	return n
-}
-
-// SourceTroubles lists the sources that are on but cannot be read as they
-// are: their address cannot be read, there is none, or the last read failed.
-func (d overviewData) SourceTroubles() []sourceRow {
-	var out []sourceRow
-	for _, s := range d.Sources {
-		if s.Enabled && (s.AddressLocked() || s.AddressMissing() || s.RefreshError != "") {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// LocksWait reports whether the lineup has locks but no PIN, so that the
-// locks do nothing.
-func (d overviewData) LocksWait() bool { return d.Locks > 0 && !d.PINSet }
-
-// RepairWaits reports whether every channel is to be repaired but there is
-// no ffmpeg to do it.
-func (d overviewData) RepairWaits() bool { return d.RepairDefault && !d.CanRepair }
-
-// ToDo counts what the overview's To do list holds.
-func (d overviewData) ToDo() int {
-	n := len(d.Waiting) + len(d.SourceTroubles())
-	for _, b := range []bool{d.LocksWait(), d.RepairWaits(), len(d.Sources) == 0, !d.Ended.IsZero()} {
-		if b {
-			n++
-		}
-	}
-	return n
-}
-
-// Uptime says how long the server has run.
-func (d overviewData) Uptime() string { return uptime(d.Started, d.Now) }
-
 // uptime says how long it is from started to now, roughly.
 func uptime(started, now time.Time) string {
 	t := now.Sub(started)
@@ -305,113 +220,6 @@ func uptime(started, now time.Time) string {
 		return fmt.Sprintf("%d %s", n, plural(n, "hour"))
 	}
 	return fmt.Sprintf("%d days", int(t/(24*time.Hour)))
-}
-
-func (a *Admin) overview(ctx context.Context) (overviewData, error) {
-	d := overviewData{Started: a.started, Now: a.now(), CanRepair: a.canRepair()}
-	devices, err := a.store.Devices(ctx)
-	if err != nil {
-		return d, err
-	}
-	for _, dev := range devices {
-		switch dev.State {
-		case store.DeviceApproved:
-			d.Approved++
-		case store.DevicePending:
-			d.Pending++
-		case store.DeviceBlocked:
-			d.Blocked++
-		}
-		if dev.State == store.DevicePending || dev.PairingCode != "" {
-			d.Waiting = append(d.Waiting, deviceRow{Device: dev})
-		}
-	}
-	lineup, err := a.lineupID(ctx)
-	if err != nil {
-		return d, err
-	}
-	if d.Streams, err = a.streamRowsOf(ctx, devices, lineup); err != nil {
-		return d, err
-	}
-	srcs, err := a.store.Sources(ctx)
-	if err != nil {
-		return d, err
-	}
-	for _, src := range srcs {
-		d.Sources = append(d.Sources, sourceRow{Source: src, Now: d.Now})
-	}
-	groups, err := a.store.LineupGroups(ctx, lineup)
-	if err != nil {
-		return d, err
-	}
-	for _, g := range groups {
-		d.Shown += g.Shown
-		d.Channels += g.Channels
-		if g.ID != 0 {
-			d.Groups++
-		}
-	}
-	captures, err := a.store.Captures(ctx)
-	if err != nil {
-		return d, err
-	}
-	d.Captured = len(captures)
-	if d.Failing, d.Held, err = a.store.HealthCounts(ctx); err != nil {
-		return d, err
-	}
-	if d.PINSet, err = a.pinSet(ctx); err != nil {
-		return d, err
-	}
-	if d.Locks, err = a.lockCount(ctx); err != nil {
-		return d, err
-	}
-	if d.RepairDefault, err = a.store.RepairDefault(ctx); err != nil {
-		return d, err
-	}
-	acct, err := a.store.Account(ctx, householdAccount)
-	if err != nil {
-		return d, err
-	}
-	if acct.Ended(d.Now) {
-		d.Ended = acct.ExpiresAt
-	}
-	return d, nil
-}
-
-// home is the admin's first page: what needs doing, what is playing, and
-// how things stand.
-func (a *Admin) home(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	a.showOverview(w, r, s, http.StatusOK, view{})
-}
-
-// showOverview renders the overview with v's alerts.
-func (a *Admin) showOverview(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, v view) {
-	d, err := a.overview(r.Context())
-	if err != nil {
-		a.log.Error("cannot show the overview", "error", err)
-		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
-		return
-	}
-	v.Title, v.Section, v.Session, v.Data = "Home", "home", &s, d
-	a.render(w, r, status, "home", v)
-}
-
-// overviewDone answers an action taken from the overview, such as
-// approving a box: the overview again with what happened, or for a plain
-// form, a move back to it.
-func (a *Admin) overviewDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, err error, notice string) {
-	var bad *deviceError
-	switch {
-	case errors.As(err, &bad):
-		a.showOverview(w, r, s, bad.status, view{Error: bad.text})
-	case err != nil:
-		a.log.Error("cannot change a device", "error", err)
-		a.showOverview(w, r, s, http.StatusInternalServerError, view{Error: "Something went wrong; the server's log says what."})
-	case r.Header.Get("HX-Request") == "true":
-		a.showOverview(w, r, s, http.StatusOK, view{Notice: notice})
-	default:
-		http.Redirect(w, r, "/admin/", http.StatusSeeOther)
-	}
 }
 
 // captureRow is a kind of request in the capture log, as the page shows it.

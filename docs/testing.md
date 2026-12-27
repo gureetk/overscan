@@ -220,8 +220,8 @@ A checklist for the MAG322w1, to go through with each release that changes the p
 - The volume and mute keys work.
 - Back from full screen returns to Live TV, on the channel that plays, and Back from Live TV stops it.
 - A channel whose source is at its connection limit says so.
-- A channel set to be repaired plays with picture and sound, in the small player and full screen, a second or two later than before; *Home* marks it *Repaired*, and its sound tracks can still be chosen. With *Repair every channel* on, any channel is marked *Repaired* but those set to *Don't repair*. A channel that stuttered, skipped or jumped back plays smoothly, or its `debug channel` report with `-repair on` shows a clock without jumps.
-- With *Repair HLS channels too* on, a repaired channel whose address ends in `.m3u8` plays, the log says `relaying an HLS stream as one continuous stream` and `repairing a stream with ffmpeg`, and *Home* marks it *Repaired*. With it off, the same channel plays as HLS and is not marked.
+- A channel set to be repaired plays with picture and sound, in the small player and full screen, a second or two later than before; *Home* says *repaired*, and its sound tracks can still be chosen. With *Repair every channel* on, any channel is marked *Repaired* but those set to *Don't repair*. A channel that stuttered, skipped or jumped back plays smoothly, or its `debug channel` report with `-repair on` shows a clock without jumps.
+- With *Repair HLS channels too* on, a repaired channel whose address ends in `.m3u8` plays, the log says `relaying an HLS stream as one continuous stream` and `repairing a stream with ffmpeg`, and *Home* says *repaired*. With it off, the same channel plays as HLS and is not marked.
 - A change in the admin's lineup reaches the box within five minutes, without *Restart Portal*.
 - After the server restarts, the page carries on at its next call.
 - After *Restart Portal*, and after a full restart of the box, the page comes back without another approval.

@@ -40,7 +40,7 @@ func TestHomeSaysThatTheHouseholdHasEnded(t *testing.T) {
 	}
 	// A day that has passed ends the account at once.
 	ta.do("POST", "/admin/accounts/1/expiry", url.Values{"csrf": {csrf}, "date": {"2026-11-01"}}, c)
-	mustContain(t, "Home", ta.do("GET", "/admin/", nil, c).Body.String(), "The household's account has ended",
+	mustContain(t, "Home", ta.do("GET", "/admin/", nil, c).Body.String(), "The household&#39;s account has ended",
 		"Its end date was 1 November 2026.", `href="/admin/accounts/1#account-end"`)
 	mustContain(t, "where it is set", ta.do("GET", "/admin/accounts/1", nil, c).Body.String(), `id="account-end"`)
 }

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"overscan.gureet.ca/internal/routes"
@@ -40,6 +41,9 @@ type Admin struct {
 	sources Sources           // reads sources; nil if this server cannot
 	guides  Guides            // reads the guides of the household's own (D139); nil if this server cannot
 	streams Streams           // lists what is playing; nil if none
+	// hint is what Home last worked out of the channels without a guide.
+	hintMu sync.Mutex
+	hint   guideHint
 	// graphics tests what the server's graphics do for ffmpeg (D148); nil
 	// if this server cannot.
 	graphics Graphics
@@ -216,8 +220,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/channels/{id}/{action}", a.page(a.ownChannelAction))
 	mux.Handle("GET /admin/channels/{id}/blocks/{block}", a.page(a.ownBlockPage))
 	mux.Handle("POST /admin/channels/{id}/blocks/{block}/{action}", a.page(a.ownBlockAction))
-	mux.Handle("GET /admin/health", a.page(a.healthPage))
-	mux.Handle("POST /admin/health", a.page(a.healthForm))
+	mux.Handle("GET /admin/health", a.page(movedTo("/admin/lineup?show=failing")))
 	mux.Handle("POST /admin/streams/{id}/stop", a.page(a.stopStream))
 	mux.Handle("GET /admin/capture", a.page(a.capturePage))
 	mux.Handle("POST /admin/capture/clear", a.page(a.clearCapture))
@@ -283,7 +286,7 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "lineup-new", "groups", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "health", "settings", "recordings", "transcoding",
+var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "lineup-new", "groups", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "settings", "recordings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.

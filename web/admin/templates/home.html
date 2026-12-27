@@ -1,197 +1,158 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The first page (D189): what needs the administrator, what is on around
+     the house along the hours, and what the sources bring. It asks for
+     itself again every 15 seconds, but not while something in it is being
+     chosen (admin.js). */}}
 {{define "content"}}
-<div id="overview" hx-get="/admin/" hx-trigger="every 15s" hx-select="#overview" hx-swap="outerHTML">
-<div class="page-head">
-  <div>
-    <h1>Home</h1>
-    <p class="lead">Overscan {{.Version}}, running for {{.Data.Uptime}}.</p>
-  </div>
-  <p class="hint">Updates every 15 seconds</p>
-</div>
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+<div id="home" data-poll hx-get="/admin/" hx-trigger="every 15s" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
 {{template "alerts" .}}
-
-{{- if .Data.ToDo}}
-<section class="card todo" aria-labelledby="todo-title">
-  <h2 id="todo-title">To do <span class="count quiet">{{.Data.ToDo}}</span></h2>
-  <ul class="todo-list">
-  {{- range .Data.Waiting}}
+<section class="needs" aria-labelledby="needs-title">
+  <h1 id="needs-title">{{$d.Heading}}</h1>
+  {{- if $d.Count}}
+  <ul class="need-list">
+  {{- range $d.Waiting}}
     <li>
-      <span class="tile-icon accent">{{template "i-devices"}}</span>
-      <div class="todo-text">
-        <strong>{{if eq .Asks "replace"}}{{with .Label}}{{.}}{{else}}A paired box{{end}} asks to pair again{{else if eq .Asks "pair"}}A box asks to be paired under the address of {{with .Label}}{{.}}{{else}}an approved device{{end}}{{else}}A {{if .PairingCode}}box{{else}}device{{end}} is waiting for approval{{end}}</strong>
-        <span>{{with .Model}}{{.}} · {{end}}<span class="mac">{{.MAC}}</span> · seen {{ago .LastSeen $.Data.Now}}{{if .PairingCode}} · asked to pair {{ago .PairingAt $.Data.Now}}{{end}}</span>
-      </div>
-      {{- if .PairingCode}}
-      <div class="todo-code"><small>Code on its screen</small><span class="code">{{.Code}}</span></div>
-      {{- end}}
-      <div class="todo-actions">
+      <div class="need-text">
+        <strong>{{if eq .Asks "replace"}}{{with .Label}}{{.}}{{else}}A paired box{{end}} asks to pair again{{else if eq .Asks "pair"}}A box asks to be paired under the address of {{with .Label}}{{.}}{{else}}a TV app that is let in{{end}}{{else if .PairingCode}}A new box wants to join{{else}}A TV app wants to join{{end}}</strong>
         {{- if .PairingCode}}
-        <form method="post" action="/admin/devices/pair" hx-post="/admin/devices/pair" hx-target="#overview" hx-select="#overview" hx-swap="outerHTML">
-          <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-          <input type="hidden" name="back" value="overview">
-          <input type="hidden" name="code" value="{{.PairingCode}}">
-          <button class="primary" type="submit">{{if eq .Asks "replace"}}Replace the pairing{{else if eq .Asks "pair"}}Pair{{else}}Approve{{end}}</button>
-        </form>
+        <span>{{with .Model}}A {{.}} is showing{{else}}It is showing{{end}} <b class="code">{{.Code}}</b> on its TV, and asked to pair {{ago .PairingAt $d.Now}}. Check that the number matches before you let it in.</span>
         {{- else}}
-        <form method="post" action="/admin/devices/{{.MAC}}/approve" hx-post="/admin/devices/{{.MAC}}/approve" hx-target="#overview" hx-select="#overview" hx-swap="outerHTML">
-          <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-          <input type="hidden" name="back" value="overview">
-          <button class="primary" type="submit">Approve</button>
+        <span>{{with .Model}}{{.}}, {{end}}<span class="mac">{{.MAC}}</span>, seen {{ago .LastSeen $d.Now}}. It shows no code, so let it in only if you know the address.</span>
+        {{- end}}
+      </div>
+      <form method="post" action="{{if .PairingCode}}/admin/devices/pair{{else}}/admin/devices/{{.MAC}}/approve{{end}}" hx-post="{{if .PairingCode}}/admin/devices/pair{{else}}/admin/devices/{{.MAC}}/approve{{end}}" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="from" value="home">
+        {{- with .PairingCode}}<input type="hidden" name="code" value="{{.}}">{{end}}
+        {{- if and (gt (len $d.Accounts) 1) (eq (print .State) "pending")}}
+        <label for="for-{{.ID}}">for</label>
+        <select id="for-{{.ID}}" name="account" hx-preserve="true">
+          {{- range $d.Accounts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+        </select>
+        {{- else if .AccountID}}<input type="hidden" name="account" value="{{.AccountID}}">
+        {{- end}}
+        <button class="primary" type="submit">{{if eq .Asks "replace"}}Replace the pairing{{else if eq .Asks "pair"}}Pair it{{else}}Let it in{{end}}</button>
+      </form>
+      {{- if eq (print .State) "pending"}}
+      <form method="post" action="/admin/devices/{{.MAC}}/block" hx-post="/admin/devices/{{.MAC}}/block" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="from" value="home">
+        <button class="quiet" type="submit">Turn away</button>
+      </form>
+      {{- end}}
+    </li>
+  {{- end}}
+  {{- range $d.Needs}}
+    <li>
+      <div class="need-text">
+        <strong{{if .Bad}} class="bad"{{end}}>{{.Title}}</strong>
+        {{- with .Text}}
+        <span>{{.}}</span>
+        {{- end}}
+      </div>
+      <a class="button{{if .Main}} primary{{end}}" href="{{.Link}}">{{.Open}}</a>
+      {{- if or .Hide .HideAll}}
+      {{- $action := "/admin/lineup/failing"}}{{if .Hide}}{{$action = printf "/admin/lineup/channels/%d/health" .Hide}}{{end}}
+      <form method="post" action="{{$action}}" hx-post="{{$action}}" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="from" value="home">
+        <input type="hidden" name="back" value="{{.HideBack}}">
+        <input type="hidden" name="held" value="1">
+        <button class="quiet" type="submit" title="TVs do not see {{if .Hide}}it until it plays{{else}}them until they play{{end}} again">Hide {{if .Hide}}it{{else}}them{{end}}</button>
+      </form>
+      {{- end}}
+    </li>
+  {{- end}}
+  </ul>
+  {{- else}}
+  <p class="lead">Every source can be read, and nobody waits to join.</p>
+  {{- end}}
+</section>
+
+<section class="at-home" aria-labelledby="on-title">
+  <div class="section-head">
+    <h2 id="on-title">On now, at home</h2>
+    <a href="/admin/devices#messages">Send a message to the TVs</a>
+  </div>
+  {{- if $d.On}}
+  <div class="hours" aria-hidden="true">
+    <div class="hours-line">
+      {{- range $d.Line.Marks}}<span class="at-{{.At}}">{{.Text}}</span>{{end}}
+      <b class="at-{{$d.Line.NowAt}}">{{at $d.Now "15:04"}}</b>
+    </div>
+  </div>
+  <ul class="on-list">
+  {{- range $r := $d.On}}
+    <li>
+      <div class="on-who"><strong>{{.Who}}</strong>{{with .For}}<span class="note">{{.}}</span>{{end}}</div>
+      <div class="on-what">
+        {{template "ch-logo" (dict "Path" .Logo "Name" .Name)}}
+        <div>
+          <div class="on-name{{if .Film}} film{{end}}">{{with .Number}}<span class="num">{{.}}</span> {{end}}{{.Name}}</div>
+          {{- if .Facts}}
+          <details class="facts-more" id="{{.Key}}" data-keep-open>
+            <summary><span{{if and .Warn (not .Waits)}} class="warn"{{end}}>{{with .Warn}}{{.}}{{else}}{{.How}}{{end}}</span></summary>
+            <ul>{{if .Warn}}<li>{{.How}}</li>{{end}}{{range .Facts}}<li>{{.}}</li>{{end}}</ul>
+          </details>
+          {{- else}}<span class="note">{{.How}}</span>
+          {{- end}}
+        </div>
+      </div>
+      <p class="on-text">{{.On}}{{with .Until}} <span>{{if and $r.Record (not $r.Begun)}}from{{else}}until{{end}} {{.}}</span>{{end}}</p>
+      {{- if ge .Part 0}}
+      <progress class="on-part" max="100" value="{{.Part}}" aria-hidden="true"></progress>
+      {{- end}}
+      <div class="strip" aria-hidden="true">
+        {{- range .Shows}}
+        <div class="show at-{{.At}} for-{{.For}}{{if .On}} on{{end}}{{if .Before}} before{{end}}{{if .After}} after{{end}}{{if .Open}} open{{end}}" title="{{.Label}}"><span>{{.Title}}</span><small>{{.When}}</small></div>
+        {{- end}}
+        <i class="now at-{{$d.Line.NowAt}}"></i>
+      </div>
+      <div class="on-stop">
+        {{- if .Record}}
+        <form method="post" action="/admin/recordings/{{.Record}}/cancel" hx-post="/admin/recordings/{{.Record}}/cancel" hx-target="#home" hx-select="#home" hx-swap="outerHTML" hx-confirm="{{if .Begun}}Stop recording {{.On}}? What it has recorded so far is kept.{{else}}Call off the recording of {{.On}}?{{end}}">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <input type="hidden" name="from" value="home">
+          <button class="quiet small" type="submit" aria-label="{{if .Begun}}Stop recording{{else}}Call off the recording of{{end}} {{.On}}">{{if .Begun}}Stop{{else}}Call off{{end}}</button>
+        </form>
+        {{- else if .Stream}}
+        <form method="post" action="/admin/streams/{{.Stream}}/stop" hx-post="/admin/streams/{{.Stream}}/stop" hx-target="#home" hx-select="#home" hx-swap="outerHTML">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <button class="quiet small" type="submit" aria-label="Stop {{.Name}} on {{.Who}}" title="The TV can play it again.">Stop</button>
         </form>
         {{- end}}
-        {{- if eq (print .State) "pending"}}
-        <form method="post" action="/admin/devices/{{.MAC}}/block" hx-post="/admin/devices/{{.MAC}}/block" hx-target="#overview" hx-select="#overview" hx-swap="outerHTML">
-          <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-          <input type="hidden" name="back" value="overview">
-          <button type="submit">Block</button>
-        </form>
-        {{- end}}
       </div>
     </li>
   {{- end}}
-  {{- range .Data.SourceTroubles}}
-    <li>
-      <span class="tile-icon bad">{{template "i-alert"}}</span>
-      <div class="todo-text">
-        {{- if .AddressLocked}}
-        <strong>Enter the address of {{.Name}} again</strong>
-        <span>It was saved with another key file, so Overscan cannot read it.</span>
-        {{- else if .AddressMissing}}
-        <strong>{{.Name}} has no address</strong>
-        <span>Overscan reads it once it has one.</span>
-        {{- else}}
-        {{- if .LibraryOnly}}
-        <strong>The last check of {{.Name}} failed</strong>
-        <span>{{.RefreshError}}. Boxes may not reach its films and series until it can be read again.</span>
-        {{- else}}
-        <strong>The last read of {{.Name}} failed</strong>
-        <span>{{.RefreshError}}. Devices still see the channels from the read before.</span>
-        {{- end}}
-        {{- end}}
-      </div>
-      <div class="todo-actions"><a class="button" href="/admin/sources#source-{{.ID}}">See the source</a></div>
-    </li>
+  </ul>
+  {{- else}}
+  <p class="empty">Nothing is playing, and nothing is about to be recorded.</p>
   {{- end}}
-  {{- if .Data.LocksWait}}
+</section>
+
+{{- if $d.Sources}}
+<section class="comes-from" aria-labelledby="from-title">
+  <h2 id="from-title">Where it comes from</h2>
+  <ul>
+  {{- range $d.Sources}}
     <li>
-      <span class="tile-icon warn">{{template "i-lock"}}</span>
-      <div class="todo-text">
-        <strong>The playlist's {{if eq .Data.Locks 1}}lock does{{else}}{{.Data.Locks}} locks do{{end}} nothing yet</strong>
-        <span>There is no parental PIN, so boxes play locked channels without one.</span>
-      </div>
-      <div class="todo-actions"><a class="button" href="/admin/settings/parental">Set a PIN</a></div>
-    </li>
-  {{- end}}
-  {{- if .Data.RepairWaits}}
-    <li>
-      <span class="tile-icon warn">{{template "i-repair"}}</span>
-      <div class="todo-text">
-        <strong>Every channel is to be repaired, but there is no ffmpeg</strong>
-        <span>Streams play as they are until ffmpeg is installed on the server and Overscan restarts.</span>
-      </div>
-      <div class="todo-actions"><a class="button" href="/admin/settings/playback">See Playback</a></div>
-    </li>
-  {{- end}}
-  {{- if not .Data.Ended.IsZero}}
-    <li>
-      <span class="tile-icon bad">{{template "i-alert"}}</span>
-      <div class="todo-text">
-        <strong>The household's account has ended</strong>
-        <span>Its end date was {{.Data.EndedText}}. Its boxes play nothing, and its Stalker clients are refused, until it has a later end date or none.</span>
-      </div>
-      <div class="todo-actions"><a class="button" href="/admin/accounts/1#account-end">Change its end</a></div>
-    </li>
-  {{- end}}
-  {{- if not .Data.Sources}}
-    <li>
-      <span class="tile-icon accent">{{template "i-sources"}}</span>
-      <div class="todo-text">
-        <strong>Add a source</strong>
-        <span>A playlist or an Xtream server: Overscan has no channels until it reads one.</span>
-      </div>
-      <div class="todo-actions"><a class="button primary" href="/admin/sources#add-source">Add a source</a></div>
+      <a href="/admin/sources#source-{{.ID}}">{{.Name}}</a> <span class="muted">{{.Kind}}</span>
+      <p>{{.BringsText}}</p>
+      {{- with .TroubleText}}
+      <p class="bad">{{.}}</p>
+      {{- end}}
+      {{- with .StreamsText}}
+      <p>{{.}}</p>
+      {{- end}}
+      {{- with .EndsText}}
+      <p class="bad">{{.}}</p>
+      {{- end}}
     </li>
   {{- end}}
   </ul>
 </section>
 {{- end}}
-
-<div class="tiles">
-  <a class="tile" href="#playing">
-    <span class="tile-label"><i class="dot live" aria-hidden="true"></i>Playing now</span>
-    <span class="tile-value">{{len .Data.Streams}}</span>
-    <span class="tile-note">{{if .Data.Streams}}{{.Data.Repaired}} repaired, {{.Data.FromHLS}} from HLS{{else}}Nothing at the moment{{end}}</span>
-  </a>
-  <a class="tile" href="/admin/lineup">
-    <span class="tile-label">Channels shown</span>
-    <span class="tile-value">{{count .Data.Shown}}</span>
-    <span class="tile-note">of {{count .Data.Channels}}, in {{.Data.Groups}} {{plural .Data.Groups "category"}}</span>
-  </a>
-  <a class="tile" href="/admin/devices">
-    <span class="tile-label">Devices approved</span>
-    <span class="tile-value">{{.Data.Approved}}</span>
-    <span class="tile-note">{{.Data.Pending}} waiting, {{.Data.Blocked}} blocked</span>
-  </a>
-  <a class="tile" href="/admin/sources">
-    <span class="tile-label">Sources</span>
-    <span class="tile-value">{{len .Data.Sources}}</span>
-    <span class="tile-note">{{if not .Data.Sources}}None yet{{else if or .Data.SourcesOff .Data.SourceTroubles}}{{.Data.SourcesOff}} off, {{len .Data.SourceTroubles}} with trouble{{else}}All read as they should be{{end}}</span>
-  </a>
-</div>
-
-<section class="card" id="playing" aria-labelledby="playing-title">
-  <h2 id="playing-title" class="with-dot"><i class="dot live" aria-hidden="true"></i>Playing now{{if .Data.Streams}} <span class="count quiet">{{len .Data.Streams}}</span>{{end}}</h2>
-  {{- if .Data.Streams}}
-  <div class="table-wrap">
-  <table class="list playing">
-    <thead><tr><th>Channel</th><th>Device</th><th>Source</th><th>Started</th><th class="right">Sent</th><th><span class="sr">Stop</span></th></tr></thead>
-    <tbody>
-    {{- range .Data.Streams}}
-      <tr>
-        <td><div class="channel-cell"><span class="num-chip">{{if eq .Kind "movie"}}Film{{else if eq .Kind "episode"}}Ep.{{else if .Number}}{{.Number}}{{else}}–{{end}}</span><div><span class="strong">{{.Channel}}</span>{{if eq .Kind "archive"}}<div class="note">{{if .Programme}}{{.Programme}}, {{end}}from {{.Aired.Format "2 Jan 15:04"}} UTC</div>{{else if .Own}}<div class="note">Own channel{{with .Programme}}: {{.}}{{end}}</div>{{end}}{{with .Details}}<div class="note" title="What the stream holds, as Overscan read it passing through">{{.}}</div>{{end}}{{if not .Playing}}<div class="note warn">Waiting for the player to come back</div>{{end}}</div></div></td>
-        <td>{{.Device}}{{if or .Model .Account}}<div class="note">{{.Model}}{{if and .Model .Account}} · {{end}}{{.Account}}</div>{{end}}</td>
-        <td><div class="chips">{{.Source}}{{if .HLS}}<span class="badge" title="The source sends HLS">HLS</span>{{end}}{{if .Repaired}}<span class="badge accent" title="It goes through ffmpeg, which rebuilds its timestamps">Repaired</span>{{end}}{{if .Timeshift}}<span class="badge" title="It plays through a buffer on this server, so that the box can pause it and go back">Timeshift</span>{{end}}{{if .Shared}}<span class="badge" title="It shares one connection to its source with the other screens that play this channel">Shared</span>{{end}}{{if .Cut}}<span class="badge" title="The player gets it as HLS, which this server cuts from the channel's one stream">As HLS</span>{{end}}{{if and .Converted (not .Transcoded)}}<span class="badge accent" title="It goes through ffmpeg, which converts what the box cannot play">Converted</span>{{end}}{{if and .Transcoded .Profile}}<span class="badge accent" title="This server's ffmpeg transcodes it with the profile {{.Profile}}{{if .Graphics}}, on its graphics{{end}}{{with .SpeedText}}, lately at {{.}} the speed it plays at{{end}}">Transcoded: {{.Profile}}{{with .SpeedText}} {{.}}{{end}}</span>{{if .Graphics}}<span class="badge" title="The server's graphics transcode it">Graphics</span>{{end}}{{if .Behind}}<span class="badge warn" title="ffmpeg transcodes it more slowly than it comes, so it stutters on the screen; a profile with a smaller size or fewer pictures a second{{if not .Graphics}}, or the graphics,{{end}} would help">{{template "i-alert"}}Falls behind</span>{{end}}{{else if .Transcoded}}<span class="badge accent" title="{{if eq .TranscodedBy "overscan"}}This server's ffmpeg transcodes{{else}}Its source's server transcodes{{end}} the picture, which the box cannot play">Transcoded</span>{{end}}</div></td>
-        <td>{{.Since}}</td>
-        <td class="right">{{.Received}}</td>
-        <td class="right">{{if and .ID (ge .DeviceID 0)}}<form method="post" action="/admin/streams/{{.ID}}/stop" hx-post="/admin/streams/{{.ID}}/stop" hx-target="#overview" hx-select="#overview" hx-swap="outerHTML">
-          <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-          <button type="submit" class="quiet small danger" title="End this stream. The device can play it again.">Stop</button>
-        </form>{{end}}</td>
-      </tr>
-    {{- end}}
-    </tbody>
-  </table>
-  </div>
-  {{- else}}
-  <p class="empty">Nothing is playing.</p>
-  {{- end}}
-</section>
-
-<div class="columns">
-  <section class="card side-card" aria-labelledby="health-title">
-    <span class="tile-icon{{if .Data.Failing}} warn{{end}}">{{template "i-alert"}}</span>
-    <div>
-      <h2 id="health-title">Channels that failed</h2>
-      <p>{{if or .Data.Failing .Data.Held}}{{if .Data.Failing}}{{count .Data.Failing}} {{plural .Data.Failing "channel"}} failed to start the last time {{if eq .Data.Failing 1}}it was{{else}}they were{{end}} played.{{end}}{{if .Data.Held}} {{count .Data.Held}} {{if eq .Data.Held 1}}is{{else}}are{{end}} hidden until {{if eq .Data.Held 1}}it plays{{else}}they play{{end}} again.{{end}}{{else}}Every channel played the last time someone watched it.{{end}}</p>
-      <a href="/admin/health">See the channels that failed</a>
-    </div>
-  </section>
-  <section class="card side-card" aria-labelledby="capture-title">
-    <span class="tile-icon">{{template "i-capture"}}</span>
-    <div>
-      <h2 id="capture-title">Requests not understood</h2>
-      <p>{{if .Data.Captured}}{{.Data.Captured}} {{plural .Data.Captured "kind"}} of request that Overscan does not support yet.{{else}}None so far.{{end}}</p>
-      <a href="/admin/capture">See the requests</a>
-    </div>
-  </section>
-  <section class="card side-card" aria-labelledby="bundle-title">
-    <span class="tile-icon">{{template "i-bundle"}}</span>
-    <div>
-      <h2 id="bundle-title">Support bundle</h2>
-      <p>For a bug report, without addresses, logins or MAC addresses.</p>
-      <a href="/admin/support-bundle" download>Download the support bundle</a>
-    </div>
-  </section>
-</div>
 </div>
 {{end}}

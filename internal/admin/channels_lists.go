@@ -324,6 +324,10 @@ func (a *Admin) failingForm(w http.ResponseWriter, r *http.Request, s store.Admi
 	if err == nil && n > 0 {
 		a.log.Info("channels that failed "+map[bool]string{true: "hidden until they play", false: "shown again"}[held]+" in the admin", "channels", n)
 	}
+	if fromHome(r) {
+		a.homeDone(w, r, s, err, notice)
+		return
+	}
 	a.lineupDone(w, r, s, err, notice, 0)
 }
 

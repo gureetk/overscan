@@ -95,6 +95,3 @@
   </select>
 </div>
 {{end}}
-
-{{/* A channel's logo in a list, or the start of its name: . has .Path and .Name. */}}
-{{define "ch-logo"}}{{if .Path}}<img class="ch-logo" src="{{.Path}}" alt="" width="42" height="27" loading="lazy">{{else}}<span class="ch-logo" aria-hidden="true">{{initial .Name}}</span>{{end}}{{end}}

@@ -16,18 +16,16 @@ import (
 	"overscan.gureet.ca/internal/streaminfo"
 )
 
-// The channels that failed: listed on a page of their own and counted on
-// the overview, hidden until they play again one by one or all at once,
-// and shown on Live TV with what their streams held (D138).
-func TestChannelHealthPages(t *testing.T) {
+// A channel that failed, and one that played, in their panels (D138).
+func TestChannelHealthPanel(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, h := ta.withLineup()
 	csrf := h[1]
 	ctx := context.Background()
 	chans, _ := ta.channels(c, "")
-	alpha, bravo, charlie := chans["Alpha"], chans["Bravo"], chans["Charlie"]
-	for _, id := range []int64{alpha.ChannelID, alpha.ChannelID, bravo.ChannelID} {
-		if err := ta.st.NoteStreamFailed(ctx, id, ta.clock.Add(-5*time.Minute)); err != nil {
+	alpha, charlie := chans["Alpha"], chans["Charlie"]
+	for range 2 {
+		if err := ta.st.NoteStreamFailed(ctx, alpha.ChannelID, ta.clock.Add(-5*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -39,89 +37,37 @@ func TestChannelHealthPages(t *testing.T) {
 	if err := ta.st.NoteStreamDetails(ctx, charlie.ChannelID, d, ta.clock.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-
-	mustContain(t, "the overview", ta.do("GET", "/admin/", nil, c).Body.String(),
-		"2 channels failed to start the last time they were played.", `href="/admin/health"`)
-	body := ta.do("GET", "/admin/health", nil, c).Body.String()
-	mustContain(t, "the page", body, "<h1>Channels that failed</h1>", `<span class="strong">Alpha</span>`, "5 minutes ago",
-		`<div class="note">2 times in a row</div>`, `<span class="strong">Bravo</span>`, "Not seen playing",
-		`name="op" value="hide"`, fmt.Sprintf(`name="channel" value="%d"`, alpha.ChannelID), "Hide all 2 until they play again")
-	if strings.Contains(body, "Charlie") {
-		t.Error("a channel that plays is listed")
+	// Where the page of channels that failed was leads to their list.
+	if rec := ta.do("GET", "/admin/health", nil, c); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/admin/lineup?show=failing" {
+		t.Errorf("the old page: %d, to %q", rec.Code, rec.Header().Get("Location"))
 	}
 
-	// One hidden until it plays: devices do not see it, and its place in the
-	// playlist says so.
-	form := url.Values{"csrf": {csrf}, "op": {"hide"}, "channel": {fmt.Sprint(alpha.ChannelID)}}
-	rec := ta.do("POST", "/admin/health", form, c, "HX-Request", "true")
-	mustContain(t, "after hiding", rec.Body.String(), "Hid Alpha until it plays again.", "Hidden until it plays again",
-		"Show it again", "Hide it until it plays again", "Show the hidden one again")
+	path := fmt.Sprintf("/admin/lineup/channels/%d/health", alpha.ID)
+	rec := ta.do("POST", path, url.Values{"csrf": {csrf}, "held": {"1"}}, c, "HX-Request", "true")
+	mustContain(t, "after hiding", rec.Body.String(), "Hid Alpha until it plays again.", "5 minutes ago, 2 times in a row",
+		"TVs do not show it until it plays again.", `action="`+path+`"`, `name="held" value="0"`, "Show it again")
 	if got, _ := ta.channels(c, ""); !got["Alpha"].Hidden || !got["Alpha"].Health.HiddenUntilPlayed || got["Alpha"].Health.Failures != 2 {
 		t.Errorf("Alpha %+v", got["Alpha"])
 	}
-	list := ta.do("GET", "/admin/lineup?show=failing", nil, c).Body.String()
-	mustContain(t, "the channels that do not start", list, "Not starting<", "Alpha", "Bravo", "5 minutes ago, 2 times in a row", "Not seen playing",
-		"Hidden until it plays again", "Hide it until it plays again", "Show the hidden again")
-	if strings.Contains(list, "Charlie") {
-		t.Error("a channel that plays is in the list of those that do not")
-	}
 	mustContain(t, "Alpha, found by its name", ta.do("GET", "/admin/lineup?q=alpha", nil, c).Body.String(),
 		`<span class="bad" title="Its stream failed to start 5 minutes ago, 2 times in a row. Hidden until it plays again.">Not starting</span>`)
-	panel := ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", alpha.ID), nil, c).Body.String()
-	mustContain(t, "Alpha's panel", panel, "5 minutes ago, 2 times in a row", "TVs do not show it until it plays again.",
-		fmt.Sprintf(`action="/admin/lineup/channels/%d/health"`, alpha.ID), `name="held" value="0"`, "Show it again")
-	panel = ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", charlie.ID), nil, c).Body.String()
+	panel := ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", charlie.ID), nil, c).Body.String()
 	mustContain(t, "Charlie's panel", panel, "1080i H.264, AC-3", "25 frames a second; seen 2 hours ago")
 
-	// Shown again from its panel.
-	rec = ta.do("POST", fmt.Sprintf("/admin/lineup/channels/%d/health", alpha.ID), url.Values{"csrf": {csrf}, "held": {"0"}}, c, "HX-Request", "true")
+	rec = ta.do("POST", path, url.Values{"csrf": {csrf}, "held": {"0"}}, c, "HX-Request", "true")
 	mustContain(t, "after showing", rec.Body.String(), "Showed Alpha again.", `name="held" value="1"`, "Hide until it plays again")
 	if got, _ := ta.channels(c, ""); got["Alpha"].Hidden || got["Alpha"].Health.HiddenUntilPlayed {
 		t.Errorf("Alpha %+v", got["Alpha"])
 	}
 	// Without htmx, back to the panel.
-	rec = ta.do("POST", fmt.Sprintf("/admin/lineup/channels/%d/health", alpha.ID), url.Values{"csrf": {csrf}, "held": {"1"}}, c)
+	rec = ta.do("POST", path, url.Values{"csrf": {csrf}, "held": {"1"}}, c)
 	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), fmt.Sprintf("edit=%d", alpha.ID)) {
 		t.Errorf("without htmx: %d, %q", rec.Code, rec.Header().Get("Location"))
 	}
-
-	// All at once, and all shown again.
-	rec = ta.do("POST", "/admin/health", url.Values{"csrf": {csrf}, "op": {"hide-all"}}, c, "HX-Request", "true")
-	mustContain(t, "after hiding all", rec.Body.String(), "Hid 1 channel until it plays again.", "Show all 2 hidden again")
-	mustContain(t, "the overview", ta.do("GET", "/admin/", nil, c).Body.String(), "2 are hidden until they play again.")
-	rec = ta.do("POST", "/admin/health", url.Values{"csrf": {csrf}, "op": {"show-all"}}, c)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/health" {
-		t.Errorf("without htmx: %d, %q", rec.Code, rec.Header().Get("Location"))
-	}
-	if got, _ := ta.channels(c, ""); got["Alpha"].Hidden || got["Bravo"].Hidden {
-		t.Errorf("after showing all: %+v %+v", got["Alpha"], got["Bravo"])
-	}
-
-	// What is wrong.
-	if rec := ta.do("POST", "/admin/health", url.Values{"csrf": {csrf}, "op": {"hide"}, "channel": {"9999"}}, c, "HX-Request", "true"); rec.Code != http.StatusNotFound ||
-		!strings.Contains(rec.Body.String(), "There is no such channel.") {
-		t.Errorf("a channel that is not: %d", rec.Code)
-	}
-	if rec := ta.do("POST", "/admin/health", url.Values{"csrf": {csrf}, "op": {"what"}}, c); rec.Code != http.StatusNotFound {
-		t.Errorf("an unknown op: %d", rec.Code)
-	}
-	if rec := ta.do("POST", "/admin/health", url.Values{"csrf": {"wrong"}, "op": {"hide-all"}}, c); rec.Code != http.StatusForbidden {
-		t.Errorf("without the token: %d", rec.Code)
-	}
-
-	// Once Alpha plays, it no longer counts as failing.
-	if _, err := ta.st.NoteStreamPlayed(ctx, alpha.ChannelID, ta.clock); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ta.st.NoteStreamPlayed(ctx, bravo.ChannelID, ta.clock); err != nil {
-		t.Fatal(err)
-	}
-	mustContain(t, "the page with none", ta.do("GET", "/admin/health", nil, c).Body.String(),
-		"Every channel played the last time someone watched it.")
 }
 
-// A stream stopped from the overview, and through the API; the overview
-// says what each stream holds (D138).
+// A stream stopped from Home, and through the API; Home says what each
+// stream holds (D138).
 func TestStopAStream(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf := ta.withActivity()
@@ -132,8 +78,7 @@ func TestStopAStream(t *testing.T) {
 	ta.UseStreams(stopped)
 
 	body := ta.do("GET", "/admin/", nil, c).Body.String()
-	mustContain(t, "the overview", body, `action="/admin/streams/a1/stop"`, `action="/admin/streams/b2/stop"`,
-		`<div class="note" title="What the stream holds, as Overscan read it passing through">1080i H.264, AC-3</div>`)
+	mustContain(t, "Home", body, `action="/admin/streams/a1/stop"`, `action="/admin/streams/b2/stop"`, "<li>1080i H.264, AC-3</li>")
 	rec := ta.do("POST", "/admin/streams/a1/stop", url.Values{"csrf": {csrf}}, c, "HX-Request", "true")
 	mustContain(t, "after stopping", rec.Body.String(), "Stopped Alpha on Living room.")
 	if fmt.Sprint(stopped.stopped) != "[a1:stopped in the admin]" {
