@@ -181,6 +181,10 @@ func (a *Admin) Handler() http.Handler {
 	// Every source's categories, to choose those a group takes (D136).
 	mux.Handle("GET /admin/lineup/groups/{id}/categories", a.page(a.lineupRoute(a.groupCategoriesPage)))
 	mux.Handle("POST /admin/lineup/groups/{id}/categories", a.pageWithin(maxCategoriesFormBytes, a.lineupRoute(a.groupCategoriesForm)))
+	mux.Handle("GET /admin/lineup/groups/{id}/names", a.page(a.lineupRoute(a.namesPage)))
+	mux.Handle("POST /admin/lineup/groups/{id}/names", a.page(a.lineupRoute(a.namesForm)))
+	mux.Handle("GET /admin/lineup/names", a.page(a.lineupRoute(a.namesPage)))
+	mux.Handle("POST /admin/lineup/names", a.page(a.lineupRoute(a.namesForm)))
 	mux.Handle("POST /admin/lineups/{action}", a.page(a.lineupRoute(a.lineupsAction)))
 	mux.Handle("GET /admin/lineups/export", a.page(a.exportLineupsForm))
 	mux.Handle("POST /admin/lineups/import", a.pageWithin(maxUploadBytes, a.lineupRoute(a.importLineupsForm)))
@@ -265,7 +269,7 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "capture", "health", "settings", "transcoding",
+var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "health", "settings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.

@@ -470,9 +470,13 @@ func sentence(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:] + "."
 }
 
+// plural returns the word for one, and otherwise its plural.
 func plural(n int, word string) string {
-	if n == 1 {
+	switch stem, y := strings.CutSuffix(word, "y"); {
+	case n == 1:
 		return word
+	case y && stem != "" && !strings.ContainsRune("aeiou", rune(stem[len(stem)-1])):
+		return stem + "ies"
 	}
 	return word + "s"
 }

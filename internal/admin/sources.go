@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -278,6 +279,7 @@ type apiSource struct {
 	GuideLogos          string  `json:"guide_logos"`
 	PosterLookup        bool    `json:"poster_lookup"`
 	PublicOnly          bool    `json:"public_only"`
+	ShortName           string  `json:"short_name"`
 	Channels            int     `json:"channels"`
 	RefreshedAt         *string `json:"refreshed_at"`
 	RefreshError        string  `json:"refresh_error"`
@@ -368,6 +370,7 @@ func sourceBody(s store.Source, reads libraryReads, brings map[int64][]bringSumm
 		PosterLookup: s.PosterLookup,
 		Posters:      postersBody(posters[s.ID]),
 		PublicOnly:   s.PublicOnly,
+		ShortName:    s.ShortName,
 		Channels:     s.Channels,
 		RefreshError: s.RefreshError,
 		StreamLimit:  s.StreamLimit(), Account: accountBody(s.Account),
@@ -475,6 +478,7 @@ type apiSourceChange struct {
 	GuideLogos          *string `json:"guide_logos"`
 	PosterLookup        *bool   `json:"poster_lookup"`
 	PublicOnly          *bool   `json:"public_only"`
+	ShortName           *string `json:"short_name"`
 	// Bring is what a new source brings: "every" category, as before, or
 	// only those "ticked" once its first read lists them (D135). A source
 	// that exists changes it at sources/{id}/categories/{kind}.
@@ -589,6 +593,9 @@ func (a *Admin) apiAddSource(w http.ResponseWriter, r *http.Request, _ store.Adm
 	if err == nil && body.PosterLookup != nil {
 		err = a.setPosterLookup(ctx, id, *body.PosterLookup)
 	}
+	if err == nil && body.ShortName != nil {
+		err = a.setSourceShortName(ctx, id, *body.ShortName)
+	}
 	if a.editAnswer(w, err) {
 		return
 	}
@@ -642,6 +649,9 @@ func (a *Admin) apiChangeSource(w http.ResponseWriter, r *http.Request, _ store.
 		return
 	}
 	if body.PosterLookup != nil && a.editAnswer(w, a.setPosterLookup(ctx, id, *body.PosterLookup)) {
+		return
+	}
+	if body.ShortName != nil && a.editAnswer(w, a.setSourceShortName(ctx, id, *body.ShortName)) {
 		return
 	}
 	a.writeSource(w, r, http.StatusOK, id)
@@ -1467,6 +1477,11 @@ func (a *Admin) sourceAction(w http.ResponseWriter, r *http.Request, s store.Adm
 		how := r.PostFormValue("guide_logos")
 		if err = a.setSourceGuideLogos(ctx, id, how); err == nil {
 			done = "The logos of " + src.Name + "'s guide: " + strings.ToLower(logosText[how][:1]) + logosText[how][1:] + "."
+		}
+	case "short-name":
+		short := strings.TrimSpace(r.PostFormValue("short_name"))
+		if err = a.setSourceShortName(ctx, id, short); err == nil {
+			done = "Groups that put the source's short name before their channels' names show " + cmp.Or(short, src.Name) + " for " + src.Name + "."
 		}
 	case "posters-on":
 		err, done = a.setPosterLookup(ctx, id, true), "Overscan looks up the missing posters of "+src.Name+" from now on, one title at a time."

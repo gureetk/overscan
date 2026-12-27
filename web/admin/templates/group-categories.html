@@ -21,7 +21,7 @@
     <input type="search" name="q" value="{{$d.Query}}" placeholder="Find categories by name" aria-label="Find categories by name">
     <button type="submit" class="small">Find</button>
   </form>
-  <form method="post" action="{{$d.Action}}" hx-post="{{$d.Action}}" hx-target="#group-categories-main" hx-select="#group-categories-main" hx-swap="outerHTML" class="bring-form">
+  <form method="post" action="{{$d.Action}}" hx-post="{{$d.Action}}" hx-target="main" hx-select="main" hx-swap="outerHTML" class="bring-form">
     <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
     <input type="hidden" name="back" value="{{$d.View.Back}}">
     {{- with $d.Query}}<input type="hidden" name="q" value="{{.}}">{{end}}

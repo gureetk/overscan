@@ -50,6 +50,12 @@ type LineupGroup struct {
 	// their own (D147).
 	Transcode  Transcode
 	Categories []GroupCategory
+	// Settings are its own, of its channels' names and failover (D186);
+	// where they say nothing, its lineup's hold.
+	Settings GroupSettings
+	// Backed counts the channels of those shown that have copies as
+	// backups, from a merge rule (D113) or its failover.
+	Backed int
 }
 
 // GroupCategory is a source's category that a group holds.
@@ -71,14 +77,19 @@ func (s *Store) LineupGroups(ctx context.Context, lineupID int64) ([]LineupGroup
 	byID := map[int64]*LineupGroup{}
 	var order []int64
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, hidden, locked, edited, COALESCE(numbers_from, 0), transcode FROM lineup_groups WHERE lineup_id = ?`, lineupID)
+		SELECT id, name, hidden, locked, edited, COALESCE(numbers_from, 0), transcode, names, failover
+		FROM lineup_groups WHERE lineup_id = ?`, lineupID)
 	if err != nil {
 		return fail(err)
 	}
 	for rows.Next() {
 		g := &LineupGroup{}
-		var transcode sql.NullString
-		if err := rows.Scan(&g.ID, &g.Name, &g.Hidden, &g.Locked, &g.Edited, &g.NumbersFrom, &transcode); err != nil {
+		var transcode, names, failover sql.NullString
+		err := rows.Scan(&g.ID, &g.Name, &g.Hidden, &g.Locked, &g.Edited, &g.NumbersFrom, &transcode, &names, &failover)
+		if err == nil {
+			g.Settings, err = readGroupSettings(names, failover)
+		}
+		if err != nil {
 			rows.Close()
 			return fail(err)
 		}
@@ -95,7 +106,8 @@ func (s *Store) LineupGroups(ctx context.Context, lineupID int64) ([]LineupGroup
 		SELECT COALESCE(g.id, 0), count(*),
 			COALESCE(sum(e.number IS NOT NULL AND COALESCE(e.hidden, e.rule_hidden, g.hidden, 0) = 0
 				AND NOT (c.adult = 1 AND `+adultMarksSQL+` = '`+AdultHide+`') AND COALESCE(hh.held, 0) = 0), 0),
-			COALESCE(min(CASE WHEN COALESCE(e.hidden, e.rule_hidden, g.hidden, 0) = 0 THEN e.number END), 0)`+lineupEntryJoins+`
+			COALESCE(min(CASE WHEN COALESCE(e.hidden, e.rule_hidden, g.hidden, 0) = 0 THEN e.number END), 0),
+			COALESCE(sum(`+shownEntry+` AND EXISTS (SELECT 1 FROM lineup_entry_rule_backups rb WHERE rb.entry_id = e.id)), 0)`+lineupEntryJoins+`
 		WHERE e.lineup_id = ? AND c.missing_since IS NULL AND s.enabled = 1 AND `+takenEntry+`
 		GROUP BY COALESCE(g.id, 0)`,
 		lineupID)
@@ -104,8 +116,8 @@ func (s *Store) LineupGroups(ctx context.Context, lineupID int64) ([]LineupGroup
 	}
 	for rows.Next() {
 		var id int64
-		var channels, shown, first int
-		if err := rows.Scan(&id, &channels, &shown, &first); err != nil {
+		var channels, shown, first, backed int
+		if err := rows.Scan(&id, &channels, &shown, &first, &backed); err != nil {
 			rows.Close()
 			return fail(err)
 		}
@@ -115,7 +127,7 @@ func (s *Store) LineupGroups(ctx context.Context, lineupID int64) ([]LineupGroup
 			byID[0] = g
 			order = append(order, 0)
 		}
-		g.Channels, g.Shown, g.FirstNumber = channels, shown, first
+		g.Channels, g.Shown, g.FirstNumber, g.Backed = channels, shown, first, backed
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -335,10 +347,9 @@ func (s *Store) MoveCategory(ctx context.Context, lineupID, categoryID, groupID 
 		if _, err := tx.ExecContext(ctx, "UPDATE lineup_groups SET edited = 1 WHERE id = ?", groupID); err != nil {
 			return err
 		}
-		if err := numberGroups(ctx, tx, lineupID); err != nil {
-			return err
-		}
-		return removeEmptyGroups(ctx, tx, lineupID)
+		// Its channels take the group's names and failover (D186), and its
+		// numbers (D137).
+		return applyRules(ctx, tx, lineupID)
 	})
 }
 
@@ -557,11 +568,17 @@ func (s *Store) RenameEntry(ctx context.Context, lineupID, entryID int64, name s
 	if name != "" {
 		value = name
 	}
-	res, err := s.db.ExecContext(ctx, "UPDATE lineup_entries SET name = ? WHERE id = ? AND lineup_id = ?", value, entryID, lineupID)
-	if err != nil {
-		return err
-	}
-	return mustAffect(res)
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE lineup_entries SET name = ? WHERE id = ? AND lineup_id = ?", value, entryID, lineupID)
+		if err != nil {
+			return err
+		}
+		if err := mustAffect(res); err != nil {
+			return err
+		}
+		// Its group's failover finds copies by name (D186).
+		return applyRules(ctx, tx, lineupID)
+	})
 }
 
 // SetEntriesGroup moves entries to a group of the lineup; group 0 puts them
@@ -591,10 +608,9 @@ func (s *Store) SetEntriesGroup(ctx context.Context, lineupID int64, entryIDs []
 		if err := numberOwnLineup(ctx, tx, lineupID); err != nil {
 			return err
 		}
-		if err := numberGroups(ctx, tx, lineupID); err != nil {
-			return err
-		}
-		return removeEmptyGroups(ctx, tx, lineupID)
+		// They take the group's names and failover (D186), and its numbers
+		// (D137).
+		return applyRules(ctx, tx, lineupID)
 	})
 }
 
@@ -618,9 +634,10 @@ func (s *Store) SetEntriesVisibility(ctx context.Context, lineupID int64, entryI
 				return err
 			}
 		}
-		// A channel hidden or shown in a group with a first number gives
-		// its number up or takes the next (D137).
-		return numberGroups(ctx, tx, lineupID)
+		// Another copy of a channel may be the one that shows now (D113,
+		// D186), and a channel hidden or shown in a group with a first
+		// number gives its number up or takes the next (D137).
+		return applyRules(ctx, tx, lineupID)
 	})
 }
 

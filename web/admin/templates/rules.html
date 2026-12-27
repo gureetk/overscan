@@ -188,8 +188,9 @@
       <div class="field if-merge">
         <label for="{{$p}}-copies">Copies have the same</label>
         <select id="{{$p}}-copies" name="copies">
-          <option value="guide"{{if ne $r.Copies "name"}} selected{{end}}>Guide ID</option>
+          <option value="guide">Guide ID</option>
           <option value="name"{{if eq $r.Copies "name"}} selected{{end}}>Name, without HD and such</option>
+          <option value="exact"{{if eq $r.Copies "exact"}} selected{{end}}>Whole name</option>
         </select>
       </div>
       <div class="field if-merge if-merge-name">

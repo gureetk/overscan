@@ -79,11 +79,18 @@ func TestLineupOfOwnGroupsInTheAdmin(t *testing.T) {
 	news, sports := fmt.Sprintf("%d/News", main), fmt.Sprintf("%d/Sports", main)
 	mustContain(t, "the categories' page", page, "What Picked takes", `name="listed" value="`+news+`"`,
 		`name="tick" value="`+sports+`"> <span class="c-source">main</span> <span class="c-name">Sports</span>`, "2 channels")
+	// Saving comes back with the lineup's page, which has none of this
+	// page's parts: htmx must take the whole of it.
+	mustContain(t, "the categories' form", page, `hx-target="main" hx-select="main" hx-swap="outerHTML" class="bring-form"`)
 	gback := url.Values{"lineup": {fmt.Sprint(ours.ID)}, "group": {fmt.Sprint(g.ID)}}.Encode()
 	rec = ta.do("POST", fmt.Sprintf("/admin/lineup/groups/%d/categories", g.ID),
 		lineupForm(csrf, gback, "listed", news, "listed", sports, "tick", news), c, hx...)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Picked takes 1 category.") {
 		t.Fatalf("saving the categories: status %d\n%s", rec.Code, rec.Body)
+	}
+	if got := []string{plural(1, "category"), plural(2, "category"), plural(2, "day"), plural(0, "channel")}; !slices.Equal(got,
+		[]string{"category", "categories", "days", "channels"}) {
+		t.Errorf("plurals: %q", got)
 	}
 	if chs, _ := ta.channels(c, in); !slices.Equal(channelNames(chs), []string{"Alpha", "Charlie"}) {
 		t.Errorf("the lineup holds %v", channelNames(chs))

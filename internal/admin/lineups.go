@@ -245,6 +245,10 @@ type apiLineup struct {
 	Viewers   []apiViewer `json:"viewers"`
 	Shown     int         `json:"shown"`
 	Rules     int         `json:"rules"`
+	// Names and Failover hold for its groups that have none of their own
+	// (D186); null for nothing.
+	Names    *apiNames    `json:"names"`
+	Failover *apiFailover `json:"failover"`
 }
 
 // lineupBody returns a lineup as the API shows it, with the accounts that
@@ -252,6 +256,7 @@ type apiLineup struct {
 func (a *Admin) lineupBody(ctx context.Context, l store.LineupInfo) (apiLineup, error) {
 	out := apiLineup{ID: l.ID, Name: l.Name, CreatedAt: l.CreatedAt.UTC(), OwnGroups: l.OwnGroups, Accounts: l.Accounts,
 		Viewers: []apiViewer{}, Shown: l.Shown, Rules: l.Rules}
+	out.Names, out.Failover = settingsBody(l.Settings)
 	viewers, err := a.store.LineupViewers(ctx, l.ID)
 	if err != nil {
 		return out, err
@@ -354,12 +359,26 @@ func (a *Admin) apiChangeLineup(w http.ResponseWriter, r *http.Request, _ store.
 		return
 	}
 	var body struct {
-		Name string `json:"name"`
+		Name *string `json:"name"`
+		apiSettingsChange
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if a.editAnswer(w, a.renameLineup(r.Context(), id, body.Name)) {
+	if body.Name == nil && !body.given() {
+		apiError(w, http.StatusBadRequest, "bad_json", "Say what to change: name, names or failover.")
+		return
+	}
+	change, err := body.change()
+	if a.editAnswer(w, err) {
+		return
+	}
+	if body.given() {
+		if a.editAnswer(w, a.changeSettings(inLineup(r.Context(), id), 0, change)) {
+			return
+		}
+	}
+	if body.Name != nil && a.editAnswer(w, a.renameLineup(r.Context(), id, *body.Name)) {
 		return
 	}
 	a.writeLineup(w, r, http.StatusOK, id)

@@ -5,10 +5,10 @@
 // lineup's groups that the administrator made or changed, its channels
 // changed by hand, with their backups, and its rules, and since version 2
 // whether it holds only what its groups take (D136), its groups' first
-// numbers and the order of sources in its merge rules (D137). Sources are
-// named,
-// and channels known by their source and the key that their source gives
-// them, which stays the same across refreshes. A file never holds a
+// numbers and the order of sources in its merge rules (D137), and since
+// version 6 the names and failover of its channels (D186). Sources are
+// named, and channels known by their source and the key that their source
+// gives them, which stays the same across refreshes. A file never holds a
 // source's address, a login or anything else secret.
 package lineupfile
 
@@ -36,12 +36,14 @@ import (
 // it is dropped without a word. Version 2 adds a lineup's own_groups, a
 // group's numbers_from, and a merge rule's sources and prefer: best;
 // version 3 a channel's logo set by hand (D141), version 4 a group's
-// transcode (D147), and version 5 a channel's logo chosen from a logo pack
-// (D185). A file is written as the earliest version that holds what it has,
-// so that an Overscan that reads only that version imports it too.
+// transcode (D147), version 5 a channel's logo chosen from a logo pack
+// (D185), and version 6 the names and failover of a lineup and its groups,
+// and a merge rule's copies: exact (D186). A file is written as the
+// earliest version that holds what it has, so that an Overscan that reads
+// only that version imports it too.
 const (
 	Kind    = "overscan-lineups"
-	Version = 5
+	Version = 6
 )
 
 // NoLogo is a channel's logo, set by hand, of a channel that has none.
@@ -79,10 +81,14 @@ type Lineup struct {
 	// OwnGroups is set for a lineup that holds only what its groups take,
 	// and is left out for one that takes every category of every source
 	// (version 2).
-	OwnGroups bool         `yaml:"own_groups,omitempty"`
-	Groups    []Group      `yaml:"groups,omitempty"`
-	Channels  []Channel    `yaml:"channels,omitempty"`
-	Rules     []rules.Rule `yaml:"rules,omitempty"`
+	OwnGroups bool `yaml:"own_groups,omitempty"`
+	// Names and Failover hold for its groups that have none of their own;
+	// nil for nothing (version 6).
+	Names    *rules.Names    `yaml:"names,omitempty"`
+	Failover *rules.Failover `yaml:"failover,omitempty"`
+	Groups   []Group         `yaml:"groups,omitempty"`
+	Channels []Channel       `yaml:"channels,omitempty"`
+	Rules    []rules.Rule    `yaml:"rules,omitempty"`
 }
 
 // Group is a group that the administrator made or changed, with the
@@ -96,8 +102,12 @@ type Group struct {
 	// Transcode is what is transcoded of its channels (D147): TranscodeNever,
 	// or the name of the profile that transcodes them always; "" for as
 	// needed (version 4).
-	Transcode  string     `yaml:"transcode,omitempty"`
-	Categories []Category `yaml:"categories,omitempty"`
+	Transcode string `yaml:"transcode,omitempty"`
+	// Names and Failover are its own, nil where it follows its lineup
+	// (version 6).
+	Names      *rules.Names    `yaml:"names,omitempty"`
+	Failover   *rules.Failover `yaml:"failover,omitempty"`
+	Categories []Category      `yaml:"categories,omitempty"`
 }
 
 // Category is a source's live category, by name; "" names the source's
@@ -158,6 +168,21 @@ func bad(format string, args ...any) error { return &Error{fmt.Sprintf(format, a
 // Needs returns the version of the file format that f needs: the latest
 // version that added something that it holds, else 1.
 func (f File) Needs() int {
+	for _, l := range f.Lineups {
+		if l.Names != nil || l.Failover != nil {
+			return 6
+		}
+		for _, g := range l.Groups {
+			if g.Names != nil || g.Failover != nil {
+				return 6
+			}
+		}
+		for _, r := range l.Rules {
+			if r.Copies == rules.ByWholeName {
+				return 6
+			}
+		}
+	}
 	for _, l := range f.Lineups {
 		for _, c := range l.Channels {
 			if c.PackLogo != nil {
@@ -294,6 +319,8 @@ func Parse(data []byte) (f File, err error) {
 			what = "a group's transcode"
 		case 5:
 			what = "a channel's pack_logo"
+		case 6:
+			what = "names, failover, or a merge's copies: exact"
 		}
 		return File{}, bad("The file says version %d, but holds %s, which version %d of lineup files added: change its version to %d.",
 			f.Version, what, need, need)
@@ -405,7 +432,30 @@ func (f File) Check() error {
 	return nil
 }
 
+// checkSettings checks the names and failover of a lineup or a group.
+func checkSettings(n *rules.Names, f *rules.Failover) error {
+	if n != nil {
+		if _, err := rules.CheckNames(*n); err != nil {
+			return err
+		}
+	}
+	if f != nil {
+		for _, name := range f.SourceNames {
+			if err := checkKey(name, "a source"); err != nil {
+				return err
+			}
+		}
+		if _, err := rules.CheckFailover(*f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (l Lineup) check() error {
+	if err := checkSettings(l.Names, l.Failover); err != nil {
+		return err
+	}
 	groups := map[string]bool{}
 	for _, g := range l.Groups {
 		if err := checkName(g.Name, "group", maxGroupName); err != nil {
@@ -422,6 +472,9 @@ func (l Lineup) check() error {
 			if p, fixed := streamprofile.Find(t); fixed && !p.Transcodes() || !fixed && streamprofile.CheckName(t) != nil {
 				return bad("the group %s: transcode is never, or the name of a profile that transcodes.", g.Name)
 			}
+		}
+		if err := checkSettings(g.Names, g.Failover); err != nil {
+			return bad("the group %s: %v", g.Name, err)
 		}
 		for _, c := range g.Categories {
 			if err := checkKey(c.Source, "a category's source"); err != nil {

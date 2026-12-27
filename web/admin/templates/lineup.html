@@ -34,6 +34,7 @@
           </select>
         </label>
       </form>
+      <a class="button small" href="{{.Data.View.NamesURL 0}}" title="What every group without its own does with names and with the same channel of several sources">Names and failover of every group…</a>
       {{- if gt (len .Data.Lineups) 1}}
       <form method="post" action="/admin/lineups/rename" hx-post="/admin/lineups/rename" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
         <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
@@ -218,7 +219,7 @@
         </div>
       </details>
     </div>
-    <p class="hint">{{if .G.Channels}}{{.G.Shown}} of {{.G.Channels}} {{if eq .G.Channels 1}}channel{{else}}channels{{end}} shown.{{else}}No channels in it.{{end}}
+    <p class="hint">{{if .G.Channels}}{{.G.Shown}} of {{.G.Channels}} {{if eq .G.Channels 1}}channel{{else}}channels{{end}} shown{{if .G.Backed}}, {{count .G.Backed}} with a copy as its backup{{end}}.{{else}}No channels in it.{{end}}
       {{- if .G.Categories}} From {{range $i, $c := .G.Categories}}{{if $i}}, {{end}}{{$c.Source}}: {{if $c.Name}}{{$c.Name}}{{else}}without a category{{end}}{{if $c.Gone}} (gone){{end}}{{end}}.{{else if .D.Current.OwnGroups}} It takes no category yet.{{end}}</p>
   </div>
   <div class="group-actions">
@@ -271,6 +272,8 @@
       </div>
     </details>
     <a class="button small{{if and .D.Current.OwnGroups (not .G.Categories)}} primary{{end}}" href="{{.D.View.CategoriesURL .G.ID}}">{{template "i-lineup"}}Categories…</a>
+    {{- $st := .D.SettingsText .G}}
+    <a class="button small{{if $st}} accent{{end}}" href="{{.D.View.NamesURL .G.ID}}" title="{{if $st}}{{$st}}{{else}}What is taken out of the channels' names or put before them, and which source plays first{{end}}">{{template "i-pencil"}}Names and failover…</a>
     {{template "add-channels" .}}
     <details class="popover">
       <summary class="button small icon" aria-label="More for the group: merge it, move a category, sort it, delete it" title="Merge, move a category, sort, delete">{{template "i-more"}}</summary>
@@ -381,6 +384,7 @@
     {{- if and .E.Health.Failing (not .E.Health.Held) (not .E.Missing)}}<span class="badge warn" title="{{.FailedText}}">{{template "i-alert"}}Failed to start</span>{{end}}
     {{- with .E.Health.Details.Label}}<span class="badge" title="{{$.StreamText}}">{{.}}</span>{{end}}
     {{- with .RuleText}}<span class="badge accent" title="{{.}}">{{template "i-rule"}}Rule</span>{{end}}
+    {{- with .CopyText}}<span class="badge" title="{{.}}">Copy</span>{{end}}
     {{- with .AllBackups}}<span class="badge" title="When its stream cannot start, {{if eq . 1}}its backup plays{{else}}one of its {{.}} backups plays{{end}}">{{.}} {{plural . "backup"}}</span>{{end}}
     {{- if .E.Locked}}<span class="badge locked" title="It needs the parental PIN to play">{{template "i-lock"}}Locked</span>
     {{- else if and .E.GroupLocked (not .InGroup)}}<span class="badge locked" title="Its group is locked: it needs the parental PIN to play">{{template "i-lock"}}Locked</span>{{end}}
@@ -405,6 +409,7 @@
       <h2 id="panel-title">{{.E.Name}}</h2>
       <p class="note">From {{.E.Source}}, as {{.E.ChannelName}}{{if .E.Category}}, in its category {{.E.Category}}{{end}}</p>
       {{- with .RuleText}}<p class="note">{{.}} What you set here wins over the rules.</p>{{end}}
+      {{- with .CopyText}}<p class="note">{{.}}</p>{{end}}
     </div>
     <a class="button quiet icon" href="{{.View.URL 0}}" hx-get="{{.View.URL 0}}" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" hx-push-url="true" aria-label="Close" title="Close">{{template "i-close"}}</a>
   </div>
@@ -422,7 +427,7 @@
     <div class="field">
       <label for="f-name">Name</label>
       <input id="f-name" name="name" maxlength="200" value="{{if .E.Renamed}}{{.E.Name}}{{end}}" placeholder="{{.E.ChannelName}}">
-      <p class="hint">Empty, it takes its source's name.</p>
+      <p class="hint">Empty, it takes its source's name{{if .Settings.ChangesNames}}, changed as <em>Names and failover…</em> says{{end}}.</p>
     </div>
     {{- $logo := .LogoChoice}}
     <fieldset class="field logo-field">
@@ -566,8 +571,13 @@
     {{- end}}
     <p class="hint">When this channel's stream cannot start, because its source is at its limit or does not send it, its backups play in their place, the first that can. A backup can be a channel of another source, hidden or not.</p>
     {{- if .RuleBackups}}
+    {{- if .FailsOver}}
+    <h4>From its group's failover</h4>
+    <p class="hint">{{if eq (len .RuleBackups) 1}}A copy of this channel plays{{else}}{{len .RuleBackups}} copies of this channel play in turn{{end}} after any backups picked above:</p>
+    {{- else}}
     <h4>From a rule</h4>
     <p class="hint">A rule merges {{if eq (len .RuleBackups) 1}}a copy{{else}}{{len .RuleBackups}} copies{{end}} of this channel into it, which {{if eq (len .RuleBackups) 1}}plays{{else}}play in turn{{end}} after any backups picked above:</p>
+    {{- end}}
     <ol class="backup-list rule-backups">
       {{- range .RuleBackups}}
       <li>

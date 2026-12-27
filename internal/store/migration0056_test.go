@@ -39,13 +39,13 @@ func TestMigration0056OwnChannels(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
-	if _, err := old.ApplyCatalog(ctx, ids["one"], []CatalogChannel{
-		{IdentityKey: "a", Name: "Channel A", Number: 5, Category: "News", StreamURL: "http://provider.example/a.ts"},
-		{IdentityKey: "b", Name: "Channel B", Category: "News", StreamURL: "http://provider.example/b.ts"},
-	}, at); err != nil {
-		t.Fatal(err)
-	}
 	withLaterColumns(t, old, func() {
+		if _, err := old.ApplyCatalog(ctx, ids["one"], []CatalogChannel{
+			{IdentityKey: "a", Name: "Channel A", Number: 5, Category: "News", StreamURL: "http://provider.example/a.ts"},
+			{IdentityKey: "b", Name: "Channel B", Category: "News", StreamURL: "http://provider.example/b.ts"},
+		}, at); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := old.ApplyLibrary(ctx, den, KindMovie, []LibraryCategory{{Key: "lib1", Name: "Films"}}, []LibraryTitle{
 			{Key: "f1", Category: "lib1", Name: "Quiet Harbour", Container: "mkv"},
 		}, at); err != nil {

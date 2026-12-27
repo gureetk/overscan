@@ -140,12 +140,44 @@ func TestPackLogos(t *testing.T) {
 	}
 }
 
+// TestVersion6 writes and reads the names and failover of a lineup and its
+// groups, which are of version 6, as a merge of copies by whole name is
+// (D186). A group's settings that change nothing are not none.
+func TestVersion6(t *testing.T) {
+	f := File{Lineups: []Lineup{{Name: "Kids",
+		Names:    &rules.Names{Remove: []string{"UK |", `/^\s*UK:\s*/`}, Prefix: true},
+		Failover: &rules.Failover{Copies: rules.ByName, SourceNames: []string{"two", "main"}, Prefer: "HD"},
+		Groups:   []Group{{Name: "News", Names: &rules.Names{}, Failover: &rules.Failover{Copies: rules.NoCopies}}, {Name: "Sport"}},
+	}}}
+	out, err := Marshal(f, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"version: 6\n", "- UK |\n", "prefix: true\n", "copies: name\n", "- two\n", "prefer: HD\n", "names: {}\n", "copies: none\n"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("the file lacks %q:\n%s", want, out)
+		}
+	}
+	got, err := Parse(out)
+	if err != nil {
+		t.Fatalf("%v in\n%s", err, out)
+	}
+	f.Kind, f.Version = Kind, 6
+	if !reflect.DeepEqual(got, f) {
+		t.Errorf("read back\n%+v\nwant\n%+v", got, f)
+	}
+	merge := File{Lineups: []Lineup{{Name: "Kids", Rules: []rules.Rule{{Action: rules.Merge, Copies: rules.ByWholeName}}}}}
+	if got := merge.Needs(); got != 6 {
+		t.Errorf("a merge of copies by whole name needs version %d", got)
+	}
+}
+
 func TestParseRefuses(t *testing.T) {
 	head := "kind: overscan-lineups\nversion: 1\n"
 	for name, c := range map[string]struct{ text, says string }{
 		"empty":      {"", "empty"},
 		"not a file": {"lineups: []\n", "not a file of Overscan's lineups"},
-		"later":      {"kind: overscan-lineups\nversion: 6\nlineups: []\n", "Upgrade Overscan"},
+		"later":      {"kind: overscan-lineups\nversion: 7\nlineups: []\n", "Upgrade Overscan"},
 		"a pack's logo in version 4": {"kind: overscan-lineups\nversion: 4\nlineups:\n  - name: Kids\n    channels:\n      - {source: main, key: a, pack_logo: {pack: UK, picture: a.png}}\n",
 			"change its version to 5"},
 		"a pack's logo without its pack": {"kind: overscan-lineups\nversion: 5\nlineups:\n  - name: Kids\n    channels:\n      - {source: main, key: a, pack_logo: {picture: a.png}}\n",
@@ -156,6 +188,12 @@ func TestParseRefuses(t *testing.T) {
 			"address"},
 		"a pack's logo as an address": {"kind: overscan-lineups\nversion: 5\nlineups:\n  - name: Kids\n    channels:\n      - {source: main, key: a, logo: \"pack:1/00000001/a.png\"}\n",
 			"starts with http"},
+		"names in version 5": {"kind: overscan-lineups\nversion: 5\nlineups:\n  - name: Kids\n    groups:\n      - {name: News, names: {prefix: true}}\n",
+			"change its version to 6"},
+		"a text to take out that is no expression": {"kind: overscan-lineups\nversion: 6\nlineups:\n  - name: Kids\n    names: {remove: [\"/(/\"]}\n",
+			"regular expression"},
+		"copies of nothing known": {"kind: overscan-lineups\nversion: 6\nlineups:\n  - name: Kids\n    groups:\n      - {name: News, failover: {copies: logo}}\n",
+			"the group News"},
 		"a transcode in version 3": {"kind: overscan-lineups\nversion: 3\nlineups:\n  - name: Kids\n    groups:\n      - {name: News, transcode: never}\n",
 			"change its version to 4"},
 		"a bad transcode": {"kind: overscan-lineups\nversion: 4\nlineups:\n  - name: Kids\n    groups:\n      - {name: News, transcode: \"Not A Name\"}\n",

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"overscan.gureet.ca/internal/lineupfile"
+	"overscan.gureet.ca/internal/rules"
 )
 
 // A lineup file (D112) holds what the administrator changed in each lineup:
@@ -88,6 +89,23 @@ func exportLineup(ctx context.Context, tx *sql.Tx, id int64, sources map[int64]s
 		return l, err
 	}
 
+	// What the lineup and its groups say of names and failover (D186),
+	// with the sources by name.
+	own, settings, err := lineupSettings(ctx, tx, id)
+	if err != nil {
+		return l, err
+	}
+	named := func(set GroupSettings) (*rules.Names, *rules.Failover) {
+		if f := set.Failover; f != nil {
+			for _, id := range f.Sources {
+				f.SourceNames = append(f.SourceNames, sources[id])
+			}
+			f.Sources = nil
+		}
+		return set.Names, set.Failover
+	}
+	l.Names, l.Failover = named(own)
+
 	// The groups that the administrator made or changed, by name, with
 	// the categories that they hold.
 	rows, err := tx.QueryContext(ctx, `
@@ -108,6 +126,7 @@ func exportLineup(ctx context.Context, tx *sql.Tx, id int64, sources map[int64]s
 			return l, err
 		}
 		if gid != last {
+			g.Names, g.Failover = named(settings[gid])
 			l.Groups = append(l.Groups, g)
 			last = gid
 		}
@@ -341,6 +360,30 @@ func importLineup(ctx context.Context, tx *sql.Tx, l lineupfile.Lineup, sources 
 	}
 	id := res.ID
 
+	// What it and its groups say of names and failover (D186). A source
+	// that this server lacks leaves the order.
+	settings := func(group int64, n *rules.Names, f *rules.Failover) error {
+		set := GroupSettings{Names: n}
+		if f != nil {
+			found := *f
+			found.Sources, found.SourceNames = nil, nil
+			for _, name := range f.SourceNames {
+				if source, ok := sources[name]; ok {
+					found.Sources = append(found.Sources, source)
+				}
+			}
+			set.Failover = &found
+		}
+		set, err := checkGroupSettings(ctx, tx, set)
+		if err != nil {
+			return err
+		}
+		return saveGroupSettings(ctx, tx, id, group, set)
+	}
+	if err := settings(0, l.Names, l.Failover); err != nil {
+		return res, err
+	}
+
 	// A lineup made anew: every source's categories and channels, as a
 	// refresh adds them, in the order the sources were added. One of its
 	// own groups starts with none.
@@ -384,6 +427,9 @@ func importLineup(ctx context.Context, tx *sql.Tx, l lineupfile.Lineup, sources 
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE lineup_groups SET hidden = ?, locked = ?, numbers_from = ?, transcode = ? WHERE id = ?",
 			g.Hidden, g.Locked, from, transcode, gid); err != nil {
+			return res, err
+		}
+		if err := settings(gid, g.Names, g.Failover); err != nil {
 			return res, err
 		}
 		res.Groups++

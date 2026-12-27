@@ -103,6 +103,13 @@
         <button type="submit" class="small js-hide">Save</button>
       </form>
     </dd></div>
+    <div class="wide"><dt>Short name</dt><dd>
+      <form method="post" action="/admin/sources/{{.S.ID}}/short-name" hx-post="/admin/sources/{{.S.ID}}/short-name" hx-target="#sources-main" hx-select="#sources-main" hx-swap="outerHTML" class="inline-form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input name="short_name" maxlength="20" size="12" value="{{.S.ShortName}}" placeholder="{{.S.Name}}" aria-label="Short name of {{.S.Name}}" title="Live TV's groups can put it before the names of the source's channels">
+        <button type="submit" class="small">Save</button>
+      </form>
+    </dd></div>
     <div><dt>Last read</dt><dd>{{.S.LastRead}}</dd></div>
     <div><dt>Read</dt><dd>Every {{.S.Every}}</dd></div>
     {{- end}}
