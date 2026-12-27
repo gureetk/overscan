@@ -36,7 +36,7 @@ type Support struct {
 	// when it started.
 	Facts []Fact
 	// Listen is the address the server listens on for devices, such as
-	// ":8080", from which the Settings page says where boxes find it.
+	// ":8080", from which the page This server says where boxes find it.
 	Listen string
 }
 

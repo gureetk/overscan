@@ -67,8 +67,8 @@ func TestLibraryPages(t *testing.T) {
 	drama, comedy := ids["Drama"], ids["Comedy"]
 
 	page := ta.do("GET", "/admin/movies", nil, c).Body.String()
-	mustContain(t, "the Movies page", page, "<h1>Movies</h1>", `<a href="/admin/movies" aria-current="page" title="Movies">`,
-		`<a href="/admin/lineup" title="Live TV">`, "<strong>3</strong> of 3 films shown", ">All films<",
+	mustContain(t, "the Movies page", page, "<h1>Movies</h1>", `<a href="/admin/movies" aria-current="page">Films</a>`,
+		`<a href="/admin/lineup">Channels</a>`, "<strong>3</strong> of 3 films shown", ">All films<",
 		fmt.Sprintf(`<a href="/admin/movies?shelf=%d" data-name="Drama">`, drama), "The Long Field", "Paper Lanterns")
 
 	shelf := fmt.Sprintf("/admin/movies/shelves/%d/", drama)
@@ -130,7 +130,7 @@ func TestLibraryPages(t *testing.T) {
 	page = ta.do("GET", "/admin/series", nil, c).Body.String()
 	mustContain(t, "the Series page", page, "<h1>Series</h1>", "<strong>1</strong> of 1 series shown", "Coastline", ">All series<")
 	page = ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "the Live TV page", page, "<h1>Live TV</h1>", "<title>Live TV · Overscan admin</title>")
+	mustContain(t, "the Live TV page", page, "<h1>Live TV</h1>", "<title>Live TV – Overscan</title>")
 }
 
 // TestLibraryAPI does in the API what the Movies and Series pages do.
@@ -237,9 +237,9 @@ func TestLibraryLocks(t *testing.T) {
 		"2 locks on shelves and titles do nothing until there is a parental PIN.")
 	rec = ta.do("POST", fmt.Sprintf("/admin/movies/shelves/%d/unlock", drama), lineupForm(csrf, back), c, hx...)
 	mustContain(t, "a shelf unlocked", rec.Body.String(), "Unlocked Drama.", "Lock the shelf")
-	page := ta.do("GET", "/admin/settings", nil, c).Body.String()
-	mustContain(t, "the settings", page, "Not set, so the 1 lock does nothing yet.", "Marked for adults",
-		`<option value="lock" selected>`)
+	page := ta.do("GET", "/admin/settings/parental", nil, c).Body.String()
+	mustContain(t, "the settings", page, "Without a PIN, the 1 lock you have set does nothing.", "What a source marks for adults",
+		`<option value="lock" selected>Is locked</option>`)
 
 	// The API.
 	var sh apiShelf

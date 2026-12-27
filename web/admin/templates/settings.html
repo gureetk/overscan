@@ -1,419 +1,303 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The pages of the Settings tab, but for Converting (transcoding.html),
+     the password (password.html) and the requests that Overscan did not
+     understand (capture.html). .Page says which. */}}
 {{define "content"}}
-<div id="settings-main">
-<div class="page-head">
+<a class="side-back" href="/admin/settings">{{template "i-chevron-left"}}Settings</a>
+<div id="settings-main" class="settings">
+{{- if eq .Page "playback"}}{{template "playback" .}}
+{{- else if eq .Page "parental"}}{{template "parental" .}}
+{{- else if eq .Page "tv"}}{{template "on-tv" .}}
+{{- else if eq .Page "details"}}{{template "details" .}}
+{{- else if eq .Page "server"}}{{template "server" .}}
+{{- else if eq .Page "backups"}}{{template "backups" .}}
+{{- else if eq .Page "sign-in"}}{{template "sign-in-page" .}}
+{{- else if eq .Page "help"}}{{template "help" .}}
+{{- end}}
+</div>
+{{end}}
+
+{{define "playback"}}
+<div class="page-head"><div>
+  <h1>Playback</h1>
+  <p class="lead">What Overscan does to a stream on its way to a box.</p>
+</div></div>
+{{template "alerts" .}}
+{{- if not .Data.CanRepair}}
+<p class="state-line warn">There is no ffmpeg to run, so streams play as they are. Install ffmpeg on the server, or set its path in the configuration file, then restart Overscan.</p>
+{{- else if not .Data.CanConvert}}
+<p class="state-line warn">There is no ffprobe to run, so films and episodes go to boxes as they are. Install it beside ffmpeg on the server, then restart Overscan.</p>
+{{- end}}
+{{- $csrf := .Session.CSRFToken}}
+{{template "setting-switch" (dict "CSRF" $csrf "Target" "#settings-main" "Post" "/admin/settings/shared" "ID" "shared-tuner" "Name" "shared" "On" .Data.SharedTuner
+  "Label" "One stream for boxes on the same channel"
+  "Text" "Boxes, apps and recordings that play the same channel share one connection, which counts once against its source's limit. Whether your provider allows that is between you and them: check its terms before you turn this on.")}}
+<form method="post" action="/admin/settings/timeshift" hx-post="/admin/settings/timeshift" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select" id="timeshift">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
   <div>
-    <h1>Settings</h1>
-    <p class="lead">What applies to every channel and device, your account, and this server.</p>
+    <label for="timeshift-minutes">Pause live TV</label>
+    <p id="timeshift-text">How far back a box can go on the channel it is watching. The server keeps that much on its disk while the box watches, up to about 1 GB for each 15 minutes in HD.</p>
+    <noscript><button class="small" type="submit">Save</button></noscript>
+  </div>
+  <select id="timeshift-minutes" name="minutes" aria-describedby="timeshift-text">
+    {{- range .Data.TimeshiftChoices}}
+    <option value="{{.}}"{{if eq . $.Data.Timeshift}} selected{{end}}>{{if .}}{{$.Data.MinutesText .}}{{else}}Off{{end}}</option>
+    {{- end}}
+  </select>
+</form>
+{{template "setting-switch" (dict "CSRF" $csrf "Target" "#settings-main" "Post" "/admin/settings/repair" "ID" "repair-all" "Name" "default" "On" .Data.RepairDefault
+  "Label" "Repair every channel"
+  "Text" "For streams that stutter or freeze on your boxes: ffmpeg rebuilds their timing. Each starts a second or two later and loses its subtitles. One channel can be set apart, in its own panel.")}}
+{{template "setting-switch" (dict "CSRF" $csrf "Target" "#settings-main" "Post" "/admin/settings/repair-hls" "ID" "repair-hls" "Name" "hls" "On" .Data.RepairHLS
+  "Label" "Repair HLS channels too"
+  "Text" "A repaired channel whose address is HLS then comes to boxes as one stream, in its best quality up to 1080p. Without this, repair cannot reach it.")}}
+{{template "setting-switch" (dict "CSRF" $csrf "Target" "#settings-main" "Post" "/admin/settings/convert" "ID" "convert" "Name" "convert" "On" .Data.ConvertSound "Off" (not .Data.CanConvert)
+  "Label" "Change sound that a box cannot play"
+  "Text" "For films and episodes, such as those with DTS: the sound becomes Dolby Digital, and the picture stays as it is. It takes little of the server.")}}
+{{end}}
+
+{{define "parental"}}
+{{- $csrf := .Session.CSRFToken}}
+<div class="page-head"><div>
+  <h1>Parental lock</h1>
+  <p class="lead">Locked channels, groups, films, series and shelves ask for a PIN on the box, and apps do not see them.</p>
+</div></div>
+{{template "alerts" .}}
+{{- if and .Data.AllLocks (not .Data.PINSet)}}
+<p class="state-line warn">Without a PIN, the {{.Data.AllLocks}} {{plural .Data.AllLocks "lock"}} you have set {{if eq .Data.AllLocks 1}}does{{else}}do{{end}} nothing.</p>
+{{- end}}
+<div class="switch-row with-buttons">
+  <div>
+    <h2 class="row-label">The PIN</h2>
+    <p>{{if .Data.PINSet}}Set{{if .Data.AllLocks}}, and asked for by {{.Data.AllLocks}} {{plural .Data.AllLocks "lock"}}{{else}}. Nothing is locked yet: lock a channel or a group on <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>{{end}}.{{else}}Not set. Lock a channel or a group on <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>.{{end}} Another account has a PIN of its own, on its page.</p>
+  </div>
+  <div class="row-buttons">
+    <form method="post" action="/admin/settings/pin" hx-post="/admin/settings/pin" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="row-form">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="new-password" placeholder="{{if .Data.PINSet}}New PIN, {{end}}4 to 8 digits" aria-label="{{if .Data.PINSet}}New parental PIN{{else}}Parental PIN{{end}}" required>
+      <button type="submit">{{if .Data.PINSet}}Change{{else}}Set{{end}}</button>
+    </form>
+    {{- if .Data.PINSet}}
+    <form method="post" action="/admin/settings/pin" hx-post="/admin/settings/pin" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" hx-confirm="Remove the parental PIN? Locked channels, films and series then play without one.">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <button type="submit" class="danger" name="remove" value="1">Remove the PIN</button>
+    </form>
+    {{- end}}
   </div>
 </div>
+<form method="post" action="/admin/settings/adult" hx-post="/admin/settings/adult" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <div>
+    <label for="adult">What a source marks for adults</label>
+    <p id="adult-text">{{if eq .Data.Adult "lock"}}Its channels, films and series are locked by themselves{{if not .Data.PINSet}}, once there is a PIN{{end}}.{{else if eq .Data.Adult "hide"}}No device sees its channels, films and series.{{else}}Its channels, films and series are like any other.{{end}} Some Xtream servers, Stalker portals and playlists mark them.</p>
+    <noscript><button class="small" type="submit">Save</button></noscript>
+  </div>
+  <select id="adult" name="adult" aria-describedby="adult-text">
+    <option value="nothing"{{if eq .Data.Adult "nothing"}} selected{{end}}>Is like any other</option>
+    <option value="lock"{{if eq .Data.Adult "lock"}} selected{{end}}>Is locked</option>
+    <option value="hide"{{if eq .Data.Adult "hide"}} selected{{end}}>Is hidden</option>
+  </select>
+</form>
+{{end}}
+
+{{define "on-tv"}}
+{{- $csrf := .Session.CSRFToken}}
+<div class="page-head"><div>
+  <h1>On the TV</h1>
+  <p class="lead">How Overscan looks on the boxes that run its page.</p>
+</div></div>
 {{template "alerts" .}}
-<div class="settings">
-<div>
-  <section class="panel" aria-labelledby="repair-title">
-    <div class="panel-title"><span class="tile-icon accent">{{template "i-repair"}}</span><h2 id="repair-title">Stream repair</h2></div>
-    {{- if .Data.CanRepair}}
-    <p class="state-line"><i class="dot ok" aria-hidden="true"></i>{{with .Data.FFmpeg}}ffmpeg {{.}}{{else}}ffmpeg is ready{{end}}</p>
-    {{- else}}
-    <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>There is no ffmpeg to run, so streams play as they are. Install ffmpeg on the server, or set its path in the configuration file, then restart Overscan.</p>
-    {{- end}}
-    <form method="post" action="/admin/settings/repair" hx-post="/admin/settings/repair" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input class="switch" type="checkbox" id="repair-all" name="default" value="1"{{if .Data.RepairDefault}} checked{{end}} aria-describedby="repair-all-text">
-      <div>
-        <label for="repair-all">Repair every channel</label>
-        <p id="repair-all-text">{{if .Data.RepairDefault}}Every channel goes through ffmpeg unless it is set not to. Each starts a second or two later and loses its subtitles.{{else}}Off: only the channels set to be repaired go through ffmpeg, which rebuilds their timestamps.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-    </form>
-    <form method="post" action="/admin/settings/repair-hls" hx-post="/admin/settings/repair-hls" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input class="switch" type="checkbox" id="repair-hls" name="hls" value="1"{{if .Data.RepairHLS}} checked{{end}} aria-describedby="repair-hls-text">
-      <div>
-        <label for="repair-hls">Repair HLS streams</label>
-        <p id="repair-hls-text">{{if .Data.RepairHLS}}A repaired channel whose address is HLS comes to boxes as one stream that the server makes from it, in its best quality up to 1080p, and goes through ffmpeg. HLS that cannot be made one stream plays as HLS, unrepaired.{{else}}Off: a channel whose address is HLS plays as HLS, which repair cannot reach, even when it is set to be repaired.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-    </form>
-    <p class="hint">A channel set on its own on the <a href="/admin/lineup">Live TV</a> page keeps its setting.</p>
-  </section>
-
-  <section class="panel" aria-labelledby="transcode-title">
-    <div class="panel-title"><span class="tile-icon accent">{{template "i-film"}}</span><h2 id="transcode-title">Converting and transcoding</h2></div>
-    {{- if not .Data.CanConvert}}
-    <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>There is no ffmpeg, or no ffprobe, to run, so films and episodes go to boxes as they are. Install both on the server, then restart Overscan.</p>
-    {{- else if not .Data.CanTranscode}}
-    <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>This server's ffmpeg has no libx264, so it can convert sound but not transcode video. Install an ffmpeg built with it, then restart Overscan.</p>
-    {{- else if not .Data.ToneMap}}
-    <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>This server's ffmpeg has no zscale filter, so HDR video it transcodes comes out washed out.</p>
-    {{- else}}
-    <p class="state-line"><i class="dot ok" aria-hidden="true"></i>ffmpeg can convert sound, transcode with libx264, and map HDR to SDR</p>
-    {{- end}}
-    <form method="post" action="/admin/settings/convert" hx-post="/admin/settings/convert" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input class="switch" type="checkbox" id="convert" name="convert" value="1"{{if .Data.ConvertSound}} checked{{end}}{{if not .Data.CanConvert}} disabled{{end}} aria-describedby="convert-text">
-      <div>
-        <label for="convert">Convert sound a box cannot play</label>
-        <p id="convert-text">{{if .Data.ConvertSound}}A film or an episode whose sound or file a box cannot play, such as DTS, goes through ffmpeg, which copies its picture and converts its sound to Dolby Digital. It takes little of the server.{{else}}Off: films and episodes whose sound or file a box cannot play go to it as they are, and it may play them without sound, or not at all.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-    </form>
-    <form method="post" action="/admin/settings/transcode" hx-post="/admin/settings/transcode" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <div>
-        <label for="transcode">Transcode video on this server</label>
-        <p id="transcode-text">{{if .Data.Transcodes}}Films and episodes whose video a box cannot play, such as 4K or AV1, come to it as 1080p H.264 that this server's ffmpeg makes as they play, {{.Data.Transcodes}} at a time. Another box that asks then is told the server is busy.{{else}}Off: films and episodes whose video a box cannot play, such as 4K or AV1, go to it as they are, and it may not show them.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-      <select id="transcode" name="at_once" aria-describedby="transcode-text"{{if not .Data.CanTranscode}} disabled{{end}}>
-        <option value="0"{{if eq .Data.Transcodes 0}} selected{{end}}>Off</option>
-        <option value="1"{{if eq .Data.Transcodes 1}} selected{{end}}>1 at a time</option>
-        <option value="2"{{if eq .Data.Transcodes 2}} selected{{end}}>2 at a time</option>
-        <option value="3"{{if eq .Data.Transcodes 3}} selected{{end}}>3 at a time</option>
-      </select>
-    </form>
-    <form method="post" action="/admin/settings/server-transcode" hx-post="/admin/settings/server-transcode" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input class="switch" type="checkbox" id="server-transcode" name="server" value="1"{{if .Data.ServerTranscodes}} checked{{end}} aria-describedby="server-transcode-text">
-      <div>
-        <label for="server-transcode">Let Jellyfin transcode</label>
-        <p id="server-transcode-text">{{if .Data.ServerTranscodes}}A Jellyfin server transcodes its own films and episodes whose video a box cannot play, on its own processor, whatever this server is set to do.{{else}}Off: Jellyfin's films and episodes whose video a box cannot play go to it as they are.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-    </form>
-    <p class="hint">Transcoding needs a fast processor, above all for 4K: when ffmpeg cannot keep up, the box stops to wait, and the server's log says so. Stalker clients always get films as they are.</p>
-    <p class="hint">The number at a time counts live channels that this server transcodes too. <a href="/admin/transcoding">Transcoding</a> has the profiles, and what is transcoded of live TV.</p>
-  </section>
-
-  <section class="panel" aria-labelledby="pin-title">
-    <div class="panel-title"><span class="tile-icon warn">{{template "i-lock"}}</span><h2 id="pin-title">Parental PIN</h2>{{if .Data.PINSet}}<span class="badge ok">Set</span>{{else}}<span class="badge">Not set</span>{{end}}</div>
-    {{- if .Data.PINSet}}
-    <p>Boxes ask for it before they play a locked channel, film or series.{{if .Data.AllLocks}} There {{if eq .Data.AllLocks 1}}is 1 lock{{else}}are {{.Data.AllLocks}} locks{{end}}.{{else}} Nothing is locked yet: lock groups or channels on the <a href="/admin/lineup">Live TV</a> page, and shelves or titles on the <a href="/admin/movies">Movies</a> and <a href="/admin/series">Series</a> pages.{{end}}</p>
-    {{- else if .Data.AllLocks}}
-    <p class="hint warn">Not set, so the {{.Data.AllLocks}} {{plural .Data.AllLocks "lock"}} {{if eq .Data.AllLocks 1}}does{{else}}do{{end}} nothing yet.</p>
-    {{- else}}
-    <p>Lock groups or channels on the <a href="/admin/lineup">Live TV</a> page, and shelves or titles on the <a href="/admin/movies">Movies</a> and <a href="/admin/series">Series</a> pages, and set a PIN that boxes ask for before they play them.</p>
-    {{- end}}
-    <div class="pin-forms">
-      <form method="post" action="/admin/settings/pin" hx-post="/admin/settings/pin" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="row-form">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="new-password" placeholder="{{if .Data.PINSet}}New PIN, {{end}}4 to 8 digits" aria-label="{{if .Data.PINSet}}New parental PIN{{else}}Parental PIN{{end}}" required>
-        <button type="submit">{{if .Data.PINSet}}Change{{else}}Set{{end}}</button>
-      </form>
-      {{- if .Data.PINSet}}
-      <form method="post" action="/admin/settings/pin" hx-post="/admin/settings/pin" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" hx-confirm="Remove the parental PIN? Locked channels, films and series then play without one.">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <button type="submit" class="danger" name="remove" value="1">Remove the PIN</button>
-      </form>
-      {{- end}}
-    </div>
-    <form method="post" action="/admin/settings/adult" hx-post="/admin/settings/adult" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <div>
-        <label for="adult">Marked for adults</label>
-        <p id="adult-text">{{if eq .Data.Adult "lock"}}Channels, films and series that their sources mark for adults are locked{{if not .Data.PINSet}}, once there is a PIN{{end}}: boxes ask for the PIN, and Stalker clients do not see them.{{else if eq .Data.Adult "hide"}}Channels, films and series that their sources mark for adults are hidden from every device.{{else}}Off: channels, films and series that their sources mark for adults are like any other. Some Xtream servers, Stalker portals and playlists mark them.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-      <select id="adult" name="adult" aria-describedby="adult-text">
-        <option value="nothing"{{if eq .Data.Adult "nothing"}} selected{{end}}>Like any other</option>
-        <option value="lock"{{if eq .Data.Adult "lock"}} selected{{end}}>Locked</option>
-        <option value="hide"{{if eq .Data.Adult "hide"}} selected{{end}}>Hidden</option>
-      </select>
-    </form>
-  </section>
-
-  <section class="panel" aria-labelledby="radio-title">
-    <div class="panel-title"><span class="tile-icon">{{template "i-radio"}}</span><h2 id="radio-title">Radio</h2></div>
-    <p>{{if .Data.RadioStations}}Your sources list {{.Data.RadioStations}} radio {{plural .Data.RadioStations "station"}}. Boxes play them on their Radio screen.{{else}}None of your sources lists radio stations. Boxes show a Radio screen once one does: an Xtream server lists them among its channels, and a playlist marks them <code>radio="true"</code>.{{end}}</p>
-    <form method="post" action="/admin/settings/radio" hx-post="/admin/settings/radio" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input class="switch" type="checkbox" id="radio-apart" name="apart" value="1"{{if .Data.RadioApart}} checked{{end}} aria-describedby="radio-apart-text">
-      <div>
-        <label for="radio-apart">Radio apart from TV</label>
-        <p id="radio-apart-text">{{if .Data.RadioApart}}Boxes show radio stations on their Radio screen alone, and not among the channels of Live TV and the TV Guide.{{else}}Off: boxes show radio stations on their Radio screen, and among the channels of Live TV and the TV Guide too.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-    </form>
-    <p class="hint">Stalker clients see radio stations among their channels. Radio stations are numbered, grouped, hidden and locked on the <a href="/admin/lineup">Live TV</a> page, as channels are.</p>
-  </section>
-
-  <section class="panel" id="timeshift" aria-labelledby="timeshift-title">
-    <div class="panel-title"><span class="tile-icon">{{template "i-pause"}}</span><h2 id="timeshift-title">Pause live TV</h2>{{if .Data.Timeshift}}<span class="badge ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</div>
-    <form method="post" action="/admin/settings/timeshift" hx-post="/admin/settings/timeshift" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <div>
-        <label for="timeshift-minutes">Keep what boxes watch</label>
-        <p id="timeshift-text">{{if .Data.Timeshift}}Boxes can pause the channel they watch, and go back up to {{.Data.MinutesText .Data.Timeshift}} in it: this server keeps the channel on disk while a box watches it.{{else}}Off: boxes play live TV as it comes. Once it is on, they can pause the channel they watch, and go back in it.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-      <select id="timeshift-minutes" name="minutes" aria-describedby="timeshift-text">
-        {{- range .Data.TimeshiftChoices}}
-        <option value="{{.}}"{{if eq . $.Data.Timeshift}} selected{{end}}>{{if .}}{{$.Data.MinutesText .}}{{else}}Off{{end}}</option>
-        {{- end}}
-      </select>
-    </form>
-    <p class="hint">What a box watches goes in the data directory while it watches, up to about 1 GB for each 15 minutes of an HD channel, and the server goes on reading the channel from its source while the box is paused.</p>
-  </section>
-
-  <section class="panel" id="shared" aria-labelledby="shared-title">
-    <div class="panel-title"><span class="tile-icon">{{template "i-sources"}}</span><h2 id="shared-title">Shared tuner</h2>{{if .Data.SharedTuner}}<span class="badge ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</div>
-    <form method="post" action="/admin/settings/shared" hx-post="/admin/settings/shared" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input class="switch" type="checkbox" id="shared-tuner" name="shared" value="1"{{if .Data.SharedTuner}} checked{{end}} aria-describedby="shared-tuner-text">
-      <div>
-        <label for="shared-tuner">Share a channel between screens</label>
-        <p id="shared-tuner-text">{{if .Data.SharedTuner}}Boxes, Stalker clients and recordings that play the same channel share one connection to its source, which counts once against the source's limit. A box can record the channel it plays on a source that allows one stream.{{else}}Off: each screen that plays a channel has a connection of its own to the source, and counts against the source's limit.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-    </form>
-    <p class="hint">Whether your provider lets several screens share one connection is between you and your provider: check its terms before you turn this on. A shared channel's last seconds go in the data directory while it plays. Channels whose address is HLS, and radio stations, keep a connection for each screen.</p>
-  </section>
-
-  <section class="panel" id="recordings" aria-labelledby="recordings-title">
-    <div class="panel-title"><span class="tile-icon">{{template "i-record"}}</span><h2 id="recordings-title">Recordings</h2>{{if and .Data.CanRecord .Data.RecordingsCap}}<span class="badge ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</div>
-    {{- if not .Data.CanRecord}}
-    <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>This server cannot record.</p>
-    {{- else if .Data.RecordingsFull}}
-    <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>The recordings take all their room. Delete some, or give them more, before the next one starts.</p>
-    {{- end}}
-    <form method="post" action="/admin/settings/recordings" hx-post="/admin/settings/recordings" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <div>
-        <label for="recordings-cap">Record on this server</label>
-        <p id="recordings-text">{{if .Data.RecordingsCap}}Boxes record with the green key: a programme from the TV Guide, or the channel they show from Live TV or full screen. This server records, in up to {{.Data.RecordingsCap}} GB, and boxes play the recordings on Movies, from the folder source that reads them.{{else}}Off: boxes cannot record. Once it is on, they record programmes from the TV Guide, or the channel they show, on this server, and play them on Movies.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-      <select id="recordings-cap" name="cap" aria-describedby="recordings-text"{{if not .Data.CanRecord}} disabled{{end}}>
-        {{- range .Data.RecordingCaps}}
-        <option value="{{.}}"{{if eq . $.Data.RecordingsCap}} selected{{end}}>{{if .}}Up to {{.}} GB{{else}}Off{{end}}</option>
-        {{- end}}
-      </select>
-    </form>
-    {{- if and .Data.CanRecord .Data.RecordingsCap}}
-    <form method="post" action="/admin/settings/recordings/end" hx-post="/admin/settings/recordings/end" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="recording-end">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <div class="switch-row with-select">
-        <div>
-          <label for="recordings-until">A recording started on a channel</label>
-          <p id="recordings-until-text">Green or REC in Live TV or full screen records the channel from then on. While the guide shows a programme on it, the recording can stop at the programme's end, or run until it is stopped. This is every box's default; a box can choose otherwise in its Settings, under Recording Stops.</p>
-        </div>
-        <select id="recordings-until" name="until" aria-describedby="recordings-until-text">
-          <option value="programme"{{if eq .Data.RecordUntil "programme"}} selected{{end}}>Stops when its programme ends</option>
-          <option value="stopped"{{if eq .Data.RecordUntil "stopped"}} selected{{end}}>Runs until it is stopped</option>
-        </select>
-      </div>
-      <div class="switch-row with-select">
-        <div>
-          <label for="recordings-hours">The longest a recording runs until it is stopped</label>
-          <p id="recordings-hours-text">A recording without a programme in the guide runs until it is stopped, or for at most this long, so that one left running does not take a connection and the room for ever.</p>
-        </div>
-        <select id="recordings-hours" name="hours" aria-describedby="recordings-hours-text">
-          {{- range .Data.RecordingHourChoices}}
-          <option value="{{.}}"{{if eq . $.Data.RecordingHours}} selected{{end}}>{{if eq . 1}}1 hour{{else}}{{.}} hours{{end}}</option>
-          {{- end}}
-        </select>
-      </div>
+<section class="panel" id="themes" aria-labelledby="themes-title">
+  <h2 id="themes-title">Themes</h2>
+  <form method="post" action="/admin/settings/themes/choose" hx-post="/admin/settings/themes/choose" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <div>
+      <label for="household-theme">For the household</label>
+      <p id="household-theme-text">Its boxes show it within five minutes. Another account chooses its own, on its page.</p>
       <noscript><button class="small" type="submit">Save</button></noscript>
-    </form>
-    {{- end}}
-    {{- if .Data.CanRecord}}
-    <p class="hint">They go in <code>{{.Data.RecordingsDir}}</code>, and take {{.Data.RecordingsUsedText}} there. Another folder is set with <code>recordings_dir</code> in the configuration file, and takes effect when the server starts again. A programme from the guide is recorded from a minute before it to two minutes after it, and a recording set by time exactly as set. A recording uses one of its source's connections all the time it runs, unless the shared tuner is on. Stopping one keeps what it recorded.</p>
-    {{- end}}
-    {{- if or .Data.Upcoming .Data.Recent}}
-    <div class="table-wrap">
-    <table class="list recordings">
-      <thead><tr><th>Programme</th><th>State</th><th class="actions"><span class="sr">Actions</span></th></tr></thead>
-      <tbody>
-      {{- range .Data.RecordingRows}}
-        <tr>
-          <td><span class="strong">{{.Title}}</span><div class="note">{{.Channel}} · {{if .UntilStopped}}<span class="nowrap">{{.Start.UTC.Format "2 Jan 15:04"}} UTC</span>, until stopped, <span class="nowrap">by {{.Stop.UTC.Format "15:04"}} at the latest</span>{{else}}<span class="nowrap">{{.Start.UTC.Format "2 Jan 15:04"}} to {{.Stop.UTC.Format "15:04"}} UTC</span>{{if .Timed}}, set by time{{end}}{{end}}</div></td>
-          <td>
-            {{- if eq .State "scheduled"}}<span class="badge">To come</span>
-            {{- else if eq .State "recording"}}<span class="badge bad">Recording</span>
-            {{- else if eq .State "done"}}<span class="badge ok">Done</span><div class="note">{{size .Size}}</div>
-            {{- else if eq .State "failed"}}<span class="badge warn">Failed</span><div class="note">{{.Error}}{{if .File}}; {{size .Size}} kept{{end}}</div>
-            {{- else}}<span class="badge">Called off</span>{{end}}
-          </td>
-          <td class="actions">
-            {{- if or (eq .State "scheduled") (eq .State "recording")}}
-            <form method="post" action="/admin/recordings/{{.ID}}/cancel" hx-post="/admin/recordings/{{.ID}}/cancel" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" hx-confirm="{{if eq .State "recording"}}Stop {{.Title}}? What it has recorded so far is kept.{{else}}Call off {{.Title}}?{{end}}">
-              <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-              <button class="small" type="submit">{{if eq .State "recording"}}Stop{{else}}Call off{{end}}</button>
-            </form>
-            {{- else}}
-            <form method="post" action="/admin/recordings/{{.ID}}/delete" hx-post="/admin/recordings/{{.ID}}/delete" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" hx-confirm="Delete {{.Title}}{{if .File}} and its file{{end}}?">
-              <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-              <button class="small danger" type="submit">Delete</button>
-            </form>
-            {{- end}}
-          </td>
-        </tr>
-      {{- end}}
-      </tbody>
-    </table>
     </div>
-    {{- else if .Data.RecordingsCap}}
-    <p class="empty">Nothing recorded yet.</p>
-    {{- end}}
-  </section>
-
-  <section class="panel" aria-labelledby="tmdb-title">
-    <div class="panel-title"><span class="tile-icon">{{template "i-film"}}</span><h2 id="tmdb-title">Details from TMDB</h2>{{if .Data.TMDBKeySet}}<span class="badge ok">On</span>{{else}}<span class="badge">Off</span>{{end}}</div>
-    {{- if .Data.TMDBKeySet}}
-    <p>Films and series in folders that lack a poster or a plot get them, with their cast and rating, from The Movie Database (TMDB). What a folder has comes first. {{if or .Data.TMDBFound .Data.TMDBMissed}}TMDB found {{.Data.TMDBFound}} {{plural .Data.TMDBFound "title"}}, and had no match for {{.Data.TMDBMissed}}.{{else}}None has been looked up yet: TMDB is asked in the background after each read of a folder, which saving the key starts.{{end}}</p>
-    {{- else}}
-    <p>Off: films and series in folders show what their names, .nfo files and pictures say. With a key of your own from The Movie Database (TMDB), those that lack a poster or a plot get them from it.</p>
-    {{- end}}
-    <form method="post" action="/admin/settings/tmdb" hx-post="/admin/settings/tmdb" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="stack">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <label for="tmdb-key">API key or read access token</label>
-      <input id="tmdb-key" name="key" type="password" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="{{if .Data.TMDBKeySet}}Leave empty to keep the saved key{{else}}From the API page of your account's settings on TMDB{{end}}">
-      <label for="tmdb-language">Language</label>
-      <input id="tmdb-language" name="language" value="{{.Data.TMDBLanguage}}" maxlength="5" pattern="[a-z]{2}(-[A-Z]{2})?" placeholder="TMDB's own, or such as en-GB" aria-describedby="tmdb-language-hint">
-      <p class="hint" id="tmdb-language-hint">Two small letters, and a region if you like: en, en-GB, fr-FR.</p>
-      <button type="submit">Save</button>
-    </form>
-    <form method="post" action="/admin/settings/tmdb-pictures" hx-post="/admin/settings/tmdb-pictures" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row tmdb-pictures">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input class="switch" type="checkbox" id="tmdb-pictures" name="pictures" value="1"{{if .Data.TMDBPictures}} checked{{end}} aria-describedby="tmdb-pictures-text">
-      <div>
-        <label for="tmdb-pictures">Pictures for providers' films and series</label>
-        <p id="tmdb-pictures-text">{{if not .Data.TMDBPictures}}Off: films and series of Xtream servers and Stalker portals show their sources' pictures. On, those whose poster is missing, does not load, or is one that many of their source's titles share take TMDB's.{{else if not .Data.TMDBKeySet}}On, once TMDB's key is saved: films and series of Xtream servers and Stalker portals whose poster is missing, does not load, or is one that many of their source's titles share take TMDB's.{{else}}On: films and series of Xtream servers and Stalker portals whose poster is missing, does not load, or is one that many of their source's titles share take TMDB's, looked up in the background. {{count .Data.TMDBFilled}} {{plural .Data.TMDBFilled "title"}} {{if eq .Data.TMDBFilled 1}}shows{{else}}show{{end}} TMDB's now{{if .Data.PicturesFailing}}; {{count .Data.PicturesFailing}} of the sources' pictures do not load{{end}}.{{end}}</p>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-    </form>
-    {{- if .Data.TMDBKeySet}}
-    <form method="post" action="/admin/settings/tmdb" hx-post="/admin/settings/tmdb" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" hx-confirm="Remove TMDB's key? Titles in folders then show what their folders have, and providers' titles their sources' pictures." class="tmdb-remove">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <button type="submit" class="danger small" name="remove" value="1">Remove the key</button>
-    </form>
-    {{- end}}
-    <p class="hint">{{.Data.TMDBNotice}} The key is yours, and TMDB's terms of use apply to it: <a href="https://www.themoviedb.org/" rel="noopener noreferrer">themoviedb.org</a>.</p>
-  </section>
-
-  <section class="panel" id="account" aria-labelledby="account-title">
-    <div class="panel-title"><span class="tile-icon">{{template "i-user"}}</span><h2 id="account-title">Your account</h2></div>
-    <p>Signed in as <strong>{{.Session.Username}}</strong> since {{.Session.CreatedAt.Format "2 January 2006, 15:04 UTC"}}.</p>
-    <p><a class="button" href="/admin/password">Change the password</a></p>
-  </section>
-</div>
-
-<div>
-  <section class="panel" id="household" aria-labelledby="household-title">
-    <div class="panel-title"><span class="tile-icon{{if .Data.Ended}} bad{{end}}">{{template "i-user"}}</span><h2 id="household-title">Household</h2>{{if .Data.Ended}}<span class="badge bad">Ended</span>{{else if .Data.EndText}}<span class="badge">Until {{.Data.EndText}}</span>{{else}}<span class="badge">No end date</span>{{end}}</div>
-    {{- if .Data.Ended}}
-    <p class="hint warn">The household's account ended at the end of {{.Data.EndText}}. Its boxes say so and play nothing, its Stalker clients are refused, and its recordings stop, until it has a later end date or none.</p>
-    {{- else if .Data.EndText}}
-    <p>The household's boxes and Stalker clients play until the end of {{.Data.EndText}}, in this server's time zone. After it, boxes say that the account has ended and play nothing, and Stalker clients are refused.</p>
-    {{- else}}
-    <p>The household's account never ends. With an end date, its boxes and Stalker clients play until the end of that day, in this server's time zone; after it, boxes say that the account has ended and play nothing, and Stalker clients are refused.</p>
-    {{- end}}
-    <div class="pin-forms">
-      <form method="post" action="/admin/settings/expiry" hx-post="/admin/settings/expiry" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="row-form">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <input name="date" type="date" value="{{.Data.EndDay}}" min="2000-01-01" max="9998-12-31" aria-label="Last day the household's account plays" required>
-        <button type="submit">{{if .Data.EndText}}Change{{else}}Set an end date{{end}}</button>
-      </form>
-      {{- if .Data.EndText}}
-      <form method="post" action="/admin/settings/expiry" hx-post="/admin/settings/expiry" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <button type="submit" name="remove" value="1">Remove the end date</button>
-      </form>
-      {{- end}}
-    </div>
-  </section>
-
-  <section class="panel" id="themes" aria-labelledby="themes-title">
-    <div class="panel-title"><span class="tile-icon accent">{{template "i-palette"}}</span><h2 id="themes-title">Themes</h2></div>
-    <p>How the boxes that run Overscan's page look: their colours, corners and font, and the name beside the mark. A theme is a small file, which Overscan checks before it installs it; the theme guide in Overscan's docs says what one holds.</p>
-    <form method="post" action="/admin/settings/themes/choose" hx-post="/admin/settings/themes/choose" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <div>
-        <label for="household-theme">The household's theme</label>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-      <select id="household-theme" name="theme">
-        <option value="0">Overscan</option>
-        {{- range .Data.Themes}}
-        <option value="{{.ID}}"{{if eq .ID $.Data.HouseholdTheme}} selected{{end}}>{{.Name}}</option>
-        {{- end}}
-      </select>
-    </form>
-    {{- if and .Data.Themes (gt (len .Data.Profiles) 1)}}
-    {{- range .Data.Profiles}}
-    <form method="post" action="/admin/settings/themes/choose" hx-post="/admin/settings/themes/choose" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select">
-      <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-      <input type="hidden" name="profile" value="{{.ID}}">
-      <div>
-        <label for="profile-theme-{{.ID}}">Profile: {{.Name}}</label>
-        <noscript><button class="small" type="submit">Save</button></noscript>
-      </div>
-      <select id="profile-theme-{{.ID}}" name="theme">
-        <option value="0">The household's</option>
-        {{- $p := .}}
-        {{- range $.Data.Themes}}
-        <option value="{{.ID}}"{{if eq .ID $p.ThemeID}} selected{{end}}>{{.Name}}</option>
-        {{- end}}
-      </select>
-    </form>
-    {{- end}}
-    {{- end}}
-    {{- if .Data.Themes}}
-    <ul class="themes">
+    <select id="household-theme" name="theme" aria-describedby="household-theme-text">
+      <option value="0">Overscan</option>
       {{- range .Data.Themes}}
-      <li>
-        <svg class="theme-swatch" viewBox="0 0 48 32" aria-hidden="true" focusable="false"><rect width="48" height="32" rx="6" fill="{{.Ground}}"/><rect x="6" y="7" width="18" height="18" rx="3" fill="{{.Focus}}"/><rect x="29" y="9" width="13" height="3" rx="1.5" fill="{{.Text}}"/><rect x="29" y="17" width="13" height="3" rx="1.5" fill="{{.Accent}}"/></svg>
-        <div class="theme-text">
-          <strong>{{.Name}}</strong>
-          <span class="muted">{{if .UsedBy}}Chosen for {{.UsedBy}}{{else}}Not chosen{{end}}{{with .Brand}} · shows “{{.}}” beside the mark{{end}}</span>
-        </div>
-        <a class="button quiet small" href="/admin/themes/{{.ID}}.json" download>Download</a>
-        <form method="post" action="/admin/settings/themes/{{.ID}}/remove" hx-post="/admin/settings/themes/{{.ID}}/remove" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" hx-confirm="Remove the theme {{.Name}}? What shows it shows the household's theme, or Overscan's own, instead.">
-          <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-          <button type="submit" class="small quiet danger">Remove</button>
-        </form>
-      </li>
+      <option value="{{.ID}}"{{if eq .ID $.Data.HouseholdTheme}} selected{{end}}>{{.Name}}</option>
       {{- end}}
-    </ul>
+    </select>
+  </form>
+  {{- if and .Data.Themes (gt (len .Data.Profiles) 1)}}
+  {{- range .Data.Profiles}}
+  <form method="post" action="/admin/settings/themes/choose" hx-post="/admin/settings/themes/choose" hx-trigger="change" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="switch-row with-select">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="profile" value="{{.ID}}">
+    <div>
+      <label for="profile-theme-{{.ID}}">For {{.Name}}</label>
+      <noscript><button class="small" type="submit">Save</button></noscript>
+    </div>
+    <select id="profile-theme-{{.ID}}" name="theme">
+      <option value="0">The household's</option>
+      {{- $p := .}}
+      {{- range $.Data.Themes}}
+      <option value="{{.ID}}"{{if eq .ID $p.ThemeID}} selected{{end}}>{{.Name}}</option>
+      {{- end}}
+    </select>
+  </form>
+  {{- end}}
+  {{- end}}
+</section>
+<section class="panel" id="installed" aria-labelledby="installed-title">
+  <h2 id="installed-title">Themes of your own</h2>
+  {{- if .Data.Themes}}
+  <ul class="themes">
+    {{- range .Data.Themes}}
+    <li>
+      <svg class="theme-swatch" viewBox="0 0 48 32" aria-hidden="true" focusable="false"><rect width="48" height="32" rx="6" fill="{{.Ground}}"/><rect x="6" y="7" width="18" height="18" rx="3" fill="{{.Focus}}"/><rect x="29" y="9" width="13" height="3" rx="1.5" fill="{{.Text}}"/><rect x="29" y="17" width="13" height="3" rx="1.5" fill="{{.Accent}}"/></svg>
+      <div class="theme-text">
+        <strong>{{.Name}}</strong>
+        <span class="muted">{{if .UsedBy}}Chosen for {{.UsedBy}}{{else}}Not chosen{{end}}{{with .Brand}}, shows “{{.}}” beside the mark{{end}}</span>
+      </div>
+      <a class="button quiet small" href="/admin/themes/{{.ID}}.json" download>Download</a>
+      <form method="post" action="/admin/settings/themes/{{.ID}}/remove" hx-post="/admin/settings/themes/{{.ID}}/remove" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" hx-confirm="Remove the theme {{.Name}}? What shows it shows the household's theme, or Overscan's own, instead.">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <button type="submit" class="small quiet danger">Remove</button>
+      </form>
+    </li>
     {{- end}}
-    <form method="post" action="/admin/settings/themes" enctype="multipart/form-data" hx-post="/admin/settings/themes" hx-encoding="multipart/form-data" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="row-form theme-upload">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input type="file" name="file" accept=".json,application/json" aria-label="Theme file" required>
-      <button type="submit">Install</button>
-    </form>
-    <p class="hint">Installing a theme with the name of one installed already replaces it.</p>
-  </section>
+  </ul>
+  {{- end}}
+  <form method="post" action="/admin/settings/themes" enctype="multipart/form-data" hx-post="/admin/settings/themes" hx-encoding="multipart/form-data" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="row-form theme-upload">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="file" name="file" accept=".json,application/json" aria-label="Theme file" required>
+    <button type="submit">Install</button>
+  </form>
+  <p class="hint">A theme is a small file with the colours, the corners, the font and the name beside the mark; the theme guide in Overscan's docs says what one holds. One with the name of a theme that is here already replaces it.</p>
+</section>
+<section class="panel" aria-labelledby="radio-title">
+  <h2 id="radio-title">Radio</h2>
+  {{template "setting-switch" (dict "CSRF" $csrf "Target" "#settings-main" "Post" "/admin/settings/radio" "ID" "radio-apart" "Name" "apart" "On" .Data.RadioApart
+    "Label" "Keep radio apart"
+    "Text" "Radio stations get their own place on the box, away from the TV channels. Stalker apps show them among their channels all the same.")}}
+  <p class="hint">{{if .Data.RadioStations}}Your sources have {{.Data.RadioStations}} radio {{plural .Data.RadioStations "station"}}.{{else}}None of your sources has radio stations yet. An Xtream server lists them among its channels, and a playlist marks them <code>radio="true"</code>.{{end}}</p>
+</section>
+{{end}}
 
-  <section class="panel" aria-labelledby="server-title">
-    <div class="panel-title"><span class="tile-icon">{{template "i-sources"}}</span><h2 id="server-title">This server</h2></div>
-    <dl class="facts-list">
-      <div><dt>Version</dt><dd>{{.Version}}</dd></div>
-      <div><dt>Running since</dt><dd>{{.Data.Started.Format "2 January 2006, 15:04 UTC"}}</dd></div>
-      {{- with .Data.Portal}}
-      <div><dt>Portal for a MAG box</dt><dd class="mono">{{.}}</dd></div>
-      {{- end}}
-      {{- with .Data.StalkerPortal}}
-      <div><dt>For a Stalker client</dt><dd class="mono">{{.}}</dd></div>
-      {{- end}}
-      {{- range .Data.Facts}}
-      <div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>
-      {{- end}}
-    </dl>
-  </section>
+{{define "details"}}
+{{- $csrf := .Session.CSRFToken}}
+<div class="page-head"><div>
+  <h1>Film details</h1>
+  <p class="lead">Posters, plots, casts and ratings from The Movie Database (TMDB), for films and series that lack them. What a source or a folder has comes first.</p>
+</div></div>
+{{template "alerts" .}}
+<section class="panel" aria-labelledby="tmdb-title">
+  <h2 id="tmdb-title">Your TMDB key</h2>
+  {{- if .Data.TMDBKeySet}}
+  <p>A key is set. {{if or .Data.TMDBFound .Data.TMDBMissed}}TMDB found {{.Data.TMDBFound}} {{plural .Data.TMDBFound "title"}} of your folders, and had no match for {{.Data.TMDBMissed}}.{{else}}None of your folders' titles has been looked up yet: TMDB is asked in the background after each read of a folder, which saving the key starts.{{end}}</p>
+  {{- else}}
+  <p>None yet, so films and series in folders show what their names, .nfo files and pictures say. TMDB gives keys away on its site, on the API page of your account's settings.</p>
+  {{- end}}
+  <form method="post" action="/admin/settings/tmdb" hx-post="/admin/settings/tmdb" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="stack">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label for="tmdb-key">API key or read access token</label>
+    <input id="tmdb-key" name="key" type="password" autocomplete="off" spellcheck="false" maxlength="1024"{{if .Data.TMDBKeySet}} placeholder="Leave empty to keep the saved key"{{end}}>
+    <label for="tmdb-language">Language</label>
+    <input id="tmdb-language" name="language" value="{{.Data.TMDBLanguage}}" maxlength="5" pattern="[a-z]{2}(-[A-Z]{2})?" placeholder="TMDB's own, or such as en-GB" aria-describedby="tmdb-language-hint">
+    <p class="hint" id="tmdb-language-hint">Two small letters, and a region if you like: en, en-GB, fr-FR.</p>
+    <button type="submit" class="primary">Save</button>
+  </form>
+  {{- if .Data.TMDBKeySet}}
+  <form method="post" action="/admin/settings/tmdb" hx-post="/admin/settings/tmdb" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" hx-confirm="Remove TMDB's key? Titles in folders then show what their folders have, and providers' titles their sources' pictures." class="tmdb-remove">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <button type="submit" class="danger small" name="remove" value="1">Remove the key</button>
+  </form>
+  {{- end}}
+</section>
+<section class="panel" aria-labelledby="pictures-title">
+  <h2 id="pictures-title">Providers' films and series</h2>
+  {{template "setting-switch" (dict "CSRF" $csrf "Target" "#settings-main" "Post" "/admin/settings/tmdb-pictures" "ID" "tmdb-pictures" "Name" "pictures" "On" .Data.TMDBPictures
+    "Label" "Fill in a provider's missing posters"
+    "Text" "Where a film or series of an Xtream server or a Stalker portal has no poster, one that does not load, or one that many of its source's titles share, it shows TMDB's.")}}
+  {{- if .Data.TMDBPictures}}
+  <p class="hint">{{if not .Data.TMDBKeySet}}It begins once your key is saved.{{else}}{{count .Data.TMDBFilled}} {{plural .Data.TMDBFilled "title"}} {{if eq .Data.TMDBFilled 1}}shows{{else}}show{{end}} TMDB's now{{if .Data.PicturesFailing}}; {{count .Data.PicturesFailing}} of the sources' pictures do not load{{end}}.{{end}}</p>
+  {{- end}}
+</section>
+<p class="hint">{{.Data.TMDBNotice}} The key is yours, and TMDB's terms of use apply to it: <a href="https://www.themoviedb.org/" rel="noopener noreferrer">themoviedb.org</a>.</p>
+{{end}}
 
-  <section class="panel" aria-labelledby="backup-title">
-    <div class="panel-title"><span class="tile-icon">{{template "i-backup"}}</span><h2 id="backup-title">Backups</h2></div>
-    <p>Overscan keeps everything in one database. As the user that runs Overscan, this writes a copy of it to the backups folder in the data directory, even while the server runs:</p>
-    <pre>overscan backup</pre>
-    <p class="hint">On an installation from install.sh, that is <code>runuser -u overscan -- overscan backup</code>. Keep a copy of the key file apart from the backups: whoever has both can read the sources' logins. The backup guide in Overscan's docs says how to restore.</p>
-  </section>
+{{define "server"}}
+<div class="page-head"><div>
+  <h1>This server</h1>
+  <p class="lead">Overscan {{.Version}}, running for {{.Uptime}}.</p>
+</div></div>
+{{template "alerts" .}}
+<dl class="facts-list">
+  {{- with .Data.Portal}}
+  <div><dt>For a MAG box</dt><dd>{{.}}</dd>{{template "copy" .}}</div>
+  {{- end}}
+  {{- with .Data.StalkerPortal}}
+  <div><dt>For a Stalker app</dt><dd>{{.}}</dd>{{template "copy" .}}</div>
+  {{- end}}
+  <div><dt>Version</dt><dd>{{.Version}}</dd></div>
+  <div><dt>Running since</dt><dd>{{at .Data.Started "2 January 2006, 15:04"}}</dd></div>
+  <div><dt>Times on these pages</dt><dd>By this server's clock, {{.Data.Zone}}. The variable <code>TZ</code> sets another zone for Overscan, such as <code>Europe/London</code>.</dd></div>
+  {{- range .Data.Facts}}
+  <div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>
+  {{- end}}
+</dl>
+{{end}}
 
-  <section class="panel" aria-labelledby="bundle-title">
-    <div class="panel-title"><span class="tile-icon">{{template "i-bundle"}}</span><h2 id="bundle-title">Support bundle</h2></div>
-    <p>For a bug report: the version and settings, the state of sources, the lineup and devices, and the last lines of the log, without addresses, logins or MAC addresses. Read it before you share it.</p>
-    <p><a class="button" href="/admin/support-bundle" download>{{template "i-download"}}Download the support bundle</a></p>
-  </section>
+{{define "backups"}}
+<div class="page-head"><div>
+  <h1>Backups</h1>
+  <p class="lead">A backup holds your sources, channels, people and settings. Recordings and films are not in it.</p>
+</div></div>
+{{template "alerts" .}}
+<p>Overscan keeps everything in one database. As the user that runs Overscan, this writes a copy of it to the backups folder in the data directory, even while the server runs:</p>
+<pre>overscan backup</pre>
+<p class="hint">On an installation from install.sh, that is <code>runuser -u overscan -- overscan backup</code>. Keep a copy of the key file apart from the backups: whoever has both can read the sources' logins. The backup guide in Overscan's docs says how to restore.</p>
+{{end}}
+
+{{define "sign-in-page"}}
+<div class="page-head"><div>
+  <h1>Your sign-in</h1>
+  <p class="lead">Signed in as <strong>{{.Session.Username}}</strong> since {{at .Session.CreatedAt "2 January 2006, 15:04"}}.</p>
+</div></div>
+{{template "alerts" .}}
+<div class="switch-row with-buttons">
+  <div>
+    <h2 class="row-label">Password</h2>
+    <p>A new one signs out every other browser.</p>
+  </div>
+  <a class="button" href="/admin/password">Change the password</a>
 </div>
+{{end}}
+
+{{define "help"}}
+<div class="page-head"><div><h1>Help</h1></div></div>
+{{template "alerts" .}}
+<div class="switch-row with-buttons">
+  <div>
+    <h2 class="row-label">Support bundle</h2>
+    <p>A file to attach when you report a problem: the version and settings, the state of sources, channels and devices, and the last lines of the log. Addresses, logins and MAC addresses are taken out. Read it before you share it.</p>
+  </div>
+  <a class="button" href="/admin/support-bundle" download>{{template "i-download"}}Download</a>
 </div>
+<div class="switch-row with-buttons">
+  <div>
+    <h2 class="row-label">Requests Overscan did not understand</h2>
+    <p>{{if .Data.Captured}}{{count .Data.Captured}} {{plural .Data.Captured "kind"}} from boxes and apps. They show what to build next.{{else}}None so far.{{end}}</p>
+  </div>
+  <a class="button" href="/admin/capture">Look</a>
+</div>
+<div class="switch-row with-buttons">
+  <div>
+    <h2 class="row-label">Guide to Overscan</h2>
+    <p>What each page does, and how to set up boxes and apps.</p>
+  </div>
+  <a class="button" href="https://github.com/gureetk/overscan/blob/main/docs/guide.md" rel="noopener noreferrer">Open</a>
+</div>
+<div class="switch-row with-buttons">
+  <div>
+    <h2 class="row-label">Licence</h2>
+    <p>Free software, under the GNU Affero General Public License. The source code is yours to read, change and share.</p>
+  </div>
+  <a class="button" href="https://github.com/gureetk/overscan" rel="noopener noreferrer">Source code</a>
 </div>
 {{end}}

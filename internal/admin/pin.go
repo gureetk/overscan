@@ -96,7 +96,7 @@ func (a *Admin) apiRemovePIN(w http.ResponseWriter, r *http.Request, _ store.Adm
 	writeJSON(w, http.StatusOK, apiPINState{false})
 }
 
-// pinForm sets or removes the PIN from the Settings page.
+// pinForm sets or removes the PIN from the Parental lock page.
 func (a *Admin) pinForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	if r.PostFormValue("remove") != "" {
 		a.settingsDone(w, r, s, a.setPIN(r.Context(), ""), "Removed the PIN. Locked channels play without one.")

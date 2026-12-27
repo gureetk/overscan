@@ -172,7 +172,7 @@ func (a *Admin) stopStream(w http.ResponseWriter, r *http.Request, s store.Admin
 		switch {
 		case row.ID != id:
 		case row.DeviceID < 0:
-			notice = "A recording is called off on Settings, under Recordings."
+			notice = "A recording is called off on Recordings."
 		case a.streams.StopStream(id, stoppedReason):
 			notice = "Stopped " + row.Channel + " on " + row.Device + "."
 		}

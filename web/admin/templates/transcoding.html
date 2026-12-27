@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 {{define "content"}}
-<div id="transcoding-main">
 {{- if .Data.Editing}}
-<p class="crumbs"><a href="/admin/settings">Settings</a> › <a href="/admin/transcoding">Transcoding</a></p>
+<a class="side-back" href="/admin/settings/converting">{{template "i-chevron-left"}}Converting</a>
+<div id="transcoding-main" class="settings">
+<p class="crumbs"><a href="/admin/settings/converting">Converting</a></p>
 <div class="page-head">
   <div>
     <h1>Change {{.Data.Form.Was}}</h1>
@@ -12,73 +13,92 @@
 {{template "alerts" .}}
 <section class="card form-card">{{template "profile-form" .}}</section>
 {{- else}}
-<p class="crumbs"><a href="/admin/settings">Settings</a></p>
+<a class="side-back" href="/admin/settings">{{template "i-chevron-left"}}Settings</a>
+<div id="transcoding-main" class="settings">
+{{- $csrf := .Session.CSRFToken}}
 <div class="page-head">
   <div>
-    <h1>Transcoding</h1>
-    <p class="lead">Which live channels, films and series this server makes anew, and how. Overscan sends a channel as its source sends it, unless a device's or account's profile says otherwise, or live TV, a channel's group or the channel itself says to transcode it always or never. The narrowest of them wins: a channel's over its group's, and a group's over live TV's. A channel set never to be transcoded goes as its source sends it to every device; one set always reaches devices that would get it as it is with the profile chosen, while a device whose own profile transcodes keeps its own. Films and series on the boxes work the same way: a title's setting over its shelf's, and a shelf's over that of every film and series.</p>
+    <h1>Converting</h1>
+    <p class="lead">Converting, or transcoding, remakes the picture in another size or format. Overscan does it only where you ask, or where a box could not play a film at all.</p>
   </div>
-  {{- if not .Data.Full}}
-  <a class="button primary" href="#add-profile">{{template "i-plus"}}Make a profile</a>
-  {{- end}}
 </div>
 {{template "alerts" .}}
 {{- if .Data.Capacity}}
-<p class="state-line"><i class="dot ok" aria-hidden="true"></i>{{.Data.Capacity}}</p>
+<p class="state-line">{{.Data.Capacity}}</p>
 {{- else if not .Data.CanTranscode}}
-<p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>This server cannot transcode: it lacks {{.Data.Missing}}, so every stream plays as its source sends it.</p>
+<p class="state-line warn">This server cannot convert pictures: it lacks {{.Data.Missing}}, so every stream plays as its source sends it. Install it, then restart Overscan.</p>
 {{- else if not .Data.AtOnce}}
-<p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>Transcoding is off on the <a href="/admin/settings">Settings</a> page, so every stream plays as its source sends it until it is on.</p>
+<p class="state-line warn">Converting is off, so every stream plays as its source sends it.</p>
 {{- else}}
-<p class="state-line"><i class="dot ok" aria-hidden="true"></i>This server transcodes up to {{.Data.AtOnce}} {{if eq .Data.AtOnce 1}}stream{{else}}streams{{end}} at a time, with its processor{{if not .Data.HEVC}}. Its ffmpeg has no libx265, so profiles that make HEVC send streams as their sources send them{{end}}.</p>
+<p class="state-line">This server converts up to {{.Data.AtOnce}} {{if eq .Data.AtOnce 1}}stream{{else}}streams{{end}} at a time, with its processor{{if not .Data.HEVC}}. Its ffmpeg has no libx265, so profiles that make HEVC send streams as their sources send them{{end}}.</p>
 {{- end}}
+{{- if and .Data.CanTranscode (not .Data.CanConvert)}}
+<p class="state-line warn">There is no ffprobe to run, so films and episodes go to boxes as they are. Install it beside ffmpeg on the server, then restart Overscan.</p>
+{{- end}}
+{{- if and .Data.CanTranscode (not .Data.ToneMap)}}
+<p class="state-line warn">This server's ffmpeg has no zscale filter, so HDR pictures that it converts come out washed out.</p>
+{{- end}}
+<form method="post" action="/admin/settings/transcode" hx-post="/admin/settings/transcode" hx-trigger="change" hx-target="#transcoding-main" hx-select="#transcoding-main" hx-swap="outerHTML" class="switch-row with-select">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <div>
+    <label for="transcode">Conversions at once, on the processor</label>
+    <p id="transcode-text">For live channels and films together. One more plays as its source sends it, or its box is told that the server is busy. It needs a fast processor, above all for 4K.</p>
+    <noscript><button class="small" type="submit">Save</button></noscript>
+  </div>
+  <select id="transcode" name="at_once" aria-describedby="transcode-text"{{if not .Data.CanTranscode}} disabled{{end}}>
+    <option value="0"{{if eq .Data.AtOnce 0}} selected{{end}}>None: it is off</option>
+    <option value="1"{{if eq .Data.AtOnce 1}} selected{{end}}>1</option>
+    <option value="2"{{if eq .Data.AtOnce 2}} selected{{end}}>2</option>
+    <option value="3"{{if eq .Data.AtOnce 3}} selected{{end}}>3</option>
+  </select>
+</form>
+<form method="post" action="/admin/transcoding/live" hx-post="/admin/transcoding/live" hx-trigger="change" hx-target="#transcoding-main" hx-select="#transcoding-main" hx-swap="outerHTML" class="switch-row with-select">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <div>
+    <label for="live-transcode">Live TV</label>
+    <p id="live-transcode-text">{{.Data.LiveText}} A group or a channel can say otherwise, on <a href="/admin/lineup">Channels</a>.</p>
+    <noscript><button class="small" type="submit">Save</button></noscript>
+  </div>
+  <select id="live-transcode" name="transcode" aria-describedby="live-transcode-text">
+    {{- $v := .Data.LiveValue}}
+    {{- range .Data.LiveOptions}}
+    <option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Label}}</option>
+    {{- end}}
+  </select>
+</form>
+<form method="post" action="/admin/transcoding/films" hx-post="/admin/transcoding/films" hx-trigger="change" hx-target="#transcoding-main" hx-select="#transcoding-main" hx-swap="outerHTML" class="switch-row with-select">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <div>
+    <label for="films-transcode">Films and series</label>
+    <p id="films-transcode-text">{{.Data.VODText}} A shelf or a title can say otherwise, in the <a href="/admin/movies">Library</a>.</p>
+    <noscript><button class="small" type="submit">Save</button></noscript>
+  </div>
+  <select id="films-transcode" name="transcode" aria-describedby="films-transcode-text">
+    {{- $v := .Data.VODValue}}
+    {{- range .Data.LiveOptions}}
+    <option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Label}}</option>
+    {{- end}}
+  </select>
+</form>
+{{template "setting-switch" (dict "CSRF" $csrf "Target" "#transcoding-main" "Post" "/admin/settings/server-transcode" "ID" "server-transcode" "Name" "server" "On" .Data.Servers
+  "Label" "Let Jellyfin convert its own films"
+  "Text" "When a box cannot play one as it is. Jellyfin does it on its own processor, whatever this server is set to do.")}}
+<details class="more-about">
+  <summary>Which setting wins</summary>
+  <p>Overscan sends a channel as its source sends it, unless something here asks for more. The narrowest wins: a channel's setting over its group's, and a group's over live TV's; a title's over its shelf's, and a shelf's over that of every film and series. A device or an account can also have a profile of its own. A channel set never to be converted goes to every device as its source sends it. One set always reaches devices that would get it as it is with the profile chosen, while a device whose own profile converts keeps its own.</p>
+  <p>A series' episodes follow it. Players and Stalker apps get a title converted where these say always, and can seek in it; otherwise they get it as its source sends it.</p>
+</details>
 {{template "graphics-card" .}}
-<section class="card" aria-labelledby="live-title">
-  <h2 id="live-title">Live TV</h2>
-  <form method="post" action="/admin/transcoding/live" hx-post="/admin/transcoding/live" hx-trigger="change" hx-target="#transcoding-main" hx-select="#transcoding-main" hx-swap="outerHTML" class="switch-row with-select">
-    <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-    <div>
-      <label for="live-transcode">Every channel</label>
-      <p id="live-transcode-text">{{.Data.LiveText}}</p>
-      <noscript><button class="small" type="submit">Save</button></noscript>
-    </div>
-    <select id="live-transcode" name="transcode" aria-describedby="live-transcode-text">
-      {{- $v := .Data.LiveValue}}
-      {{- range .Data.LiveOptions}}
-      <option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Label}}</option>
-      {{- end}}
-    </select>
-  </form>
-  <p class="hint">A group's own and a channel's own are set on <a href="/admin/lineup">Live TV</a>: a group's from its title, a channel's from its panel.</p>
-</section>
-<section class="card" aria-labelledby="films-title">
-  <h2 id="films-title">Films and series</h2>
-  <form method="post" action="/admin/transcoding/films" hx-post="/admin/transcoding/films" hx-trigger="change" hx-target="#transcoding-main" hx-select="#transcoding-main" hx-swap="outerHTML" class="switch-row with-select">
-    <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-    <div>
-      <label for="films-transcode">Every film and episode</label>
-      <p id="films-transcode-text">{{.Data.VODText}}</p>
-      <noscript><button class="small" type="submit">Save</button></noscript>
-    </div>
-    <select id="films-transcode" name="transcode" aria-describedby="films-transcode-text">
-      {{- $v := .Data.VODValue}}
-      {{- range .Data.LiveOptions}}
-      <option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Label}}</option>
-      {{- end}}
-    </select>
-  </form>
-  <p class="hint">A shelf's own and a title's own are set on <a href="/admin/movies">Movies</a> and <a href="/admin/series">Series</a>: a shelf's from its title, a title's by ticking it. A series' episodes follow it. Players and Stalker clients get a title transcoded where these say always, and can seek in it; otherwise they get it as its source sends it.</p>
-</section>
 <section class="card" aria-labelledby="profiles-title">
   <h2 id="profiles-title">Profiles</h2>
-  <p class="hint">A transcode that cannot keep up with its stream stutters on the screen. The <a href="/admin/">Overview</a> shows how fast each one goes, and the log says when one falls behind: a smaller size, at most 30 pictures a second, or H.264 rather than HEVC takes less of the processor.</p>
+  <p class="hint">What a stream is made into. A transcode that cannot keep up with its stream stutters on the screen. <a href="/admin/">Home</a> shows how fast each one goes, and the log says when one falls behind: a smaller size, at most 30 pictures a second, or H.264 rather than HEVC takes less of the processor.</p>
   <div class="table-wrap">
   <table class="list transcode-profiles">
     <thead><tr><th scope="col">Profile</th><th scope="col">Makes</th><th scope="col">Used by</th><th scope="col" class="actions"><span class="sr">Actions</span></th></tr></thead>
     <tbody>
     {{- range .Data.Profiles}}
     <tr>
-      <td><strong>{{.P.Name}}</strong>{{if not .P.Made}} <span class="badge">Overscan's own</span>{{end}}</td>
+      <td><strong>{{.P.Name}}</strong>{{if not .P.Made}} <span class="muted">Overscan's own</span>{{end}}</td>
       <td>{{if .P.Made}}{{.P.Describe}}{{else}}{{.P.Label}}{{if .P.Transcodes}}, with AAC in stereo{{end}}{{end}}</td>
       <td>{{if .Uses.Any}}{{.Uses}}{{else}}<span class="muted">Nothing</span>{{end}}</td>
       <td class="actions">
@@ -110,19 +130,19 @@
 
 {{define "graphics-card"}}
 {{- $g := .Data.Graphics}}
-<section class="card" id="graphics" aria-labelledby="graphics-title"{{if $g.Testing}} hx-get="/admin/transcoding" hx-trigger="every 2s" hx-select="#graphics" hx-target="#graphics" hx-swap="outerHTML"{{end}}>
-  <h2 id="graphics-title">Graphics</h2>
+<section class="card" id="graphics" aria-labelledby="graphics-title"{{if $g.Testing}} hx-get="/admin/settings/converting" hx-trigger="every 2s" hx-select="#graphics" hx-target="#graphics" hx-swap="outerHTML"{{end}}>
+  <h2 id="graphics-title">Graphics card</h2>
   {{- if $g.Testing}}
-  <p class="state-line"><i class="dot" aria-hidden="true"></i>Overscan is testing the graphics now, with pictures that ffmpeg makes.</p>
+  <p class="state-line">Overscan is testing the graphics now, with pictures that ffmpeg makes.</p>
   {{- else if not $g.Tested}}
-  <p class="state-line"><i class="dot" aria-hidden="true"></i>This server has not tested its graphics, so ffmpeg transcodes in software.</p>
+  <p class="state-line">This server has not tested its graphics, so ffmpeg transcodes in software.</p>
   {{- else if $g.Found.Off}}
-  <p class="state-line"><i class="dot" aria-hidden="true"></i>The configuration file turns the graphics off, so ffmpeg transcodes in software.</p>
+  <p class="state-line">The configuration file turns the graphics off, so ffmpeg transcodes in software.</p>
   {{- else if not $g.Usable}}
-  <p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>No graphics to transcode on, so ffmpeg transcodes in software.</p>
+  <p class="state-line warn">No graphics to transcode on, so ffmpeg transcodes in software.</p>
   <p class="hint">{{$g.Found.Why}} The documentation on transcoding says how to give Overscan the graphics, in a container and under systemd.</p>
   {{- else}}
-  <p class="state-line"><i class="dot ok" aria-hidden="true"></i>{{if $g.Found.Driver}}{{$g.Found.Driver}}{{else}}The graphics{{end}}, at {{$g.Found.Device}}</p>
+  <p class="state-line">{{if $g.Found.Driver}}{{$g.Found.Driver}}{{else}}The graphics{{end}}, at {{$g.Found.Device}}</p>
   <dl class="facts-list">
     <div><dt>They make</dt><dd>{{$g.Found.EncodedNames}}</dd></div>
     <div><dt>They decode</dt><dd>{{with $g.Found.DecodedNames}}{{.}}{{else}}Nothing that the test tried: ffmpeg decodes in software{{end}}{{with $g.Untested}}; not tested: {{.}}{{end}}</dd></div>
@@ -135,7 +155,7 @@
     <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
     <div>
       <label for="gpu-at-once">Streams at a time on the graphics</label>
-      <p id="gpu-at-once-text">{{if $g.AtOnce}}Up to {{$g.AtOnce}} {{if eq $g.AtOnce 1}}stream is{{else}}streams are{{end}} transcoded on the graphics; more, and those the graphics cannot make, in software, where the Settings page lets it.{{else}}Off: streams are transcoded in software, where the Settings page lets it.{{end}}</p>
+      <p id="gpu-at-once-text">{{if $g.AtOnce}}Up to {{$g.AtOnce}} {{if eq $g.AtOnce 1}}stream is{{else}}streams are{{end}} transcoded on the graphics; more, and those the graphics cannot make, in software, on the processor, where this page lets it.{{else}}Off: streams are transcoded in software, on the processor, where this page lets it.{{end}}</p>
       <noscript><button class="small" type="submit">Save</button></noscript>
     </div>
     <select id="gpu-at-once" name="at_once" aria-describedby="gpu-at-once-text">
@@ -237,7 +257,7 @@
   </div>
   <div class="form-buttons">
     <button type="submit" class="primary">{{if $f.Was}}Save{{else}}Make{{end}}</button>
-    {{- if $f.Was}}<a class="button" href="/admin/transcoding">Cancel</a>{{end}}
+    {{- if $f.Was}}<a class="button" href="/admin/settings/converting">Cancel</a>{{end}}
   </div>
 </form>
 {{- end}}

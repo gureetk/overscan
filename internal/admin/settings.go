@@ -267,7 +267,7 @@ func (a *Admin) setRepairDefault(ctx context.Context, on bool) error {
 	return nil
 }
 
-// repairForm sets the default from the Settings page.
+// repairForm sets the default from the Playback page.
 func (a *Admin) repairForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	on := r.PostFormValue("default") != ""
 	done := "Channels are repaired only where they are set to be."
@@ -287,7 +287,7 @@ func (a *Admin) setRepairHLS(ctx context.Context, on bool) error {
 	return nil
 }
 
-// repairHLSForm sets from the Settings page whether HLS streams are
+// repairHLSForm sets from the Playback page whether HLS streams are
 // repaired.
 func (a *Admin) repairHLSForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	on := r.PostFormValue("hls") != ""
@@ -308,20 +308,20 @@ func (a *Admin) setTranscodes(ctx context.Context, n int) error {
 	return nil
 }
 
-// transcodeForm sets from the Settings page how many films and episodes at
+// transcodeForm sets from the Converting page how many films and episodes at
 // once ffmpeg may transcode.
 func (a *Admin) transcodeForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	n, err := strconv.Atoi(r.PostFormValue("at_once"))
 	if err != nil || n < 0 || n > store.MaxTranscodes {
-		a.settingsDone(w, r, s, badEdit(http.StatusBadRequest, "bad_form", "Choose how many films at a time, from none to %d.",
+		a.convertingDone(w, r, s, badEdit(http.StatusBadRequest, "bad_form", "Choose how many streams at a time, from none to %d.",
 			store.MaxTranscodes), "")
 		return
 	}
 	done := "Films whose video a box cannot play go to it as they are."
 	if n > 0 {
-		done = fmt.Sprintf("This server transcodes up to %d %s at a time whose video a box cannot play.", n, plural(n, "film"))
+		done = fmt.Sprintf("This server converts up to %d %s at a time with its processor.", n, plural(n, "stream"))
 	}
-	a.settingsDone(w, r, s, a.setTranscodes(r.Context(), n), done)
+	a.convertingDone(w, r, s, a.setTranscodes(r.Context(), n), done)
 }
 
 // setConvertSound sets whether films whose sound or file a box cannot play
@@ -334,7 +334,7 @@ func (a *Admin) setConvertSound(ctx context.Context, on bool) error {
 	return nil
 }
 
-// convertForm sets from the Settings page whether films are converted.
+// convertForm sets from the Playback page whether films are converted.
 func (a *Admin) convertForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	on := r.PostFormValue("convert") != ""
 	done := "Films whose sound or file a box cannot play go to it as they are, from their next start."
@@ -354,7 +354,7 @@ func (a *Admin) setServerTranscodes(ctx context.Context, on bool) error {
 	return nil
 }
 
-// serverTranscodeForm sets from the Settings page whether sources' servers
+// serverTranscodeForm sets from the Converting page whether sources' servers
 // transcode films.
 func (a *Admin) serverTranscodeForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	on := r.PostFormValue("server") != ""
@@ -362,7 +362,7 @@ func (a *Admin) serverTranscodeForm(w http.ResponseWriter, r *http.Request, s st
 	if on {
 		done = "Jellyfin servers transcode their films whose video a box cannot play, from their next start."
 	}
-	a.settingsDone(w, r, s, a.setServerTranscodes(r.Context(), on), done)
+	a.convertingDone(w, r, s, a.setServerTranscodes(r.Context(), on), done)
 }
 
 func checkAdultMarks(marks string) error {
@@ -385,7 +385,7 @@ func (a *Admin) setAdultMarks(ctx context.Context, marks string) error {
 	return nil
 }
 
-// adultForm sets from the Settings page what marks for adults do.
+// adultForm sets from the Parental lock page what marks for adults do.
 func (a *Admin) adultForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	marks := r.PostFormValue("adult")
 	done := map[string]string{
@@ -406,7 +406,7 @@ func (a *Admin) setRadioApart(ctx context.Context, on bool) error {
 	return nil
 }
 
-// radioForm sets from the Settings page whether boxes show radio stations
+// radioForm sets from the page On the TV whether boxes show radio stations
 // on their Radio screen alone.
 func (a *Admin) radioForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	on := r.PostFormValue("apart") != ""
@@ -507,7 +507,7 @@ func (a *Admin) setTMDBPictures(ctx context.Context, on bool) error {
 }
 
 // tmdbPicturesForm turns TMDB's pictures for providers' titles on or off
-// from the Settings page.
+// from the Film details page.
 func (a *Admin) tmdbPicturesForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	on := r.PostFormValue("pictures") != ""
 	done := "Films and series of Xtream servers and Stalker portals show their sources' pictures."
@@ -545,7 +545,7 @@ func (a *Admin) setTMDBLanguage(ctx context.Context, language string) error {
 	return nil
 }
 
-// tmdbForm sets TMDB's key and language from the Settings page, or removes
+// tmdbForm sets TMDB's key and language from the Film details page, or removes
 // the key.
 func (a *Admin) tmdbForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx := r.Context()

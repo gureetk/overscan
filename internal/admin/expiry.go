@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"time"
 
 	"overscan.gureet.ca/internal/store"
@@ -49,27 +48,6 @@ func (a *Admin) setExpiry(ctx context.Context, t time.Time) error {
 		a.stopPlayers(playersOf(householdAccount), "the account has ended")
 	}
 	return nil
-}
-
-// expiryForm sets or removes the household's end date from the Settings
-// page.
-func (a *Admin) expiryForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	day := strings.TrimSpace(r.PostFormValue("date"))
-	if r.PostFormValue("remove") != "" || day == "" {
-		a.settingsDone(w, r, s, a.setExpiry(r.Context(), time.Time{}), "Removed the end date: the household's account never ends.")
-		return
-	}
-	d, err := time.ParseInLocation(dayForm, day, time.Local)
-	if err != nil || d.Year() < 2000 || d.Year() > 9998 {
-		a.settingsDone(w, r, s, badEdit(http.StatusBadRequest, "bad_date", "Give the end date as a day, such as 2027-12-31."), "")
-		return
-	}
-	ends := endOfDay(d, time.Local)
-	done := "The household's account plays until the end of " + d.Format("2 January 2006") + "."
-	if !a.now().Before(ends) {
-		done = "The household's account has ended: its boxes play nothing, and its Stalker clients are refused."
-	}
-	a.settingsDone(w, r, s, a.setExpiry(r.Context(), ends), done)
 }
 
 // apiExpiry is the household's end date as the API describes it.
@@ -126,24 +104,6 @@ func (a *Admin) apiRemoveExpiry(w http.ResponseWriter, r *http.Request, s store.
 		return
 	}
 	a.apiExpiry(w, r, s)
-}
-
-// EndDay returns the last day the household's account plays, as a date
-// input takes it, or "" if it never ends.
-func (d settingsData) EndDay() string {
-	if d.EndsAt.IsZero() {
-		return ""
-	}
-	return lastDay(d.EndsAt, time.Local).Format(dayForm)
-}
-
-// EndText says the last day the household's account plays, such as
-// 31 December 2027.
-func (d settingsData) EndText() string {
-	if d.EndsAt.IsZero() {
-		return ""
-	}
-	return lastDay(d.EndsAt, time.Local).Format("2 January 2006")
 }
 
 // EndedText says the last day an account that has ended played, for the

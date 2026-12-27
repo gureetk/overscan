@@ -48,10 +48,10 @@ Overscan keeps the theme as it read it, with colours written out in full, in low
 
 ## Installing and choosing
 
-In the admin, on the *Settings* page, under *Themes*:
+In the admin, on *Settings* → *On the TV*:
 
 1. Choose the file and *Install*. The theme is listed with a small picture of its colours, and the log says `a theme installed in the admin`.
-2. Choose it as *The household's theme*. The household's boxes show it within five minutes, or at once after *Settings → Reload the Portal* on the box. *Overscan* puts Overscan's own look back.
+2. Choose it *For the household*. Its boxes show it within five minutes, or at once after *Settings → Reload the Portal* on the box. *Overscan* puts Overscan's own look back.
 3. Once the household has two profiles, each has a choice of its own, *The household's* at first. A box shows the theme of the profile it plays as, else the household's.
 
 *Remove* takes a theme away: what showed it shows the household's theme instead, or Overscan's own.

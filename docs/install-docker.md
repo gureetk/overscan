@@ -40,7 +40,7 @@ For ffmpeg to transcode on the machine's graphics (D148), give the container the
 
     getent group render | cut -d: -f3
 
-prints the group's number. In `compose.yaml`, remove the `#` before the lines `devices:`, `- /dev/dri:/dev/dri`, `group_add:` and the line under it, and put that number in place of `<that number>`. Then `docker compose up -d`. The log says `graphics tested for ffmpeg to transcode on`, with what they can do, or `no graphics for ffmpeg to transcode on`, with why; so does the admin's *Settings* → *Transcoding* page. `docker compose exec overscan overscan gpu` tests them again and prints it. The image's drivers cover Intel graphics from Broadwell on (on amd64) and AMD graphics; [transcoding.md](transcoding.md) says more.
+prints the group's number. In `compose.yaml`, remove the `#` before the lines `devices:`, `- /dev/dri:/dev/dri`, `group_add:` and the line under it, and put that number in place of `<that number>`. Then `docker compose up -d`. The log says `graphics tested for ffmpeg to transcode on`, with what they can do, or `no graphics for ffmpeg to transcode on`, with why; so does the admin's *Settings* → *Converting* page. `docker compose exec overscan overscan gpu` tests them again and prints it. The image's drivers cover Intel graphics from Broadwell on (on amd64) and AMD graphics; [transcoding.md](transcoding.md) says more.
 
 ## Manage
 
@@ -48,7 +48,7 @@ prints the group's number. In `compose.yaml`, remove the `#` before the lines `d
     docker compose exec overscan overscan devices list       # devices, as in install-lxc.md
     docker compose exec overscan overscan debug channel 42   # a channel check
 
-The admin's *Settings* page also offers a support bundle for bug reports.
+The admin's *Settings* → *Help* also offers a support bundle for bug reports.
 
 ## Back up
 

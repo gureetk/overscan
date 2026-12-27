@@ -21,7 +21,7 @@ import (
 // A box shows its profile's theme, else the household's, else Overscan's
 // own.
 
-// themeRow is an installed theme as the Settings page lists it.
+// themeRow is an installed theme as the page On the TV lists it.
 type themeRow struct {
 	store.Theme
 	// Colours are the theme's ground, text, accent and focus, for its
@@ -155,9 +155,9 @@ func (a *Admin) removeTheme(ctx context.Context, id int64) (store.Theme, error) 
 	return th, nil
 }
 
-// The Settings page's forms.
+// The forms of the page On the TV.
 
-// themeUpload reads the theme file that the Settings page's form sends.
+// themeUpload reads the theme file that the page's form sends.
 func themeUpload(r *http.Request) ([]byte, error) {
 	f, _, err := r.FormFile("file")
 	var tooLarge *http.MaxBytesError
@@ -171,7 +171,7 @@ func themeUpload(r *http.Request) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, theme.MaxFileBytes+1))
 }
 
-// themeForm installs a theme from the Settings page.
+// themeForm installs a theme from the page On the TV.
 func (a *Admin) themeForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	data, err := themeUpload(r)
 	if err != nil {
@@ -187,7 +187,7 @@ func (a *Admin) themeForm(w http.ResponseWriter, r *http.Request, s store.AdminS
 }
 
 // themeChoiceForm chooses the household's theme, or a profile's, from the
-// Settings page.
+// page On the TV.
 func (a *Admin) themeChoiceForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx := r.Context()
 	id, err := themeID(r.PostFormValue("theme"))
@@ -207,7 +207,7 @@ func (a *Admin) themeChoiceForm(w http.ResponseWriter, r *http.Request, s store.
 	a.settingsDone(w, r, s, a.setHouseholdTheme(ctx, id), "Chose the household's theme. Boxes show it within five minutes.")
 }
 
-// themeRemoveForm removes a theme from the Settings page.
+// themeRemoveForm removes a theme from the page On the TV.
 func (a *Admin) themeRemoveForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {

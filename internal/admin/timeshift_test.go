@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestTimeshift turns timeshift on and off from the Settings page and the
+// TestTimeshift turns timeshift on and off from the Playback page and the
 // API (D92).
 func TestTimeshift(t *testing.T) {
 	ta := newTestAdmin(t)
@@ -18,14 +18,13 @@ func TestTimeshift(t *testing.T) {
 	hx := []string{"HX-Request", "true"}
 	ctx := context.Background()
 
-	page := ta.do("GET", "/admin/settings", nil, c).Body.String()
-	mustContain(t, "off", page, "Pause live TV", "Off: boxes play live TV as it comes.",
+	page := ta.do("GET", "/admin/settings/playback", nil, c).Body.String()
+	mustContain(t, "off", page, "Pause live TV",
 		`<option value="0" selected>Off</option>`, `<option value="60">an hour</option>`)
 
 	answer := ta.do("POST", "/admin/settings/timeshift", lineupForm(csrf, "", "minutes", "30"), c, hx...)
 	mustContain(t, "on", answer.Body.String(),
 		"Boxes can pause live TV and go back up to 30 minutes in it, from the next channel they play.",
-		"go back up to 30 minutes in it: this server keeps the channel on disk while a box watches it.",
 		`<option value="30" selected>30 minutes</option>`)
 	if n, _ := ta.st.Timeshift(ctx); n != 30 {
 		t.Errorf("%d minutes", n)
@@ -37,7 +36,7 @@ func TestTimeshift(t *testing.T) {
 		t.Errorf("timeshift_minutes: status %d, %s", rec.Code, rec.Body)
 	}
 	// One that the page does not offer shows among its choices.
-	mustContain(t, "45", ta.do("GET", "/admin/settings", nil, c).Body.String(), `<option value="45" selected>45 minutes</option>`)
+	mustContain(t, "45", ta.do("GET", "/admin/settings/playback", nil, c).Body.String(), `<option value="45" selected>45 minutes</option>`)
 	apiErrorOf(t, ta.apiDo("PATCH", "settings", `{"timeshift_minutes": 241}`, c, h...), http.StatusBadRequest, "bad_timeshift")
 	apiErrorOf(t, ta.apiDo("PATCH", "settings", `{"timeshift_minutes": "long"}`, c, h...), http.StatusBadRequest, "bad_json")
 	mustContain(t, "bad form", ta.do("POST", "/admin/settings/timeshift", lineupForm(csrf, "", "minutes", "x"), c, hx...).Body.String(),
@@ -50,7 +49,7 @@ func TestTimeshift(t *testing.T) {
 	}
 }
 
-// TestSharedTuner turns the shared tuner on and off from the Settings page
+// TestSharedTuner turns the shared tuner on and off from the Playback page
 // and the API (D93).
 func TestSharedTuner(t *testing.T) {
 	ta := newTestAdmin(t)
@@ -59,14 +58,13 @@ func TestSharedTuner(t *testing.T) {
 	hx := []string{"HX-Request", "true"}
 	ctx := context.Background()
 
-	page := ta.do("GET", "/admin/settings", nil, c).Body.String()
-	mustContain(t, "off", page, "Shared tuner", "Off: each screen that plays a channel has a connection of its own",
-		"is between you and your provider")
+	page := ta.do("GET", "/admin/settings/playback", nil, c).Body.String()
+	mustContain(t, "off", page, "One stream for boxes on the same channel",
+		"Whether your provider allows that is between you and them", `id="shared-tuner" name="shared" value="1" aria-describedby`)
 
 	answer := ta.do("POST", "/admin/settings/shared", lineupForm(csrf, "", "shared", "1"), c, hx...)
 	mustContain(t, "on", answer.Body.String(),
 		"Screens that play the same channel share one connection to its source, from the next channel they play.",
-		"Boxes, Stalker clients and recordings that play the same channel share one connection to its source",
 		`id="shared-tuner" name="shared" value="1" checked`)
 	if on, _ := ta.st.SharedTuner(ctx); !on {
 		t.Error("the shared tuner is off")

@@ -10,7 +10,7 @@
 </div>
 {{template "alerts" .}}
 {{- if not .Data.CanTranscode}}
-<p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>A channel of your own is always transcoded, and this server transcodes nothing now. Turn on <em>Transcode video on this server</em> on the <a href="/admin/settings">Settings</a> page, or give Overscan the server's graphics (<a href="/admin/transcoding">Transcoding</a>).</p>
+<p class="state-line warn"><i class="dot bad" aria-hidden="true"></i>A channel of your own is always transcoded, and this server transcodes nothing now. Let it convert at least one stream at once under <a href="/admin/settings/converting">Converting</a>, or give Overscan its graphics card.</p>
 {{- end}}
 <section class="card" id="own-list" aria-labelledby="own-list-title">
   <h2 id="own-list-title">Channels <span class="count quiet">{{len .Data.Channels}}</span></h2>

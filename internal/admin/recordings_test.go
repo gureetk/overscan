@@ -34,9 +34,10 @@ func (f *fakeRecorder) Cancel(id int64) bool {
 	return true
 }
 
-// TestRecordings turns recording on and off from the Settings page and the
+// TestRecordings turns recording on and off from the Recordings page and the
 // API, lists the recordings, and calls them off and deletes them (D89).
 func TestRecordings(t *testing.T) {
+	inZone(t, "UTC")
 	ta := newTestAdmin(t)
 	c, h := ta.withLineup()
 	csrf := h[1]
@@ -44,14 +45,14 @@ func TestRecordings(t *testing.T) {
 	ctx := context.Background()
 
 	// A server that cannot record says so, and cannot be turned on.
-	page := ta.do("GET", "/admin/settings", nil, c).Body.String()
-	mustContain(t, "no recorder", page, "This server cannot record.", `<option value="0" selected>Off</option>`)
+	page := ta.do("GET", "/admin/recordings", nil, c).Body.String()
+	mustContain(t, "no recorder", page, "This server cannot record.", `<option value="0" selected>Nothing: recording is off</option>`)
 	apiErrorOf(t, ta.apiDo("PATCH", "settings", `{"recordings_cap": 10}`, c, h...), http.StatusServiceUnavailable, "no_recorder")
 
 	rec := &fakeRecorder{dir: filepath.Join(t.TempDir(), "Recordings")}
 	ta.UseRecorder(rec)
-	mustContain(t, "off", ta.do("GET", "/admin/settings", nil, c).Body.String(),
-		"Off: boxes cannot record.", `<option value="25">Up to 25 GB</option>`)
+	mustContain(t, "off", ta.do("GET", "/admin/recordings", nil, c).Body.String(),
+		"Off. Give recordings some of this server's disk", `<option value="25">Up to 25 GB</option>`)
 
 	// A source named recordings already, which reads elsewhere.
 	if _, err := ta.st.AddSource(ctx, source.Settings{Name: "recordings", URL: "http://provider.example/rec.m3u"}); err != nil {
@@ -59,9 +60,9 @@ func TestRecordings(t *testing.T) {
 	}
 	answer := ta.do("POST", "/admin/settings/recordings", lineupForm(csrf, "", "cap", "25"), c, hx...)
 	mustContain(t, "on", answer.Body.String(), "Boxes can record, in up to 25 GB.",
-		"This server records, in up to 25 GB, and boxes play the recordings on Movies, from the folder source that reads them.", `<option value="25" selected>Up to 25 GB</option>`,
-		`<option value="programme" selected>Stops when its programme ends</option>`, `<option value="4" selected>4 hours</option>`,
-		"They go in <code>"+rec.dir+"</code>, and take 3 MB there.", "Nothing recorded yet.")
+		"3 MB of 25 GB used. That leaves about 7 hours in HD.", `<option value="25" selected>Up to 25 GB</option>`,
+		`<option value="programme" selected>When the programme ends</option>`, `<option value="4" selected>4 hours</option>`,
+		"<code>"+rec.dir+"</code>, from where boxes play them on Movies.", "Nothing yet.")
 	if n, _ := ta.st.RecordingsCap(ctx); n != 25 {
 		t.Errorf("room %d GB", n)
 	}
@@ -130,12 +131,13 @@ func TestRecordings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page = ta.do("GET", "/admin/settings", nil, c).Body.String()
+	page = ta.do("GET", "/admin/recordings", nil, c).Body.String()
 	mustContain(t, "the list", page,
-		`<span class="strong">Evening News</span><div class="note">Alpha · <span class="nowrap">5 Dec 20:00 to 21:00 UTC</span></div>`, "To come",
-		`<span class="badge bad">Recording</span>`,
-		`<span class="badge ok">Done</span><div class="note">2.0 GB</div>`,
-		`<span class="badge warn">Failed</span><div class="note">its source would not play the channel (503 Service Unavailable)</div>`,
+		`<span class="strong">Sat 5 Dec</span> <div class="note">20:00 to 21:00</div>`,
+		`<span class="strong">Evening News</span></td>`,
+		`<span class="strong">Quiz Night</span><div class="note now">Recording now</div>`,
+		`<span class="strong">Nature Hour</span><div class="note">Fri 4 Dec at 20:00, 1 h from Alpha</div>`, "<td>2.0 GB</td>",
+		`<div class="note bad">Nothing recorded: its source would not play the channel (503 Service Unavailable)</div>`,
 		`action="/admin/recordings/1/cancel"`, `action="/admin/recordings/3/delete"`)
 
 	// The API lists them too.
@@ -155,7 +157,7 @@ func TestRecordings(t *testing.T) {
 	// Calling off the one to come, and the one under way, which the
 	// recorder ends.
 	answer = ta.do("POST", "/admin/recordings/1/cancel", lineupForm(csrf, ""), c, hx...)
-	mustContain(t, "called off", answer.Body.String(), "Called off Evening News.", "Called off</span>")
+	mustContain(t, "called off", answer.Body.String(), "Called off Evening News.", `<div class="note bad">Called off</div>`)
 	if r, _ := ta.st.RecordingByID(ctx, soon.ID); r.State != store.RecordingCancelled {
 		t.Errorf("called off %+v", r)
 	}
@@ -342,9 +344,10 @@ func TestRecordingsFolderMoved(t *testing.T) {
 }
 
 // What a recording that a box starts on a channel runs until, and the
-// longest one that runs until it is stopped may run, from the Settings page
-// and the API (D98).
+// longest one that runs until it is stopped may run, from the Recordings
+// page and the API (D98).
 func TestRecordingEnd(t *testing.T) {
+	inZone(t, "Europe/Paris")
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
 	c, csrf := ta.signIn("correct horse")
@@ -352,7 +355,7 @@ func TestRecordingEnd(t *testing.T) {
 	ctx := context.Background()
 	rec := &fakeRecorder{dir: filepath.Join(t.TempDir(), "Recordings")}
 	ta.UseRecorder(rec)
-	if strings.Contains(ta.do("GET", "/admin/settings", nil, c).Body.String(), `id="recordings-until"`) {
+	if strings.Contains(ta.do("GET", "/admin/recordings", nil, c).Body.String(), `id="recordings-until"`) {
 		t.Error("the choices show while recording is off")
 	}
 	if err := ta.st.SetRecordingsCap(ctx, 10); err != nil {
@@ -360,7 +363,7 @@ func TestRecordingEnd(t *testing.T) {
 	}
 	answer := ta.do("POST", "/admin/settings/recordings/end", lineupForm(csrf, "", "until", "stopped", "hours", "8"), c, hx...)
 	mustContain(t, "until stopped", answer.Body.String(), "A recording that a box starts on a channel runs until it is stopped, or for at most 8 hours.",
-		`<option value="stopped" selected>Runs until it is stopped</option>`, `<option value="8" selected>8 hours</option>`)
+		`<option value="stopped" selected>When someone stops it</option>`, `<option value="8" selected>8 hours</option>`)
 	if v, _ := ta.st.RecordUntil(ctx); v != store.RecordUntilStopped {
 		t.Errorf("until %q", v)
 	}
@@ -389,8 +392,8 @@ func TestRecordingEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "timed", ta.do("GET", "/admin/settings", nil, c).Body.String(),
-		`<span class="nowrap">4 Dec 21:00 to 22:30 UTC</span>, set by time`)
+	mustContain(t, "timed", ta.do("GET", "/admin/recordings", nil, c).Body.String(),
+		`<span class="strong">Fri 4 Dec</span> <div class="note">22:00 to 23:30, set by time</div>`)
 	var list struct {
 		Upcoming []apiRecording `json:"upcoming"`
 	}

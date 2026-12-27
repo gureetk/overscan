@@ -308,7 +308,7 @@ paths:
       operationId: stopStream
       summary: Stop a stream
       description: >-
-        Ends the stream, as the admin's Overview does (D138); the log says
+        Ends the stream, as the admin's Home does (D138); the log says
         it was stopped through the API. The device can play it again. For a
         screen of a shared tuner, the screen alone. A recording's stream is
         not stopped (`recording`, 409): call the recording off instead.

@@ -413,5 +413,5 @@ func vodTranscodeText(t store.Transcode, describe func(string) string) string {
 		return fmt.Sprintf("Always: every film and episode is transcoded with %s (%s) for the boxes, the players and the Stalker clients, whether or not they could play it as it is, unless its shelf or the title says otherwise.",
 			t.Profile, describe(t.Profile))
 	}
-	return "As needed: a film or an episode is transcoded only when the box cannot play its video, as the Settings page allows, unless its shelf or the title says otherwise. Players and Stalker clients get it as its source sends it."
+	return "As needed: a film or an episode is transcoded only when the box cannot play its video, as the number at once allows, unless its shelf or the title says otherwise. Players and Stalker clients get it as its source sends it."
 }

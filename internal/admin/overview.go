@@ -56,7 +56,7 @@ func (a *Admin) canRepair() bool { return a.streams != nil && a.streams.CanRepai
 // processor, and map a high dynamic range to the standard one; if it cannot,
 // missing names what it lacks. Live channels need nothing else; films and
 // episodes that a box cannot play (D73) need ffprobe as well, which the
-// Settings page says on its own.
+// Playback page says on its own.
 func (a *Admin) transcoder() (can, toneMap bool, missing string) {
 	if a.streams == nil || !a.streams.Encoder().H264 {
 		return false, false, "an ffmpeg with libx264"
@@ -392,7 +392,7 @@ func (a *Admin) showOverview(w http.ResponseWriter, r *http.Request, s store.Adm
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "Overview", "home", &s, d
+	v.Title, v.Section, v.Session, v.Data = "Home", "home", &s, d
 	a.render(w, r, status, "home", v)
 }
 
@@ -464,7 +464,7 @@ func (a *Admin) showCapture(w http.ResponseWriter, r *http.Request, s store.Admi
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "Capture log", "capture", &s, rows
+	v.Title, v.Section, v.Page, v.Session, v.Data = "Requests Overscan did not understand", "settings", "help", &s, rows
 	a.render(w, r, status, "capture", v)
 }
 
@@ -481,7 +481,7 @@ func (a *Admin) clearCapture(w http.ResponseWriter, r *http.Request, s store.Adm
 		http.Redirect(w, r, "/admin/capture", http.StatusSeeOther)
 		return
 	}
-	a.showCapture(w, r, s, http.StatusOK, view{Notice: fmt.Sprintf("Cleared the log of %d %s of request.", n, plural(n, "kind"))})
+	a.showCapture(w, r, s, http.StatusOK, view{Notice: fmt.Sprintf("Cleared the list of %d %s of request.", n, plural(n, "kind"))})
 }
 
 // The API.

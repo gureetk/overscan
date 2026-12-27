@@ -70,14 +70,14 @@ func (ta *testAdmin) themesByName() map[string]store.Theme {
 	return out
 }
 
-func TestThemesOnTheSettingsPage(t *testing.T) {
+func TestThemesOnTheTVPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	ta.setPassword("correct horse")
 	c, csrf := ta.signIn("correct horse")
 	hx := []string{"HX-Request", "true"}
 	ctx := context.Background()
 
-	body := ta.do("GET", "/admin/settings", nil, c).Body.String()
+	body := ta.do("GET", "/admin/settings/tv", nil, c).Body.String()
 	if !strings.Contains(body, `id="themes"`) || !strings.Contains(body, `<option value="0">Overscan</option>`) || strings.Contains(body, `<ul class="themes">`) {
 		t.Fatal("the Themes panel does not show Overscan's own theme alone")
 	}
@@ -87,7 +87,7 @@ func TestThemesOnTheSettingsPage(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(body, "Installed the theme Evergreen.") {
 		t.Fatalf("install: status %d", rec.Code)
 	}
-	if !strings.Contains(body, "<strong>Evergreen</strong>") || !strings.Contains(body, "Not chosen · shows “The Den” beside the mark") ||
+	if !strings.Contains(body, "<strong>Evergreen</strong>") || !strings.Contains(body, "Not chosen, shows “The Den” beside the mark") ||
 		!strings.Contains(body, `fill="#0e1512"`) || !strings.Contains(body, `fill="#f4d35e"`) {
 		t.Error("the list does not show the theme, its brand and its colours")
 	}
@@ -157,7 +157,7 @@ func TestThemesOnTheSettingsPage(t *testing.T) {
 	}
 
 	// A profile's: its selects show once there are two profiles.
-	if strings.Contains(rec.Body.String(), "Profile: ") {
+	if strings.Contains(rec.Body.String(), `<label for="profile-theme-`) {
 		t.Error("with one profile, the panel offers a theme for it")
 	}
 	guest, err := ta.st.AddProfile(ctx, householdAccount, "Guest")
@@ -166,7 +166,7 @@ func TestThemesOnTheSettingsPage(t *testing.T) {
 	}
 	rec = choose(url.Values{"theme": {fmt.Sprint(paper.ID)}, "profile": {fmt.Sprint(guest.ID)}})
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Chose the profile&#39;s theme.") ||
-		!strings.Contains(rec.Body.String(), `<label for="profile-theme-`+fmt.Sprint(guest.ID)+`">Profile: Guest</label>`) ||
+		!strings.Contains(rec.Body.String(), `<label for="profile-theme-`+fmt.Sprint(guest.ID)+`">For Guest</label>`) ||
 		!strings.Contains(rec.Body.String(), "Chosen for Guest") {
 		t.Errorf("choose a profile's: status %d", rec.Code)
 	}

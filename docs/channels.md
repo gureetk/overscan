@@ -6,7 +6,7 @@ This is M12 as far as v1.5.0-alpha.4: channels, their guide, orders and blocks b
 
 ## What it needs
 
-- **ffmpeg and ffprobe** on the server. A channel of your own is always transcoded, so the server needs a transcode free: *Settings* → *Transcode video on this server* at one or more, or the server's graphics ([transcoding.md](transcoding.md)).
+- **ffmpeg and ffprobe** on the server. A channel of your own is always transcoded, so the server needs a transcode free: *Settings* → *Converting* → *Conversions at once, on the processor* at one or more, or the server's graphics ([transcoding.md](transcoding.md)).
 - **Films and series of a Jellyfin or Plex server, or of a folder** ([library-folders.md](library-folders.md)). The films and series of Xtream servers and Stalker portals cannot be picked: each would hold one of the provider's connections for as long as the channel is watched.
 
 ## Make one
@@ -74,7 +74,7 @@ A channel's schedule is its guide, in every output that shows one: the box's gui
 
 ## What it takes of the server
 
-- **One transcode for each channel watched,** however many screens watch it: in software it counts against *Transcode video on this server*, which films and series share, and on the graphics against their number at a time. It takes the graphics where they make the profile's codec and have room, and otherwise the processor; where the graphics fail, it goes on in software. When neither has room, it does not start: its stream answers *503 Service Unavailable*, so the box or the player shows that it cannot play it, and the log says why.
+- **One transcode for each channel watched,** however many screens watch it: in software it counts against *Conversions at once, on the processor*, which films and series share, and on the graphics against their number at a time. It takes the graphics where they make the profile's codec and have room, and otherwise the processor; where the graphics fail, it goes on in software. When neither has room, it does not start: its stream answers *503 Service Unavailable*, so the box or the player shows that it cannot play it, and the log says why.
 - **One stream of the source of what plays,** as a film does, for as long as each programme plays, within the source's limit of streams at once.
 - **A buffer on disk,** in the data directory's `timeshift` folder, as a shared tuner's ([guide.md](guide.md), *Record and pause*), which every screen of the channel reads, and HLS for players is cut from. It goes with the channel's last screen.
 - **Its cards,** small pictures in the data directory's `cards` folder.
@@ -83,7 +83,7 @@ A channel's schedule is its guide, in every output that shows one: the box's gui
 
 The log says what happened, in lines such as:
 
-- `a channel of the household's own cannot start: the server transcodes as many streams as it may`: every transcode at a time is in use. Raise *Transcode video on this server*, or let the graphics take it;
+- `a channel of the household's own cannot start: the server transcodes as many streams as it may`: every transcode at a time is in use. Raise *Settings* → *Converting* → *Conversions at once, on the processor*, or let the graphics take it;
 - `a channel of the household's own cannot start: this server cannot transcode with its profile now`: there is no transcode at all, or no ffmpeg that makes the profile's codec;
 - `cannot measure a file that a channel plays; it is tried again later`: ffprobe could not read the file, which is passed over and tried again an hour later;
 - `cannot write the guide of the household's own channels`: the guide stays as it was, and is written again at the next round, five minutes later;

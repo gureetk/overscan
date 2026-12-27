@@ -160,7 +160,7 @@ func TestStopAStream(t *testing.T) {
 		t.Error("a recording has a Stop button")
 	}
 	rec = ta.do("POST", "/admin/streams/c3/stop", url.Values{"csrf": {csrf}}, c, "HX-Request", "true")
-	mustContain(t, "stopping a recording", rec.Body.String(), "A recording is called off on Settings, under Recordings.")
+	mustContain(t, "stopping a recording", rec.Body.String(), "A recording is called off on Recordings.")
 	apiErrorOf(t, ta.apiDo("POST", "streams/c3/stop", "", c, csrfHeader, csrf), http.StatusConflict, "recording")
 	if len(stopped.stopped) != 3 {
 		t.Errorf("stopped %v", stopped.stopped)

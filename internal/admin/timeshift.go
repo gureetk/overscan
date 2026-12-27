@@ -13,7 +13,7 @@ import (
 )
 
 // timeshiftChoices are the minutes of a box's live channel that the
-// Settings page offers to keep (D92); 0 is off.
+// Playback page offers to keep (D92); 0 is off.
 var timeshiftChoices = []int{0, 15, 30, 60, 120}
 
 func checkTimeshift(minutes int) error {
@@ -37,7 +37,7 @@ func (a *Admin) setTimeshift(ctx context.Context, minutes int) error {
 	return nil
 }
 
-// timeshiftForm sets timeshift from the Settings page.
+// timeshiftForm sets timeshift from the Playback page.
 func (a *Admin) timeshiftForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	minutes, err := strconv.Atoi(r.PostFormValue("minutes"))
 	if err != nil {
@@ -61,7 +61,7 @@ func (a *Admin) setSharedTuner(ctx context.Context, on bool) error {
 	return nil
 }
 
-// sharedForm sets the shared tuner from the Settings page.
+// sharedForm sets the shared tuner from the Playback page.
 func (a *Admin) sharedForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	on := r.PostFormValue("shared") != ""
 	done := "Each screen that plays a channel has a connection of its own to the source, from the next channel it plays."
@@ -71,7 +71,7 @@ func (a *Admin) sharedForm(w http.ResponseWriter, r *http.Request, s store.Admin
 	a.settingsDone(w, r, s, a.setSharedTuner(r.Context(), on), done)
 }
 
-// TimeshiftChoices returns the minutes that the Settings page offers to
+// TimeshiftChoices returns the minutes that the Playback page offers to
 // keep, with the ones set if it is another.
 func (d settingsData) TimeshiftChoices() []int {
 	choices := timeshiftChoices

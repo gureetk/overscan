@@ -95,7 +95,7 @@ from a first number; groups sort by name and are renamed by find and replace;
 and a merge can put sources in order, or show the copy with the best picture
 seen. Channels that fail to start as people watch can be
 hidden until they play again, the admin shows what each stream holds, and the
-*Overview* can stop a stream. Overscan never opens a channel just to test it.
+*Home* can stop a stream. Overscan never opens a channel just to test it.
 
 Since 1.2.0, a household can add XMLTV guides of its own for the channels
 whose sources give none, matched by guide ID and then by name, and choose a
@@ -195,6 +195,7 @@ option) any later version** (`AGPL-3.0-or-later`). See [LICENSE](LICENSE).
 | Everything not listed below | `AGPL-3.0-or-later` |
 | `docs/protocol/` and `conformance/` | `Apache-2.0`, so other implementations and test suites can reuse them freely |
 | `docs/logo/` | `Apache-2.0` (the wordmark is outlined from Poppins Bold, SIL OFL 1.1) |
+| `web/admin/static/fonts/` | `OFL-1.1`: Radio Canada, by the Radio-Canada Project Authors, with its licence beside it |
 | `web/mag/src/assets/fonts/` | `OFL-1.1`: Instrument Sans, by the Instrument Sans Project Authors, with its licence beside it |
 
 The full text of each licence is in [LICENSES/](LICENSES/).

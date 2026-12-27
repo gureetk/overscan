@@ -16,7 +16,7 @@ import (
 
 // The graphics (D148): what the test at start found that the server's
 // graphics do for ffmpeg, the number of streams at a time that they may
-// transcode, and a test again, on the Transcoding page and in the API.
+// transcode, and a test again, on the Converting page and in the API.
 
 // Graphics is what the admin needs of the hub for the graphics.
 type Graphics interface {
@@ -39,7 +39,7 @@ func (a *Admin) UseGraphics(g Graphics) { a.graphics = g }
 // the background, until the server stops.
 const gpuTestWait = 15 * time.Minute
 
-// graphicsData is what the Transcoding page shows of the graphics.
+// graphicsData is what the Converting page shows of the graphics.
 type graphicsData struct {
 	Found   gpu.Found
 	Tested  bool   // a test has run
@@ -151,7 +151,7 @@ func (a *Admin) testGraphics() bool {
 	return true
 }
 
-// gpuTranscodesForm sets from the Transcoding page how many streams at
+// gpuTranscodesForm sets from the Converting page how many streams at
 // once the graphics may transcode.
 func (a *Admin) gpuTranscodesForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	n, err := strconv.Atoi(r.PostFormValue("at_once"))
@@ -161,12 +161,12 @@ func (a *Admin) gpuTranscodesForm(w http.ResponseWriter, r *http.Request, s stor
 	err = a.setGPUTranscodes(r.Context(), n)
 	notice := fmt.Sprintf("The graphics transcode up to %d %s at a time.", n, map[bool]string{true: "stream", false: "streams"}[n == 1])
 	if n == 0 {
-		notice = "The graphics transcode nothing: streams are transcoded in software, where the Settings page lets them."
+		notice = "The graphics transcode nothing: streams are transcoded in software, on the processor, where this page lets them."
 	}
 	a.transcodingDone(w, r, s, err, notice, transcodeProfileForm{P: newTranscodeProfile()}, false)
 }
 
-// testGraphicsForm tests the graphics again from the Transcoding page.
+// testGraphicsForm tests the graphics again from the Converting page.
 func (a *Admin) testGraphicsForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	notice := "Overscan is testing the graphics now; this page shows what it finds in a few seconds."
 	if !a.testGraphics() {

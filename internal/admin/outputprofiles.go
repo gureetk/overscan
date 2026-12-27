@@ -21,7 +21,7 @@ func profileNames() string {
 	for i, p := range streamprofile.Profiles {
 		names[i] = p.Name
 	}
-	return strings.Join(names, ", ") + ", or one made on the Transcoding page"
+	return strings.Join(names, ", ") + ", or one made under Converting, in Settings"
 }
 
 // profileText says how a profile sends live channels, after "get live
@@ -79,7 +79,7 @@ func (a *Admin) transcodeNote(ctx context.Context) (string, error) {
 	if err != nil || n > 0 {
 		return "", err
 	}
-	return "Transcoding is off on the Settings page, so every stream plays as its source sends it until it is on.", nil
+	return "Converting is off in Settings, so every stream plays as its source sends it until it is on.", nil
 }
 
 // setDeviceOutputProfile sets a device's own output profile, "" for its

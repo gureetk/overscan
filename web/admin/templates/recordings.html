@@ -1,0 +1,125 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The recordings to come and those made (D89), with the room they take
+     beside them. */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+<div id="recordings-main">
+<div class="page-head"><div><h1>Recordings</h1></div></div>
+{{template "alerts" .}}
+{{- if not $d.CanRecord}}
+<p class="state-line warn">This server cannot record.</p>
+{{- else if $d.Full}}
+<p class="state-line warn">The recordings take all their room. Delete some, or give them more, before the next one starts.</p>
+{{- end}}
+<div class="beside">
+<div>
+  <section class="card" aria-labelledby="upcoming-title">
+    <h2 id="upcoming-title">Coming up</h2>
+    {{- if $d.Upcoming}}
+    <div class="table-wrap">
+    <table class="list recordings coming-up">
+      <thead><tr><th>When</th><th>Programme</th><th>Channel</th><th>For</th><th class="actions"><span class="sr">Actions</span></th></tr></thead>
+      <tbody>
+      {{- range $r := $d.Upcoming}}
+        <tr>
+          <td><span class="strong">{{.Day}}</span> <div class="note">{{.Hours}}</div></td>
+          <td><span class="strong">{{.Title}}</span>{{with .Soon}}<div class="note{{if $r.Now}} now{{end}}">{{.}}</div>{{end}}</td>
+          <td>{{.Channel}}</td>
+          <td class="muted">{{.For}}</td>
+          <td class="actions">
+            <form method="post" action="/admin/recordings/{{.ID}}/cancel" hx-post="/admin/recordings/{{.ID}}/cancel" hx-target="#recordings-main" hx-select="#recordings-main" hx-swap="outerHTML" hx-confirm="{{if .Now}}Stop {{.Title}}? What it has recorded so far is kept.{{else}}Call off {{.Title}}?{{end}}">
+              <input type="hidden" name="csrf" value="{{$csrf}}">
+              <button class="small quiet" type="submit">{{if .Now}}Stop{{else}}Call off{{end}}</button>
+            </form>
+          </td>
+        </tr>
+      {{- end}}
+      </tbody>
+    </table>
+    </div>
+    {{- else}}
+    <p class="empty">{{if $d.Cap}}Nothing. On a box, the green key records a programme from the TV Guide, or the channel it shows.{{else}}Recording is off: give it room first.{{end}}</p>
+    {{- end}}
+  </section>
+  <section class="card" aria-labelledby="recorded-title">
+    <h2 id="recorded-title">Recorded</h2>
+    {{- if $d.Recent}}
+    <div class="table-wrap">
+    <table class="list recordings">
+      <thead><tr><th>Programme</th><th>For</th><th>Size</th><th class="actions"><span class="sr">Actions</span></th></tr></thead>
+      <tbody>
+      {{- range $d.Recent}}
+        <tr>
+          <td><span class="strong">{{.Title}}</span><div class="note">{{.Day}} at {{.From}}, {{.Length}} from {{.Channel}}</div>{{with .Trouble}}<div class="note bad">{{.}}</div>{{end}}</td>
+          <td class="muted">{{.For}}</td>
+          <td>{{if .Size}}{{size .Size}}{{end}}</td>
+          <td class="actions">
+            <form method="post" action="/admin/recordings/{{.ID}}/delete" hx-post="/admin/recordings/{{.ID}}/delete" hx-target="#recordings-main" hx-select="#recordings-main" hx-swap="outerHTML"{{if .File}} hx-confirm="Delete {{.Title}} and its file?"{{end}}>
+              <input type="hidden" name="csrf" value="{{$csrf}}">
+              <button class="small quiet{{if .File}} danger{{end}}" type="submit">{{if .File}}Delete{{else}}Clear{{end}}</button>
+            </form>
+          </td>
+        </tr>
+      {{- end}}
+      </tbody>
+    </table>
+    </div>
+    {{- else}}
+    <p class="empty">Nothing yet.</p>
+    {{- end}}
+  </section>
+</div>
+<aside aria-label="Settings of recordings">
+  <section class="card" aria-labelledby="room-title">
+    <h2 id="room-title">Room</h2>
+    {{- if $d.Cap}}
+    <p>{{size $d.Used}} of {{$d.Cap}} GB used.{{with $d.HoursLeft}} That leaves about {{.}} in HD.{{end}}</p>
+    <meter class="room" min="0" max="100" value="{{$d.UsedPercent}}" aria-labelledby="room-title">{{$d.UsedPercent}}%</meter>
+    {{- else if $d.CanRecord}}
+    <p>Off. Give recordings some of this server's disk, and boxes can record programmes and channels, and play them from Movies.</p>
+    {{- end}}
+    <form method="post" action="/admin/settings/recordings" hx-post="/admin/settings/recordings" hx-trigger="change" hx-target="#recordings-main" hx-select="#recordings-main" hx-swap="outerHTML" class="stack">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="recordings-cap">Let recordings use</label>
+      <select id="recordings-cap" name="cap"{{if not $d.CanRecord}} disabled{{end}}>
+        {{- range $d.Caps}}
+        <option value="{{.}}"{{if eq . $d.Cap}} selected{{end}}>{{if .}}Up to {{.}} GB{{else}}Nothing: recording is off{{end}}</option>
+        {{- end}}
+      </select>
+      <noscript><button class="small" type="submit">Save</button></noscript>
+    </form>
+  </section>
+  {{- if and $d.CanRecord $d.Cap}}
+  <section class="card" aria-labelledby="end-title">
+    <h2 id="end-title">Recordings with no end</h2>
+    <p class="hint">When someone presses the green key or REC on a channel, without choosing a programme.</p>
+    <form method="post" action="/admin/settings/recordings/end" hx-post="/admin/settings/recordings/end" hx-trigger="change" hx-target="#recordings-main" hx-select="#recordings-main" hx-swap="outerHTML" class="stack">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="recordings-until">Stop</label>
+      <select id="recordings-until" name="until" aria-describedby="recordings-until-text">
+        <option value="programme"{{if eq $d.Until "programme"}} selected{{end}}>When the programme ends</option>
+        <option value="stopped"{{if eq $d.Until "stopped"}} selected{{end}}>When someone stops it</option>
+      </select>
+      <p class="hint" id="recordings-until-text">A box can choose otherwise, in its Settings.</p>
+      <label for="recordings-hours">Never run longer than</label>
+      <select id="recordings-hours" name="hours">
+        {{- range $d.HourChoices}}
+        <option value="{{.}}"{{if eq . $d.Hours}} selected{{end}}>{{if eq . 1}}1 hour{{else}}{{.}} hours{{end}}</option>
+        {{- end}}
+      </select>
+      <noscript><button class="small" type="submit">Save</button></noscript>
+    </form>
+  </section>
+  {{- end}}
+  {{- if $d.CanRecord}}
+  <section class="card" aria-labelledby="where-title">
+    <h2 id="where-title">Where they go</h2>
+    <p class="hint"><code>{{$d.Dir}}</code>, from where boxes play them on Movies. Set another folder with <code>recordings_dir</code> in the configuration file, and restart Overscan.</p>
+    <p class="hint">A programme is recorded from a minute before it to two minutes after. While a recording runs it takes one of its source's streams, unless boxes on the same channel <a href="/admin/settings/playback">share one</a>.</p>
+  </section>
+  {{- end}}
+</aside>
+</div>
+</div>
+{{end}}

@@ -141,7 +141,7 @@ func TestSourcesPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, _, _ := ta.withSources()
 	body := ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the page", body, `<a href="/admin/sources" aria-current="page" title="Sources">`, `<h2 id="source-1-name">main</h2>`,
+	mustContain(t, "the page", body, `<a href="/admin/sources" aria-current="page">Sources</a>`, `<h2 id="source-1-name">main</h2>`,
 		"provider.example", "<dd>4</dd>", "Every 6 hours", "In playlist order", "Add a source", "Read now", "Turn off")
 	if strings.Contains(body, "main.m3u") {
 		t.Error("the page shows the saved address")

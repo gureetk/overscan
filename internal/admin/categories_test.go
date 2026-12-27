@@ -378,12 +378,12 @@ func TestMoreTabIsMarked(t *testing.T) {
 	menu := ta.do("GET", "/admin/", nil, c).Body.String()
 	_, menu, _ = strings.Cut(menu, `<nav class="tabs"`)
 	if strings.Contains(menu, `<details class="current">`) {
-		t.Error("More is marked on the overview")
+		t.Error("More is marked on Home")
 	}
 	_, menu, _ = strings.Cut(menu, `<div class="menu">`)
 	menu, _, _ = strings.Cut(menu, "</div>")
 	links := regexp.MustCompile(`<a href="([^"]+)"`).FindAllStringSubmatch(menu, -1)
-	if len(links) < 7 {
+	if len(links) != 3 {
 		t.Fatalf("the menu's links: %q", links)
 	}
 	for _, link := range links {

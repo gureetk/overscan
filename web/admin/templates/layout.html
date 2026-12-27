@@ -5,7 +5,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>{{.Title}} · Overscan admin</title>
+<title>{{.Title}} – Overscan</title>
 <link rel="icon" href="{{asset "icon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{asset "admin.css"}}">
 {{- if .Session}}
@@ -16,63 +16,51 @@
 </head>
 <body{{if .Session}} hx-headers='{{csrfHeaders .Session}}'{{end}}>
 {{- if .Session}}
-<header class="topbar">
-  <a class="brand" href="/admin/">{{template "mark"}}<span>Overscan</span></a>
-  <a class="avatar-link" href="/admin/settings" aria-label="Settings and your account"><span class="avatar">{{initial .Session.Username}}</span></a>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="bar">
+  <a class="brand" href="/admin/"><img src="{{asset "lockup.svg"}}" width="124" height="25" alt="Overscan"></a>
+  <a class="bar-title" href="{{with .Tab}}{{.Path}}{{else}}/admin/{{end}}">{{template "mark"}}{{with .Tab}}{{.Name}}{{else}}Overscan{{end}}</a>
+  <nav class="bar-tabs" aria-label="Main">
+    {{- range tabs}}
+    {{- if eq .Key "people"}}
+    {{template "nav-people" $}}
+    {{- else}}
+    <a href="{{.Path}}"{{if $.InTab .Key}} aria-current="page"{{end}}>{{.Name}}</a>
+    {{- end}}
+    {{- end}}
+  </nav>
+  <div class="bar-end">
+    <details class="popover">
+      <summary class="button">{{template "i-plus"}}<span class="words">Add</span></summary>
+      <div class="menu choices">
+        <a href="/admin/devices#pair-title">A device<small>A TV box, or an app on a phone or TV</small></a>
+        <a href="/admin/accounts#add-account">A person<small>With their own channels and limits</small></a>
+        <a href="/admin/sources#add-source">A source<small>Channels, films and series</small></a>
+        <a href="/admin/guides#add-guide">A guide<small>What is on, for channels whose source does not say</small></a>
+        <a href="/admin/channels#add-own">A channel of your own<small>From films, series and recordings you have</small></a>
+      </div>
+    </details>
+  </div>
 </header>
-<div class="app">
-<nav class="rail" aria-label="Admin">
-  <a class="brand" href="/admin/">{{template "mark"}}<span>Overscan</span></a>
-  <div class="rail-links">
-    <a href="/admin/"{{if eq .Section "home"}} aria-current="page"{{end}} title="Overview">{{template "i-overview"}}<span>Overview</span></a>
-    <a href="/admin/sources"{{if eq .Section "sources"}} aria-current="page"{{end}} title="Sources">{{template "i-sources"}}<span>Sources</span></a>
-    <a href="/admin/guides"{{if eq .Section "guides"}} aria-current="page"{{end}} title="Guides">{{template "i-guide"}}<span>Guides</span></a>
-    <a href="/admin/logos"{{if eq .Section "logos"}} aria-current="page"{{end}} title="Logos">{{template "i-picture"}}<span>Logos</span></a>
-    <a href="/admin/lineup"{{if eq .Section "lineup"}} aria-current="page"{{end}} title="Live TV">{{template "i-live"}}<span>Live TV</span></a>
-    <a href="/admin/movies"{{if eq .Section "movies"}} aria-current="page"{{end}} title="Movies">{{template "i-film"}}<span>Movies</span></a>
-    <a href="/admin/series"{{if eq .Section "series"}} aria-current="page"{{end}} title="Series">{{template "i-series"}}<span>Series</span></a>
-    <a href="/admin/channels"{{if eq .Section "own"}} aria-current="page"{{end}} title="Own channels">{{template "i-live"}}<span>Own channels</span></a>
-    {{template "nav-devices" .}}
-    <a href="/admin/accounts"{{if eq .Section "accounts"}} aria-current="page"{{end}} title="Accounts">{{template "i-user"}}<span>Accounts</span></a>
-  </div>
-  <div class="rail-links">
-    <a href="/admin/capture"{{if eq .Section "capture"}} aria-current="page"{{end}} title="Capture log">{{template "i-capture"}}<span>Capture log</span></a>
-    <a href="/admin/settings"{{if eq .Section "settings"}} aria-current="page"{{end}} title="Settings">{{template "i-settings"}}<span>Settings</span></a>
-  </div>
-  <div class="rail-foot">
-    <p class="server-state"><span><i class="dot ok" aria-hidden="true"></i>Running for {{.Uptime}}</span><small>Overscan {{.Version}}</small></p>
-    <div class="account">
-      <span class="avatar" aria-hidden="true">{{initial .Session.Username}}</span>
-      <a href="/admin/settings#account" title="Your account">{{.Session.Username}}</a>
-      <form method="post" action="/admin/sign-out">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <button class="quiet icon" type="submit" aria-label="Sign out" title="Sign out">{{template "i-sign-out"}}</button>
-      </form>
-    </div>
-  </div>
-</nav>
-<main class="page">
+<div class="app{{if .Index}} at-index{{else}} at-page{{end}}">
+{{- block "side" .}}{{end}}
+<main class="page" id="main">
 <div class="page-inner">
+{{- template "views" .}}
 {{template "content" .}}
 </div>
 </main>
 </div>
-<nav class="tabs" aria-label="Admin">
-  <a href="/admin/"{{if eq .Section "home"}} aria-current="page"{{end}}><span class="tab-icon">{{template "i-overview"}}</span>Overview</a>
-  <a href="/admin/lineup"{{if eq .Section "lineup"}} aria-current="page"{{end}}><span class="tab-icon">{{template "i-live"}}</span>Live TV</a>
-  {{template "tab-devices" .}}
-  <a href="/admin/sources"{{if eq .Section "sources"}} aria-current="page"{{end}}><span class="tab-icon">{{template "i-sources"}}</span>Sources</a>
-  <details{{if or (eq .Section "settings") (eq .Section "capture") (eq .Section "movies") (eq .Section "series") (eq .Section "accounts") (eq .Section "guides") (eq .Section "logos") (eq .Section "own")}} class="current"{{end}}>
-    <summary><span class="tab-icon">{{template "i-more"}}</span>More</summary>
+<nav class="tabs" aria-label="Main, at the bottom">
+  <a href="/admin/"{{if .InTab "home"}} aria-current="page"{{end}}>{{template "i-home"}}Home</a>
+  <a href="/admin/lineup"{{if .InTab "channels"}} aria-current="page"{{end}}>{{template "i-lineup"}}Channels</a>
+  <a href="/admin/movies"{{if .InTab "library"}} aria-current="page"{{end}}>{{template "i-film"}}Library</a>
+  {{template "tab-people" .}}
+  <details{{if or (.InTab "recordings") (.InTab "sources") (.InTab "settings")}} class="current"{{end}}>
+    <summary>{{template "i-menu"}}More</summary>
     <div class="menu">
-      <a href="/admin/guides">{{template "i-guide"}}Guides</a>
-      <a href="/admin/logos">{{template "i-picture"}}Logos</a>
-      <a href="/admin/movies">{{template "i-film"}}Movies</a>
-      <a href="/admin/series">{{template "i-series"}}Series</a>
-      <a href="/admin/channels">{{template "i-live"}}Own channels</a>
-      <a href="/admin/accounts">{{template "i-user"}}Accounts</a>
-      <hr>
-      <a href="/admin/capture">{{template "i-capture"}}Capture log</a>
+      <a href="/admin/recordings">{{template "i-record"}}Recordings</a>
+      <a href="/admin/sources">{{template "i-sources"}}Sources</a>
       <a href="/admin/settings">{{template "i-settings"}}Settings</a>
       <hr>
       <form method="post" action="/admin/sign-out">
@@ -85,29 +73,50 @@
 {{- else}}
 <main class="lone">
 {{template "content" .}}
-<footer class="foot">Overscan {{.Version}}</footer>
+{{template "lone-mark"}}
 </main>
 {{- end}}
 </body>
 </html>
 {{end}}
 
-{{define "nav-devices"}}<a id="nav-devices" href="/admin/devices"{{if eq .Section "devices"}} aria-current="page"{{end}} title="Devices">{{template "i-devices"}}<span>Devices</span>{{if .Pending}}<b class="count" title="{{.Pending}} waiting for approval">{{.Pending}}</b>{{end}}</a>{{end}}
+{{/* The tab of those who watch, which says how many devices wait to be let in. */}}
+{{define "nav-people"}}<a id="nav-people" href="/admin/devices"{{if .InTab "people"}} aria-current="page"{{end}}>People{{template "pending" .}}</a>{{end}}
 
-{{define "tab-devices"}}<a id="tab-devices" href="/admin/devices"{{if eq .Section "devices"}} aria-current="page"{{end}}><span class="tab-icon">{{template "i-devices"}}{{if .Pending}}<b class="count" title="{{.Pending}} waiting for approval">{{.Pending}}</b>{{end}}</span>Devices</a>{{end}}
+{{define "tab-people"}}<a id="tab-people" href="/admin/devices"{{if .InTab "people"}} aria-current="page"{{end}}>{{template "i-user"}}{{template "pending" .}}People</a>{{end}}
 
-{{/* The links again, for htmx to put in place of the rail's and the tabs' when part of a page is refreshed. */}}
-{{define "nav-devices-oob"}}<a id="nav-devices" hx-swap-oob="true" href="/admin/devices"{{if eq .Section "devices"}} aria-current="page"{{end}} title="Devices">{{template "i-devices"}}<span>Devices</span>{{if .Pending}}<b class="count" title="{{.Pending}} waiting for approval">{{.Pending}}</b>{{end}}</a><a id="tab-devices" hx-swap-oob="true" href="/admin/devices"{{if eq .Section "devices"}} aria-current="page"{{end}}><span class="tab-icon">{{template "i-devices"}}{{if .Pending}}<b class="count" title="{{.Pending}} waiting for approval">{{.Pending}}</b>{{end}}</span>Devices</a>{{end}}
+{{/* The links again, for htmx to put in place of the bar's and the tabs' when part of a page is refreshed. */}}
+{{define "nav-people-oob"}}<a id="nav-people" hx-swap-oob="true" href="/admin/devices"{{if .InTab "people"}} aria-current="page"{{end}}>People{{template "pending" .}}</a><a id="tab-people" hx-swap-oob="true" href="/admin/devices"{{if .InTab "people"}} aria-current="page"{{end}}>{{template "i-user"}}{{template "pending" .}}People</a>{{end}}
+
+{{define "pending"}}{{if .Pending}}<b class="count" title="{{.Pending}} waiting for approval">{{.Pending}}</b>{{end}}{{end}}
+
+{{/* The pages of a tab that has no list of them at its side. */}}
+{{define "views"}}
+{{- with .Views}}
+<nav class="views" aria-label="{{$.Tab.Name}}">
+  {{- range .}}
+  <a href="{{.Path}}"{{if eq .Key $.Section}} aria-current="page"{{end}}>{{.Name}}</a>
+  {{- end}}
+</nav>
+{{- end}}
+{{- end}}
+
+{{/* A button that copies . to the clipboard, which needs the script. */}}
+{{define "copy"}}<button class="quiet small copy" type="button" data-copy="{{.}}" data-js-only hidden>{{template "i-copy"}}<span>Copy</span></button>{{end}}
 
 {{define "alerts"}}
 {{- if .Error}}<p class="alert error" role="alert">{{.Error}}</p>{{end}}
 {{- if .Notice}}<p class="alert notice" role="status">{{.Notice}}</p>{{end}}
 {{- end}}
 
+{{/* The mark again, for the ground of the sign-in page, where it is larger than the screen. */}}
+{{define "lone-mark"}}<svg class="lone-mark mark" viewBox="14 20 230 216" preserveAspectRatio="xMinYMid meet" aria-hidden="true" focusable="false"><defs><clipPath id="lone-clip"><rect x="20" y="68" width="216" height="120" rx="24"/></clipPath></defs><circle class="disc ghost" cx="128" cy="128" r="88"/><g clip-path="url(#lone-clip)"><circle class="disc" cx="128" cy="128" r="88"/></g><rect class="frame" x="20" y="68" width="216" height="120" rx="24"/></svg>{{end}}
+
 {{define "mark"}}<svg class="mark" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><defs><clipPath id="mark-clip"><rect x="20" y="68" width="216" height="120" rx="24"/></clipPath></defs><circle class="disc ghost" cx="128" cy="128" r="88"/><g clip-path="url(#mark-clip)"><circle class="disc" cx="128" cy="128" r="88"/></g><rect class="frame" x="20" y="68" width="216" height="120" rx="24"/></svg>{{end}}
 
 {{/* Icons, drawn on a 24-unit grid with strokes in the text's colour. */}}
-{{define "i-overview"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z"/></svg>{{end}}
+{{define "i-home"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>{{end}}
+{{define "i-menu"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>{{end}}
 {{define "i-sources"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4.5h16v6H4zM4 13.5h16v6H4zM7.5 7.5h.01M7.5 16.5h.01"/></svg>{{end}}
 {{define "i-lineup"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/></svg>{{end}}
 {{define "i-devices"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5.5h18v11H3zM8.5 20h7M12 16.5V20"/></svg>{{end}}
@@ -131,6 +140,7 @@
 {{define "i-bundle"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7.5 12 4l8 3.5v9L12 20l-8-3.5zM4 7.5l8 3.5 8-3.5M12 11v9"/></svg>{{end}}
 {{define "i-download"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></svg>{{end}}
 {{define "i-plus"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>{{end}}
+{{define "i-copy"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 8.5h11v11h-11zM15.5 8.5V4.5h-11v11h4"/></svg>{{end}}
 {{define "i-pencil"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 19.5h4l10-10-4-4-10 10zM13 7l4 4"/></svg>{{end}}
 {{define "i-hash"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 9h14M5 15h14M10.5 4.5l-2 15M15.5 4.5l-2 15"/></svg>{{end}}
 {{define "i-eye-off"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 3.5l17 17M10.6 6.2c.5-.1.9-.2 1.4-.2 5 0 8.5 4.3 9.5 6-.4.7-1.2 1.9-2.4 3M6.5 7.6C4.6 8.9 3.2 10.8 2.5 12c1 1.7 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-1M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>{{end}}
@@ -139,6 +149,7 @@
 {{define "i-search"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 10.5a6.5 6.5 0 1 0 13 0 6.5 6.5 0 1 0-13 0M15.5 15.5 20 20"/></svg>{{end}}
 {{define "i-close"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>{{end}}
 {{define "i-chevron-up"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"/></svg>{{end}}
+{{define "i-chevron-left"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg>{{end}}
 {{define "i-chevron-right"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg>{{end}}
 {{define "i-key"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8.5a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0zM11.7 11.7 20 20M17.2 17.2l2.3-2.3M14.6 14.6l1.8-1.8"/></svg>{{end}}
 {{define "i-calendar"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8"/></svg>{{end}}

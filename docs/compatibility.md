@@ -2,7 +2,7 @@
 
 Besides the MAG box's own page, Overscan serves apps of two kinds: MAG emulators, which load the portal's page as a box does, and Stalker clients, which bring their own interface and call the Stalker API. This page says how to connect three apps that the plan names, StbEmu, OTT Navigator and TiviMate, what each gets from Overscan, and what each did when it was tried. Players that read a playlist or sign in with a login, such as VLC, Kodi and TiviMate, have a section of their own.
 
-An entry says which version of the app was tried, on what kind of device, and against which version of Overscan, in general terms. Until someone tries an app, its column says *Not tried yet*: nothing here is assumed to work because the protocol notes say it should. Reports are welcome, as issues: say what the app showed, and add what the admin's *Capture log* lists, which is what the app asked for that Overscan does not answer, with values that could identify a device or an account already taken out.
+An entry says which version of the app was tried, on what kind of device, and against which version of Overscan, in general terms. Until someone tries an app, its column says *Not tried yet*: nothing here is assumed to work because the protocol notes say it should. Reports are welcome, as issues: say what the app showed, and add what the admin lists under *Settings* → *Help* → *Requests Overscan did not understand*, which is what the app asked for that Overscan does not answer, with values that could identify a device or an account already taken out.
 
 ## Connecting
 
@@ -14,7 +14,7 @@ An entry says which version of the app was tried, on what kind of device, and ag
 | Settings | A profile with the STB model MAG322 and the screen resolution 1280×720 | A MAC address: the app's own, or one you give it | The same |
 | Approving it | The page shows a pairing code, which the admin's *Devices* page approves | The first connection waits for approval on the *Devices* page, by its MAC address | The same |
 
-The admin's *Settings* page shows both addresses for the server. A Stalker client may not use the MAC address of a box paired with Overscan's page: the Stalker API refuses it (D39). Once approved, a Stalker client plays as the profile that the *Devices* page chooses for it (D94).
+The admin's *Settings* → *This server* shows both addresses for the server. A Stalker client may not use the MAC address of a box paired with Overscan's page: the Stalker API refuses it (D39). Once approved, a Stalker client plays as the profile that the *Devices* page chooses for it (D94).
 
 ## What Overscan gives each
 
@@ -74,6 +74,6 @@ Each gets the channels that the account's lineup shows, in its order, without th
 1. Run the newest release, with a source of channels and a guide, and a source of films and series if you have one.
 2. Connect the app as above, and approve it on the *Devices* page. For a Stalker client, the log says `new device waiting for approval` with its MAC address first.
 3. Go through the rows of the table above: the channels by group, a few channels played and changed, the guide, a past programme on a channel with an archive, a film and an episode with seeking, and the profile's favourites.
-4. An ended account (optional): set the household's end date to yesterday on the *Settings* page, see what the app says, then remove it.
-5. For a Stalker client, open the *Capture log*, and note what it lists.
+4. An ended account (optional): set the household's end date to yesterday on its page, on *Accounts*, see what the app says, then remove it.
+5. For a Stalker client, open *Settings* → *Help* → *Requests Overscan did not understand*, and note what it lists.
 6. Report what worked and what did not, with the app's version and what the log said around it.

@@ -113,7 +113,7 @@ func TestOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustContain(t, "the overview", ta.do("GET", "/admin/", nil, c).Body.String(),
-		"The lineup's lock does nothing yet", `<a class="button" href="/admin/settings">Set a PIN</a>`,
+		"The lineup's lock does nothing yet", `<a class="button" href="/admin/settings/parental">Set a PIN</a>`,
 		"Every channel is to be repaired, but there is no ffmpeg", "Nothing is playing.", "Nothing at the moment")
 }
 
@@ -177,15 +177,15 @@ func TestCaptureLogPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf := ta.withActivity()
 	body := ta.do("GET", "/admin/capture", nil, c).Body.String()
-	mustContain(t, "the capture log", body, `<a href="/admin/capture" aria-current="page" title="Capture log">`,
+	mustContain(t, "the capture log", body, `<a href="/admin/settings/help" aria-current="page">Help</a>`, "<h1>Requests Overscan did not understand</h1>",
 		"<code>itv</code> · <code>set_fav</code>", "<code>fav_ch</code>, <code>type</code>",
-		"type=itv&amp;action=set_fav&amp;fav_ch=1&amp;token=[redacted]", "Living room", "Clear the log")
+		"type=itv&amp;action=set_fav&amp;fav_ch=1&amp;token=[redacted]", "Living room", "Clear the list")
 
 	if rec := ta.do("POST", "/admin/capture/clear", url.Values{"csrf": {"wrong"}}, c); rec.Code != http.StatusForbidden {
 		t.Errorf("without the token: status %d", rec.Code)
 	}
 	rec := ta.do("POST", "/admin/capture/clear", url.Values{"csrf": {csrf}}, c, "HX-Request", "true")
-	mustContain(t, "after clearing", rec.Body.String(), "Cleared the log of 1 kind of request.", "Nothing yet")
+	mustContain(t, "after clearing", rec.Body.String(), "Cleared the list of 1 kind of request.", "Nothing yet")
 	if rec = ta.do("POST", "/admin/capture/clear", url.Values{"csrf": {csrf}}, c); rec.Code != http.StatusSeeOther {
 		t.Errorf("without htmx: status %d", rec.Code)
 	}

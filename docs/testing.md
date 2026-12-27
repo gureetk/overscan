@@ -220,8 +220,8 @@ A checklist for the MAG322w1, to go through with each release that changes the p
 - The volume and mute keys work.
 - Back from full screen returns to Live TV, on the channel that plays, and Back from Live TV stops it.
 - A channel whose source is at its connection limit says so.
-- A channel set to be repaired plays with picture and sound, in the small player and full screen, a second or two later than before; the *Overview* marks it *Repaired*, and its sound tracks can still be chosen. With *Repair every channel* on, any channel is marked *Repaired* but those set to *Don't repair*. A channel that stuttered, skipped or jumped back plays smoothly, or its `debug channel` report with `-repair on` shows a clock without jumps.
-- With *Repair HLS streams* on, a repaired channel whose address ends in `.m3u8` plays, the log says `relaying an HLS stream as one continuous stream` and `repairing a stream with ffmpeg`, and the *Overview* marks it *Repaired*. With it off, the same channel plays as HLS and is not marked.
+- A channel set to be repaired plays with picture and sound, in the small player and full screen, a second or two later than before; *Home* marks it *Repaired*, and its sound tracks can still be chosen. With *Repair every channel* on, any channel is marked *Repaired* but those set to *Don't repair*. A channel that stuttered, skipped or jumped back plays smoothly, or its `debug channel` report with `-repair on` shows a clock without jumps.
+- With *Repair HLS channels too* on, a repaired channel whose address ends in `.m3u8` plays, the log says `relaying an HLS stream as one continuous stream` and `repairing a stream with ffmpeg`, and *Home* marks it *Repaired*. With it off, the same channel plays as HLS and is not marked.
 - A change in the admin's lineup reaches the box within five minutes, without *Restart Portal*.
 - After the server restarts, the page carries on at its next call.
 - After *Restart Portal*, and after a full restart of the box, the page comes back without another approval.
@@ -244,10 +244,10 @@ A checklist for releases that change the admin, the lineup or sources, with the 
 - A group hidden, a channel renamed, a number set and a channel moved to another group on the *Live TV* page show on the box after *Restart Portal*; numbers that were not touched stay as they were.
 - After the source is read again (*Read now* on the *Sources* page), every lineup edit is still there.
 - A source's *Test* reports its channels without changing the lineup, and a source turned off takes its channels off the box after *Restart Portal*.
-- While the box plays a channel, the *Overview* lists it with the box's label, and the entry goes away about a minute after playback stops.
+- While the box plays a channel, *Home* lists it with the box's label, and the entry goes away about a minute after playback stops.
 - No page and no log line shows a source's address or login; the *Sources* page shows only its host.
-- The support bundle, on the *Settings* page, downloads as a zip file, and none of its files holds a source's host or login, an IP address, or more than the first half of a MAC address.
-- An Xtream source's *Test* names the account's end date and limit of streams, and its card shows them after a read. A box plays its channels, and the *Overview* lists them.
+- The support bundle, on *Settings* → *Help*, downloads as a zip file, and none of its files holds a source's host or login, an IP address, or more than the first half of a MAC address.
+- An Xtream source's *Test* names the account's end date and limit of streams, and its card shows them after a read. A box plays its channels, and *Home* lists them.
 - A playlist source changed to an Xtream source of the same server keeps its channels, numbers and edits: the log's `source refreshed` line says `added=0`.
 - After a source's guide is read (`guide read` in the log, and the source's card), a Stalker client shows what is on now and next on a channel with a guide, and its day guide shows today's programmes at the right times for the device's time zone.
 - A channel without a guide ID of its own, such as another quality of a channel that has one, shows that channel's guide.
