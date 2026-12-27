@@ -28,7 +28,7 @@
     </form>
     <details class="rule-edit"{{if $d.IsOpen .ID}} open{{end}}>
       <summary class="button quiet small">Change</summary>
-      {{- template "rule-form" (dict "R" ($d.FormRule .ID .Rule) "ID" .ID "Pre" (printf "r%d" .ID) "D" $d "CSRF" $csrf)}}
+      {{- template "rule-form" (dict "R" ($d.FormRule .ID .Rule) "ID" .ID "Pre" ($d.Pre .ID) "Preview" ($d.PreviewOf .ID) "D" $d "CSRF" $csrf)}}
       <form method="post" action="/admin/lineup/rules/{{.ID}}/remove" hx-post="/admin/lineup/rules/{{.ID}}/remove" hx-confirm="Remove rule {{.Position}}? What it does to channels is undone.">
         <input type="hidden" name="csrf" value="{{$csrf}}">
         <input type="hidden" name="back" value="{{$d.View.Back}}">
@@ -43,7 +43,7 @@
 {{- end}}
 <section class="card new-rule" id="new-rule" aria-labelledby="new-rule-title">
   <h2 id="new-rule-title">A new rule</h2>
-  {{- template "rule-form" (dict "R" $d.NewRule "ID" 0 "Pre" "new" "D" $d "CSRF" $csrf)}}
+  {{- template "rule-form" (dict "R" $d.NewRule "ID" 0 "Pre" ($d.Pre 0) "Preview" ($d.PreviewOf 0) "D" $d "CSRF" $csrf)}}
 </section>
 {{end}}
 
@@ -60,7 +60,8 @@
      its fields' IDs start with, .D the page's data. */}}
 {{define "rule-form"}}
 {{- $r := .R}}{{$p := .Pre}}
-<form method="post" action="/admin/lineup/rules{{if .ID}}/{{.ID}}{{end}}" hx-post="/admin/lineup/rules{{if .ID}}/{{.ID}}{{end}}" class="rule-form">
+<div class="rule-beside">
+<form method="post" id="{{$p}}-form" action="/admin/lineup/rules{{if .ID}}/{{.ID}}{{end}}" hx-post="/admin/lineup/rules{{if .ID}}/{{.ID}}{{end}}" class="rule-form">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="back" value="{{.D.View.Back}}">
   {{- if $r.Off}}<input type="hidden" name="off" value="1">{{end}}
@@ -216,6 +217,41 @@
   </fieldset>
   <div class="form-buttons">
     <button type="submit" class="primary">{{if .ID}}Save the rule{{else}}Add the rule{{end}}</button>
+    <button type="submit" formaction="{{.Preview.URL}}" formnovalidate class="js-hide">See what it would do</button>
   </div>
 </form>
+{{template "rule-preview" (dict "Data" .Preview)}}
+</div>
 {{- end}}
+
+{{/* What a rule would do, beside its form (D196). */}}
+{{define "rule-preview"}}
+{{- $d := .Data}}
+<aside class="rule-preview" id="{{$d.Pre}}-preview" aria-labelledby="{{$d.Pre}}-preview-title" hx-post="{{$d.URL}}" hx-trigger="input delay:400ms from:#{{$d.Pre}}-form{{if $d.ID}}, toggle once from:closest details{{end}}" hx-include="#{{$d.Pre}}-form" hx-target="this" hx-select="#{{$d.Pre}}-preview" hx-swap="outerHTML" hx-sync="this:replace">
+  {{- if not $d.Ready}}
+  <h3 id="{{$d.Pre}}-preview-title">What it would do</h3>
+  <p class="hint">The channels that it fits show here as you fill it in, with what would become of each.</p>
+  {{- else if $d.Bad}}
+  <h3 id="{{$d.Pre}}-preview-title">What it would do</h3>
+  <p class="hint" role="status">{{$d.Bad}}</p>
+  {{- else}}
+  <h3 id="{{$d.Pre}}-preview-title" role="status">{{$d.Title}}</h3>
+  <p class="hint">{{$d.Hint}}</p>
+  {{- with $d.Rows}}{{template "rule-preview-rows" .}}{{end}}
+  {{- with $d.More}}<p class="hint">{{count .}} more {{plural . "channel"}} that it fits {{if eq . 1}}does{{else}}do{{end}} not show here.</p>{{end}}
+  {{- if $d.Others}}
+  <h3>{{$d.OthersTitle}}</h3>
+  {{- template "rule-preview-rows" $d.Others}}
+  {{- with $d.MoreOthers}}<p class="hint">{{count .}} more {{if eq . 1}}does{{else}}do{{end}} not show here.</p>{{end}}
+  {{- end}}
+  {{- end}}
+</aside>
+{{end}}
+
+{{define "rule-preview-rows"}}
+<ul class="preview-list">
+  {{- range .}}
+  <li{{if .Stays}} class="stays"{{end}}><strong>{{.Name}}</strong><div class="note">{{.Text}}</div></li>
+  {{- end}}
+</ul>
+{{end}}

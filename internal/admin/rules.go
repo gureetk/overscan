@@ -217,6 +217,7 @@ type rulesData struct {
 	// when it could not be saved: its form shows it again.
 	Draft   *rules.Rule
 	DraftID int64
+	Preview *rulePreview // what the draft would do (D196)
 }
 
 // SourceSlots are the places that a merge rule's form offers for its order
@@ -314,6 +315,13 @@ func (a *Admin) showRules(w http.ResponseWriter, r *http.Request, s store.AdminS
 		return
 	}
 	data.Draft, data.DraftID = draft, draftID
+	if draft != nil {
+		p, err := a.previewRule(r.Context(), data.Current.ID, draftID, *draft)
+		if err != nil {
+			p = rulePreview{ID: draftID, Pre: rulePre(draftID)} // the page says what is wrong
+		}
+		data.Preview = &p
+	}
 	v.Title, v.Section, v.Session, v.Data = "Rules · Channels", "channels", &s, data
 	a.render(w, r, status, "rules", v)
 }

@@ -2617,6 +2617,73 @@ paths:
           $ref: "#/components/responses/CSRF"
         "404":
           $ref: "#/components/responses/NotFound"
+  /lineup/rules/preview:
+    parameters:
+      - $ref: "#/components/parameters/Lineup"
+    post:
+      tags: [lineup]
+      operationId: previewRule
+      summary: Preview a new rule
+      description: >-
+        What adding the rule would do to the lineup's channels (D196). It
+        saves nothing.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleBody"
+      responses:
+        "200":
+          $ref: "#/components/responses/RulePreview"
+        "400":
+          $ref: "#/components/responses/RuleMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NoSuchLineup"
+        "409":
+          $ref: "#/components/responses/TooManyRules"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+  /lineup/rules/{id}/preview:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+      - $ref: "#/components/parameters/Lineup"
+    post:
+      tags: [lineup]
+      operationId: previewRuleChange
+      summary: Preview a change to a rule
+      description: >-
+        What replacing the rule would do to the lineup's channels as they are
+        now (D196). It saves nothing.
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleBody"
+      responses:
+        "200":
+          $ref: "#/components/responses/RulePreview"
+        "400":
+          $ref: "#/components/responses/RuleMistake"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/NotJSON"
   /lineup/rules/{id}/move:
     parameters:
       - $ref: "#/components/parameters/ID"
@@ -6511,6 +6578,78 @@ components:
           type: string
           enum: [SD, HD, FHD, UHD, 4K, 8K, HEVC, H264, H265, 1080p, 720p, 50fps, 60fps]
           description: A word that the channel's name holds, whatever its case.
+    RulePreview:
+      type: object
+      required: [matches, changed, others, channels]
+      description: What a rule that is not saved would do (D196).
+      properties:
+        matches:
+          type: integer
+          description: The channels that it matches.
+        changed:
+          type: integer
+          description: Of those, the ones that would change.
+        others:
+          type: integer
+          description: The channels that would change though it does not match them, such as those whose numbers it takes.
+        channels:
+          type: array
+          description: >-
+            Those that would change, then those that it matches and leaves as
+            they are, then the others, each in the lineup's order: the first
+            1,000.
+          items:
+            type: object
+            required: [id, source_id, channel_name, matched, changed, by_hand, before, after]
+            properties:
+              id:
+                type: integer
+                format: int64
+              source_id:
+                type: integer
+                format: int64
+              channel_name:
+                type: string
+                description: As its source names it.
+              matched:
+                type: boolean
+              changed:
+                type: boolean
+              by_hand:
+                type: boolean
+                description: The administrator set by hand what the rule sets, which wins.
+              before:
+                $ref: "#/components/schemas/RuledChannel"
+              after:
+                $ref: "#/components/schemas/RuledChannel"
+    RuledChannel:
+      type: object
+      required: [number, name, group, hidden, logo, guide, minutes, merged_into, copies]
+      description: What rules can change of a channel.
+      properties:
+        number:
+          type: [integer, "null"]
+        name:
+          type: string
+        group:
+          type: [string, "null"]
+        hidden:
+          type: boolean
+        logo:
+          type: string
+          description: Its address, empty if it has none.
+        guide:
+          type: [string, "null"]
+          description: The channel whose guide a rule shows on it, null if none.
+        minutes:
+          type: integer
+          description: How much later its guide's programmes show, below 0 for earlier.
+        merged_into:
+          type: [string, "null"]
+          description: The channel that it is a copy of (D113), null if none.
+        copies:
+          type: integer
+          description: The copies that play in its place when it does not start.
     RuleBody:
       type: object
       additionalProperties: false
@@ -7980,6 +8119,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Rule"
+    RulePreview:
+      description: What the rule would do.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RulePreview"
     RuleMistake:
       description: >-
         The rule cannot be saved (`bad_rule`, with what is wrong), a place is

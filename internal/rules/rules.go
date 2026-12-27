@@ -137,30 +137,12 @@ func bad(format string, args ...any) error { return &Error{fmt.Sprintf(format, a
 // rule compiles.
 func Check(r Rule) (Rule, error) {
 	r.Action = strings.ToLower(strings.TrimSpace(r.Action))
-	r.Match.Group = strings.TrimSpace(r.Match.Group)
-	r.Match.Name = strings.TrimSpace(r.Match.Name)
-	r.Match.Guide = strings.TrimSpace(r.Match.Guide)
-	r.Match.Quality = strings.TrimSpace(r.Match.Quality)
+	var err error
+	if r.Match, err = CheckMatch(r.Match); err != nil {
+		return Rule{}, err
+	}
 	r.Name, r.Group, r.Logo = strings.TrimSpace(r.Name), strings.TrimSpace(r.Group), strings.TrimSpace(r.Logo)
 	r.Channel = strings.TrimSpace(r.Channel)
-	if r.Match.Source < 0 {
-		return Rule{}, bad("Choose a source, or any.")
-	}
-	for _, p := range []struct{ what, text string }{{"category", r.Match.Group}, {"name", r.Match.Name}, {"guide ID", r.Match.Guide}} {
-		if err := checkText(p.what+" pattern", p.text, maxPattern); err != nil {
-			return Rule{}, err
-		}
-		if _, err := compile(p.text); err != nil {
-			return Rule{}, bad("The %s pattern is not a regular expression that Overscan reads: %v.", p.what, err)
-		}
-	}
-	if r.Match.Quality != "" {
-		tag, ok := qualityTag(r.Match.Quality)
-		if !ok {
-			return Rule{}, bad("A quality is one of %s.", strings.Join(QualityTags, ", "))
-		}
-		r.Match.Quality = tag
-	}
 	keep := Rule{Match: r.Match, Action: r.Action, Off: r.Off}
 	switch r.Action {
 	case Include, Exclude:
@@ -308,6 +290,32 @@ type Matcher struct {
 	source             int64
 	group, name, guide *regexp.Regexp
 	quality            string
+}
+
+// CheckMatch returns which channels a rule acts on with its text tidied, or
+// an *Error that says what is wrong with it.
+func CheckMatch(m Match) (Match, error) {
+	m.Group, m.Name = strings.TrimSpace(m.Group), strings.TrimSpace(m.Name)
+	m.Guide, m.Quality = strings.TrimSpace(m.Guide), strings.TrimSpace(m.Quality)
+	if m.Source < 0 {
+		return Match{}, bad("Choose a source, or any.")
+	}
+	for _, p := range []struct{ what, text string }{{"category", m.Group}, {"name", m.Name}, {"guide ID", m.Guide}} {
+		if err := checkText(p.what+" pattern", p.text, maxPattern); err != nil {
+			return Match{}, err
+		}
+		if _, err := compile(p.text); err != nil {
+			return Match{}, bad("The %s pattern is not a regular expression that Overscan reads: %v.", p.what, err)
+		}
+	}
+	if m.Quality != "" {
+		tag, ok := qualityTag(m.Quality)
+		if !ok {
+			return Match{}, bad("A quality is one of %s.", strings.Join(QualityTags, ", "))
+		}
+		m.Quality = tag
+	}
+	return m, nil
 }
 
 // Compile returns a checked rule's match, compiled.

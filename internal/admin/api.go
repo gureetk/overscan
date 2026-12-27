@@ -120,6 +120,8 @@ func (a *Admin) apiRoutes() []apiRoute {
 		{method: "PUT", path: "lineup/channels/{id}/backups", fn: a.apiLineupRoute(a.apiSetBackups)},
 		{method: "GET", path: "lineup/rules", fn: a.apiLineupRoute(a.apiRules)},
 		{method: "POST", path: "lineup/rules", fn: a.apiLineupRoute(a.apiAddRule)},
+		{method: "POST", path: "lineup/rules/preview", fn: a.apiLineupRoute(a.apiPreviewRule)},
+		{method: "POST", path: "lineup/rules/{id}/preview", fn: a.apiLineupRoute(a.apiPreviewRule)},
 		{method: "PUT", path: "lineup/rules/{id}", fn: a.apiLineupRoute(a.apiSetRule)},
 		{method: "DELETE", path: "lineup/rules/{id}", fn: a.apiLineupRoute(a.apiRemoveRule)},
 		{method: "POST", path: "lineup/rules/{id}/move", fn: a.apiLineupRoute(a.apiMoveRule)},
