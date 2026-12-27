@@ -103,12 +103,15 @@ func TestGuideLogosSettings(t *testing.T) {
 
 	// A guide of the household's own: its form and card, and the API.
 	rec := ta.do("POST", "/admin/guides", url.Values{"csrf": {csrf}, "name": {"extra"}, "address": {secretGuide}, "logos": {"first"}}, c, hx...)
-	mustContain(t, "added", rec.Body.String(), "<dt>Its logos</dt><dd>Before a channel&#39;s own</dd>")
-	body := ta.do("GET", "/admin/guides/1", nil, c).Body.String()
-	mustContain(t, "its page", body, `<option value="first" selected>Before a channel's own</option>`)
+	mustContain(t, "added", rec.Body.String(), `<option value="first" selected>Before the channel's own</option>`)
+	rec = ta.do("POST", "/admin/guides/1", url.Values{"csrf": {csrf}, "logos": {"none"}}, c, hx...)
+	mustContain(t, "its page", rec.Body.String(), `<option value="none" selected>Never</option>`)
+	if s, err := ta.st.GuideSettings(ctx, 1); err != nil || s.Logos != "none" || s.Address != secretGuide {
+		t.Errorf("the guide after it: %+v, %v", s, err)
+	}
 	var g apiOwnGuide
-	rec = ta.apiDo("PATCH", "guides/1", `{"logos": "none"}`, c, h...)
-	if err := json.Unmarshal(rec.Body.Bytes(), &g); err != nil || g.Logos != "none" {
+	rec = ta.apiDo("PATCH", "guides/1", `{"logos": "first"}`, c, h...)
+	if err := json.Unmarshal(rec.Body.Bytes(), &g); err != nil || g.Logos != "first" {
 		t.Errorf("PATCH logos: status %d, %s", rec.Code, rec.Body)
 	}
 	apiErrorOf(t, ta.apiDo("PATCH", "guides/1", `{"logos": "some"}`, c, h...), http.StatusBadRequest, "bad_logos")
@@ -118,13 +121,13 @@ func TestGuideLogosSettings(t *testing.T) {
 		t.Errorf("a new guide's logos: status %d, %s", rec.Code, rec.Body)
 	}
 
-	// A source's guide's: not used at first; its card and the API. Each
+	// A source's guide's: not used at first; its page and the API. Each
 	// change tells the guides, whose matches the logos' checks follow.
 	changes := f.changed()
-	body = ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the sources", body, "<dt>Its guide's logos</dt>", `<option value="none" selected>Not used</option>`)
+	body := ta.do("GET", sourcePath(1), nil, c).Body.String()
+	mustContain(t, "the source", body, "Its guide's logos", `<option value="none" selected>Never</option>`)
 	rec = ta.do("POST", "/admin/sources/1/guide-logos", url.Values{"csrf": {csrf}, "guide_logos": {"fill"}}, c, hx...)
-	mustContain(t, "set", rec.Body.String(), "The logos of main&#39;s guide: where a channel&#39;s own is missing or does not load.",
+	mustContain(t, "set", rec.Body.String(), "Its guide&#39;s logos: where a channel&#39;s own is missing or does not load.",
 		`<option value="fill" selected>`)
 	if src, err := ta.st.Source(ctx, 1); err != nil || src.GuideLogos != store.GuideLogosFill {
 		t.Errorf("the source %+v, %v", src, err)
@@ -145,7 +148,7 @@ func TestGuideLogosSettings(t *testing.T) {
 	// The support bundle says so.
 	files := ta.bundleFiles(c)
 	mustContain(t, "sources.txt", files["sources.txt"], "Its guide's logos", "Before a channel's own")
-	mustContain(t, "guides.txt", files["guides.txt"], "Its logos", "Not used", "Logos checked (D141): 0, of which 0 do not load",
+	mustContain(t, "guides.txt", files["guides.txt"], "Its logos", "Before a channel's own", "Logos checked (D141): 0, of which 0 do not load",
 		"Placeholder programmes (D142): off")
 }
 

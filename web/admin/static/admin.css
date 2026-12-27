@@ -540,6 +540,7 @@ input.switch:checked::before { transform: translateX(1.125rem); }
 .stack button { align-self: flex-start; margin-top: 1rem; }
 .stack input, .stack select { width: 100%; }
 .stack .num-input { width: 8rem; }
+.stack label.check input { width: 1.125rem; }
 .row-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; margin: 0; }
 .row-form input:not([type="checkbox"]) { flex: 1 1 10rem; min-width: 0; }
 /* A select is as wide as its longest choice, unless it may shrink. */
@@ -702,9 +703,16 @@ table.list { width: 100%; border-collapse: collapse; }
 .note.now { color: var(--now-text); }
 
 .move-targets { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 0.625rem 1.5rem; }
-.move-targets label { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 500; }
 .move-list td:first-child, .move-list th:first-child { width: 2.75rem; }
-.move-actions { display: flex; justify-content: flex-end; margin: 1rem 0; }
+.move-actions { margin: 1rem 0; }
+@media (max-width: 47.5rem) {
+  .move-list thead { display: none; }
+  .move-list, .move-list tbody { display: block; }
+  .move-list tr { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 0.25rem 0.375rem; padding: 0.625rem 0; border-bottom: 1px solid var(--line); }
+  .move-list tr > td { padding: 0; border: 0; }
+  .move-list tr > td:first-child { grid-row: 1 / span 3; width: auto; }
+  .move-list tr > td:last-child { color: var(--text2); font-size: 0.9375rem; }
+}
 .move-summary { margin-top: 1.25rem; }
 .unmatched { margin-top: 1rem; }
 .unmatched summary { font-weight: 600; }
@@ -1443,8 +1451,8 @@ div#channel-panel, div#device-panel { display: none; }
   /* Channels on a phone: one choice in place of the side, which stays where
      the script does not run, and a row for each channel. */
   .app:has(> .side) { background: none; }
-  .app.at-page > .channels-nav { display: block; position: static; max-height: none; padding-bottom: 1rem; }
-  .js .app.at-page > .channels-nav { display: none; }
+  .app.at-page > :is(.channels-nav, .people-nav, .sources-nav) { display: block; position: static; max-height: none; padding-bottom: 1rem; }
+  .js .app.at-page > :is(.channels-nav, .people-nav, .sources-nav) { display: none; }
   .side-choice { display: block; margin-bottom: 0.75rem; }
   .side-choice select { width: 100%; height: 2.75rem; font-size: 1rem; font-weight: 600; }
   .js .side-choice + .page-top { margin-bottom: 0.75rem; }
@@ -1506,24 +1514,59 @@ div#channel-panel, div#device-panel { display: none; }
 }
 
 
-/* Sources: each with its state, its facts and its actions. */
-.source-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
-.source-head h2 { margin: 0; }
-.source-head .state-line { margin: 0; font-size: 0.9375rem; }
-.source.is-off .source-head h2 { color: var(--text2); }
-.source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; }
-.source-actions form { margin: 0; }
-.source-actions details.popover > .menu { left: auto; right: 0; }
-.source .alert { margin: 1rem 0 0; }
-.source .facts { margin-top: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem 1.5rem; margin: 0; }
-.facts dt { color: var(--text3); font-size: 0.9375rem; }
-.facts dd { margin: 0.125rem 0 0; overflow-wrap: anywhere; }
-.facts > div.wide { grid-column: span 2; }
-.facts .fact-link { display: inline-block; margin-top: 0.25rem; font-size: 0.9375rem; }
+/* Sources (D191): the side's names with a line below each, how the last read
+   went, what a source brings, and the lines that say how it is read. */
+.two-lines a { flex-wrap: wrap; gap: 0; padding-top: 0.4375rem; padding-bottom: 0.4375rem; }
+.two-lines .side-name { flex: 1 0 100%; font-weight: 600; }
+.two-lines .aside { flex: 1 1 100%; margin: 0; line-height: 1.3; }
+.two-lines .aside.bad { font-weight: 400; }
+.side-list.side-end { margin-top: 0.75rem; }
+.page-top + .lead, .page-top + #source-state > .lead { margin-top: -0.75rem; }
+.form-menu > form > .quiet:only-of-type, .form-menu > .button.quiet { justify-content: flex-start; width: 100%; }
+.with-buttons.alert { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 0.75rem; }
+.with-buttons.alert > p { flex: 0 0 100%; max-width: none; margin: 0; padding-right: max(0px, calc(100% - 80ch)); }
+.brings-list { table-layout: fixed; }
+.brings-list thead th:first-child { width: 18%; }
+.brings-list thead th:nth-child(2) { width: 36%; }
+.brings-list thead th:last-child { width: 9rem; }
+.brings-list tbody th { padding: 0.75rem 0.75rem 0.75rem 0; color: var(--text); font-size: 1rem; white-space: normal; overflow-wrap: anywhere; }
+.brings-list tbody td { height: 3.9375rem; padding-top: 0.375rem; padding-bottom: 0.375rem; overflow-wrap: anywhere; }
+.brings-list .last { color: var(--text2); }
+.brings-list .note { display: block; }
+.brings-list .right .button { margin-right: -0.75rem; }
+.counts-list { max-width: 44rem; }
+.source-lines { max-width: 44rem; margin-top: 2.25rem; }
+.source-lines h2 { margin: 0 0 0.875rem; }
+.lines.source-lines .line { grid-template-columns: 10.375rem minmax(0, 1fr); }
+.lines.source-lines .line:has(> .line-text) { grid-template-columns: 10.375rem minmax(0, 1fr) auto; }
+.lines.source-lines .line-body { margin-left: 11.25rem; }
+.source-lines .line-body .category-list { grid-template-columns: minmax(0, 1fr); max-height: 22rem; margin: 0; overflow-y: auto; }
+.source-lines .line-says { margin: 0.5625rem 0 0.5rem; }
+.source-lines .under-lines { margin: 0 0 0.75rem 11.25rem; }
+.source-lines .more-about { margin: 1.25rem 0 0; }
+.source-lines .more-about > summary { margin-bottom: 0.875rem; }
+.line.has-button > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.5rem; }
+.line.has-button .note { grid-column: 1 / -1; max-width: none; }
+.brings-list + p { margin-top: 1rem; }
+.source-form > .more-about { margin: 1.5rem 0 0; }
+.source-form > .kind-more { margin: 0; }
+.kind-more > summary .change { margin-left: 0.25rem; }
+.kind-more .hint { margin: 0; }
+.source-form .type-choice { grid-template-columns: repeat(auto-fit, minmax(max(15rem, 30%), 1fr)); }
 @media (max-width: 47.5rem) {
-  .facts > div.wide { grid-column: 1 / -1; }
-  .source-actions { margin-left: 0; flex-basis: 100%; }
+  .page-top + .lead { margin-top: 0; }
+  .brings-list thead { display: none; }
+  .brings-list, .brings-list tbody { display: block; }
+  .brings-list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: center; padding: 0.625rem 0; border-bottom: 1px solid var(--line); }
+  .brings-list tbody tr > :is(th, td) { height: auto; padding: 0; border: 0; }
+  .brings-list .take { grid-area: 2 / 1; }
+  .brings-list .last { grid-area: 3 / 1; font-size: 0.9375rem; }
+  .brings-list .last:empty { display: none; }
+  .brings-list .right { grid-area: 1 / 2 / 4 / 3; }
+  .brings-list .right:empty { display: none; }
+  .lines.source-lines .line { grid-template-columns: 7.25rem minmax(0, 1fr); }
+  .lines.source-lines .line:has(> .line-text) { grid-template-columns: 7.25rem minmax(0, 1fr) auto; }
+  .lines.source-lines .line-body, .source-lines .under-lines { margin-left: 0; }
 }
 .inline-form { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; margin: 0; }
 .form-card > h2 { margin-bottom: 0.25rem; }
@@ -1537,7 +1580,6 @@ div#channel-panel, div#device-panel { display: none; }
 .type-tile small { color: var(--text2); font-size: 0.9375rem; }
 .type-tile input:checked + span { padding: calc(0.75rem - 1px) calc(0.875rem - 1px); border: 2px solid var(--button); background: var(--hover); }
 .type-tile input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
-.source-form > .hint { margin: 0 0 0.5rem; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.125rem 1.5rem; margin-top: 1rem; }
 .form-grid .field > input:not(.num-input), .form-grid .field > select, .form-grid .field > textarea { width: 100%; }
 .form-grid .field > .num-input { width: 8rem; }

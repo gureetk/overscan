@@ -142,6 +142,7 @@ func (s *Store) applyCatalog(ctx context.Context, tx *sql.Tx, sourceID int64, ch
 	if err != nil {
 		return fail(err)
 	}
+	first := len(known) == 0
 	if err := followGuideIDs(ctx, tx, known, channels); err != nil {
 		return fail(err)
 	}
@@ -183,6 +184,7 @@ func (s *Store) applyCatalog(ctx context.Context, tx *sql.Tx, sourceID int64, ch
 		return fail(err)
 	}
 	defer upsert.Close()
+	back := 0 // those that an earlier read had missed
 	for i, c := range channels {
 		var category any
 		if id, ok := categories[c.Category]; ok {
@@ -206,8 +208,11 @@ func (s *Store) applyCatalog(ctx context.Context, tx *sql.Tx, sourceID int64, ch
 			c.XMLTVID, sealed, c.ArchiveDays, catchupSealed, c.Adult, c.Radio, i+1, when); err != nil {
 			return fail(err)
 		}
-		if known[c.IdentityKey] != nil {
+		if k := known[c.IdentityKey]; k != nil {
 			ch.Updated++
+			if k.missing && !k.listed {
+				back++
+			}
 		} else {
 			ch.Added++
 			known[c.IdentityKey] = &storedChannel{}
@@ -229,6 +234,12 @@ func (s *Store) applyCatalog(ctx context.Context, tx *sql.Tx, sourceID int64, ch
 			return fail(err)
 		}
 		ch.Missing++
+	}
+	if change := (ListChange{At: at, New: ch.Added + back, Gone: ch.Missing}); !first && change.any() {
+		if _, err := tx.ExecContext(ctx, "UPDATE sources SET changed_at = ?, changed_new = ?, changed_gone = ? WHERE id = ?",
+			when, change.New, change.Gone, sourceID); err != nil {
+			return fail(err)
+		}
 	}
 	res, err := tx.ExecContext(ctx, `
 		DELETE FROM channels

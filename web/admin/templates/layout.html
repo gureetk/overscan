@@ -35,14 +35,14 @@
       <div class="menu choices">
         <a href="/admin/devices/new">A device<small>A TV box, or an app on a phone or TV</small></a>
         <a href="/admin/accounts/new">A person<small>With their own channels and limits</small></a>
-        <a href="/admin/sources#add-source">A source<small>Channels, films and series</small></a>
-        <a href="/admin/guides#add-guide">A guide<small>What is on, for channels whose source does not say</small></a>
+        <a href="/admin/sources/new">A source<small>Channels, films, a guide or logos</small></a>
+        <a href="/admin/lineups/new">A playlist<small>Your own categories, from any source</small></a>
         <a href="/admin/channels#add-own">A channel of your own<small>From films, series and recordings you have</small></a>
       </div>
     </details>
   </div>
 </header>
-<div id="app" class="app{{if .Index}} at-index{{else}} at-page{{end}}"{{if or (.InTab "channels") (.InTab "people")}} hx-target="#app" hx-select="#app" hx-swap="outerHTML"{{end}}{{if .InTab "people"}} hx-select-oob="#nav-people,#tab-people"{{end}}>
+<div id="app" class="app{{if .Index}} at-index{{else}} at-page{{end}}"{{if or (.InTab "channels") (.InTab "people") (.InTab "sources")}} hx-target="#app" hx-select="#app" hx-swap="outerHTML"{{end}}{{if .InTab "people"}} hx-select-oob="#nav-people,#tab-people"{{end}}>
 {{- block "side" .}}{{end}}
 <main class="page" id="main">
 <div class="page-inner">
@@ -109,6 +109,13 @@
 {{- if .Error}}<p class="alert error" role="alert">{{.Error}}</p>{{end}}
 {{- if .Notice}}<p class="alert notice" role="status">{{.Notice}}</p>{{end}}
 {{- end}}
+
+{{/* What came of a form, in its part of a page: .V is the view, .Part the
+     part. */}}
+{{define "part-alerts"}}{{if eq .V.Data.Typed.Part .Part}}{{template "alerts" .V}}{{end}}{{end}}
+
+{{/* Saves a choice that saves itself, where there is no script. */}}
+{{define "save-without"}}<noscript><button class="small" type="submit">Save</button></noscript>{{end}}
 
 {{/* The mark again, for the ground of the sign-in page, where it is larger than the screen. */}}
 {{define "lone-mark"}}<svg class="lone-mark mark" viewBox="14 20 230 216" preserveAspectRatio="xMinYMid meet" aria-hidden="true" focusable="false"><defs><clipPath id="lone-clip"><rect x="20" y="68" width="216" height="120" rx="24"/></clipPath></defs><circle class="disc ghost" cx="128" cy="128" r="88"/><g clip-path="url(#lone-clip)"><circle class="disc" cx="128" cy="128" r="88"/></g><rect class="frame" x="20" y="68" width="216" height="120" rx="24"/></svg>{{end}}

@@ -85,8 +85,11 @@ func TestLogosPage(t *testing.T) {
 	}
 
 	body := ta.do("GET", "/admin/logos", nil, c).Body.String()
-	mustContain(t, "the empty page", body, `<a href="/admin/logos" aria-current="page">Logos</a>`, "<h1>Logos</h1>",
-		"No logo packs yet.", `name="first" value="provider" checked`, `name="first" value="pack" checked`, "4 channels in your playlists: 4 without a logo, so that devices show the name.")
+	mustContain(t, "the page without packs", body, `<a href="/admin/logos" aria-current="page">`, "<h1>Every channel's logo</h1>",
+		`href="/admin/logos/new"`, `<option value="provider" selected>`, `<th scope="row">Nothing</th>
+      <td class="take">4<span class="note">They show their names.</span></td>`)
+	mustContain(t, "the form", ta.do("GET", "/admin/logos/new", nil, c).Body.String(), `<a href="/admin/logos/new" aria-current="page">`,
+		`<option value="pack" selected>`)
 
 	// What is no pack is refused, and not kept.
 	for _, tc := range []struct {
@@ -125,8 +128,8 @@ func TestLogosPage(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("add: status %d\n%s", code, body)
 	}
-	mustContain(t, "added", body, "Added My logos: it holds 3 logos, and has one for 1 of your channels.", `name="first" value="pack" checked`,
-		"1 channel, by name alone", "3 logos, 1 KB", "1 SVG", "None ticked", "4 channels in your playlists: 1 with a pack&#39;s logo and 3 without a logo",
+	mustContain(t, "added", body, "Added My logos: it has a logo for 1 of your channels.", "<h1>My logos</h1>",
+		"1 channel, by name alone", "3 logos, 1 KB", "1 SVG", "None ticked",
 		"1 more channel would find a logo if you ticked France: nothing says which country it is from.")
 	if got := ta.logoOf(c, "Bravo"); !store.IsPackPicture(got) || !strings.HasSuffix(got, "/bravo.png") {
 		t.Errorf("Bravo's logo %q", got)
@@ -140,10 +143,10 @@ func TestLogosPage(t *testing.T) {
 
 	// Countries.
 	page := fmt.Sprintf("/admin/logos/packs/%d", packs[0].ID)
-	mustContain(t, "the pack's page", ta.do("GET", page, nil, c).Body.String(), "<h1>Change My logos</h1>", `value="gb"> <span class="c-name">United Kingdom</span>`,
+	mustContain(t, "the pack's page", ta.do("GET", page, nil, c).Body.String(), `value="gb"> <span class="c-name">United Kingdom</span>`,
 		"1 logo, would fit 1 channel")
 	body = ta.do("POST", page+"/countries", url.Values{"csrf": {csrf}, "country": {"gb"}}, c, hx...).Body.String()
-	mustContain(t, "a country ticked", body, "Saved. My logos has a logo for 2 of your channels, 2 of them by their names alone.", "United Kingdom ticked")
+	mustContain(t, "a country ticked", body, "Saved. It has a logo for 2 of your channels, 2 of them by their names alone.", "United Kingdom ticked")
 	if got := ta.logoOf(c, "Alpha"); !strings.HasSuffix(got, "/alpha-uk.png") {
 		t.Errorf("Alpha's logo %q", got)
 	}
@@ -153,7 +156,7 @@ func TestLogosPage(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("a second pack: status %d\n%s", code, body)
 	}
-	mustContain(t, "a second pack", body, "Added Second", `name="first" value="provider" checked`, "2nd of 2", "First: where two packs")
+	mustContain(t, "a second pack", body, "Added Second", "The last of 2. Where two of them have a logo for a channel, the first one&#39;s shows.")
 	if v, _ := ta.st.LogoSource(ctx); v != store.LogosFromSource {
 		t.Errorf("the choice sent with a pack: %q", v)
 	}
@@ -163,7 +166,7 @@ func TestLogosPage(t *testing.T) {
 	if got := ta.logoOf(c, "Bravo"); !strings.HasPrefix(got, fmt.Sprintf("pack:%d/", packs[1].ID)) {
 		t.Errorf("Bravo's logo with Second first: %q", got)
 	}
-	mustContain(t, "off", ta.do("POST", second+"/off", url.Values{"csrf": {csrf}}, c, hx...).Body.String(), "Turned Second off", "None while it is off", "Turn on")
+	mustContain(t, "off", ta.do("POST", second+"/off", url.Values{"csrf": {csrf}}, c, hx...).Body.String(), "Turned Second off", "None while it is off", "Turn it on")
 	if got := ta.logoOf(c, "Bravo"); !strings.HasPrefix(got, fmt.Sprintf("pack:%d/", packs[0].ID)) {
 		t.Errorf("Bravo's logo with Second off: %q", got)
 	}
@@ -175,7 +178,7 @@ func TestLogosPage(t *testing.T) {
 		t.Errorf("a name taken: status %d", code)
 	}
 	code, body = send(second, url.Values{"name": {"Second"}}, "c.zip", packZIP(t, "bravo.png", "delta.png"))
-	if code != http.StatusOK || !strings.Contains(body, "Replaced Second: it holds 2 logos now, and has one for 2 of your channels.") {
+	if code != http.StatusOK || !strings.Contains(body, "Put the newer file in: it holds 2 logos, and has one for 2 of your channels.") {
 		t.Errorf("a new file: status %d\n%s", code, body)
 	}
 	if n := kept(dir); n != 2 {
@@ -185,10 +188,10 @@ func TestLogosPage(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, p.File)); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "a file that went", ta.do("GET", "/admin/logos", nil, c).Body.String(), "Its file is no longer in the data folder", "Upload its file again")
+	mustContain(t, "a file that went", ta.do("GET", second, nil, c).Body.String(), "Its file is no longer in the data folder", "None: its file is gone")
 
 	// Deleting.
-	mustContain(t, "the question", ta.do("GET", "/admin/logos", nil, c).Body.String(), "Delete My logos and its file? 1 channel shows a logo from it now")
+	mustContain(t, "the question", ta.do("GET", page, nil, c).Body.String(), "Delete My logos and its file? 1 channel shows a logo from it now")
 	mustContain(t, "deleted", ta.do("POST", second+"/delete", url.Values{"csrf": {csrf}}, c, hx...).Body.String(), "Deleted Second.")
 	ta.do("POST", page+"/delete", url.Values{"csrf": {csrf}}, c)
 	if packs, _ := ta.st.LogoPacks(ctx); len(packs) != 0 || kept(dir) != 0 || ta.logoOf(c, "Alpha") != "" {
@@ -212,7 +215,7 @@ func TestLogosPage(t *testing.T) {
 		}
 	}
 	mustContain(t, "the choice", ta.do("POST", "/admin/logos/source", url.Values{"csrf": {csrf}, "first": {"guide"}}, c, hx...).Body.String(),
-		"Saved. Channels show their guide&#39;s logos where those load.", `name="first" value="guide" checked`)
+		"Channels show their guide&#39;s logos where those load.", `<option value="guide" selected>`)
 }
 
 // entryID returns the ID of a channel of withLineup.

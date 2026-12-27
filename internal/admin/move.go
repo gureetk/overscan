@@ -253,9 +253,8 @@ func (a *Admin) showMove(w http.ResponseWriter, r *http.Request, s store.AdminSe
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session = "Move "+from.Name+"'s channels · Sources", "sources", &s
-	v.Data = moveData{movePlan: plan, CSRF: s.CSRFToken}
-	a.render(w, r, status, "move", v)
+	v.Title, v.Data = "Move "+from.Name+"'s channels · Sources", moveData{movePlan: plan, CSRF: s.CSRFToken}
+	a.showInSources(w, r, s, status, "move", sourcePath(from.ID), v)
 }
 
 // movePage shows the page that moves a source's channels: the sources to
@@ -305,7 +304,8 @@ func (a *Admin) moveForm(w http.ResponseWriter, r *http.Request, s store.AdminSe
 		a.showMove(w, r, s, bad.status, from, targets, view{Error: bad.text})
 		return
 	}
-	a.sourceDone(w, r, s, nil, moveNotice(from.Name, res), newSourceForm(), false)
+	movedOn(w, r, sourcePath(from.ID))
+	a.sourceDone(w, r, s, from.ID, "", nil, moveNotice(from.Name, res))
 }
 
 // moveNotice says what a move did.

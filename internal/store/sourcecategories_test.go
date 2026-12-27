@@ -239,8 +239,8 @@ func TestNewCategoriesFollowTheChoice(t *testing.T) {
 	}
 
 	counts, err := s.CategoryCounts(ctx)
-	if err != nil || counts[ids["two"]][KindLive] != (CategoryCount{Listed: 6, Ticked: 1, LastRead: at.Add(time.Hour)}) ||
-		counts[ids["one"]][KindLive] != (CategoryCount{Listed: 1, Ticked: 1, LastRead: later}) {
+	if err != nil || counts[ids["two"]][KindLive] != (CategoryCount{Listed: 6, Ticked: 1, Now: 6, NowTicked: 1, Items: 7, LastRead: at.Add(time.Hour)}) ||
+		counts[ids["one"]][KindLive] != (CategoryCount{Listed: 1, Ticked: 1, Now: 1, NowTicked: 1, Items: 1, LastRead: later}) {
 		t.Errorf("counts %+v, %v", counts, err)
 	}
 	choices, err := s.CategoryChoices(ctx)

@@ -1,0 +1,10 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Adding a source of channels, films and series (D191). */}}
+{{define "content"}}
+{{template "sources-choice" .Side}}
+<div class="page-top"><h1>Add a source</h1></div>
+{{template "source-ways" "/admin/sources/new"}}
+{{template "alerts" .}}
+<p class="lead">Its address and login stay encrypted, and are never shown again. Test it first: Overscan reads it once and says what it found, without saving anything.</p>
+{{template "source-form" .}}
+{{end}}

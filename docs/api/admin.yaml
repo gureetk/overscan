@@ -6981,7 +6981,7 @@ components:
     Source:
       type: object
       required: [id, name, type, host, address, enabled, max_connections, refresh_seconds, user_agent, numbers,
-        new_categories_hidden, guide_logos, poster_lookup, public_only, short_name, channels, refreshed_at, refresh_error, stream_limit, account, guide,
+        new_categories_hidden, guide_logos, poster_lookup, public_only, short_name, channels, refreshed_at, refresh_error, last_change, stream_limit, account, guide,
         films, series, posters, categories]
       properties:
         id:
@@ -7066,6 +7066,11 @@ components:
         refresh_error:
           type: string
           description: Why the last read failed; empty if it worked.
+        last_change:
+          oneOf:
+            - $ref: "#/components/schemas/ListChange"
+            - type: "null"
+          description: The last read that changed its list of channels (D191); null while none is known, and after the first read.
         stream_limit:
           type: integer
           description: >-
@@ -7252,7 +7257,7 @@ components:
           description: Why it stopped, after a failure; empty otherwise.
     LibraryRead:
       type: object
-      required: [read_at, tried_at, error, titles]
+      required: [read_at, tried_at, error, titles, last_change]
       description: >-
         What the reads of a source's films, or of its series, did. Overscan
         reads them when a box first asks for them, and again a day later at
@@ -7272,6 +7277,26 @@ components:
         titles:
           type: integer
           description: The films or series that the last read that worked listed.
+        last_change:
+          oneOf:
+            - $ref: "#/components/schemas/ListChange"
+            - type: "null"
+          description: The last read that changed the list (D191); null while none is known.
+    ListChange:
+      type: object
+      required: [at, new, gone]
+      description: What a read changed in what a source brings.
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When that read ended.
+        new:
+          type: integer
+          description: How many it brings that it did not bring before.
+        gone:
+          type: integer
+          description: How many it no longer brings.
     Guide:
       type: object
       required: [listed, read_at, error, channels, programmes]

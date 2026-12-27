@@ -42,7 +42,7 @@ Its page then picks what it plays, as the channel's page does, and changes its s
 
 Any change to the order or the blocks lays the schedule out again from the end of what plays now. A new channel's first programme starts at once, even across a block's time.
 
-The channel joins every lineup in a group of its own, as a channel of a new source does. Arrange it in *Channels* as any channel. Its source, *overscan*, belongs to Overscan, and the *Sources* page does not list it.
+The channel joins every lineup in a group of its own, as a channel of a new source does. Arrange it in *Channels* as any channel. Its source, *overscan*, belongs to Overscan, and *Sources* does not list it.
 
 ## How it plays
 

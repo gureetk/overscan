@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -138,30 +140,68 @@ func sourceFormValues(csrf string, kv ...string) url.Values {
 const secretAddress = "http://provider.example:8080/get.php?username=u&password=s3cret"
 
 func TestSourcesPage(t *testing.T) {
+	inZone(t, "UTC")
 	ta := newTestAdmin(t)
 	c, _, _ := ta.withSources()
-	body := ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the page", body, `<a href="/admin/sources" aria-current="page">Sources</a>`, `<h2 id="source-1-name">main</h2>`,
-		"provider.example", "<dd>4</dd>", "Every 6 hours", "In playlist order", "Add a source", "Read now", "Turn off")
-	if strings.Contains(body, "main.m3u") {
-		t.Error("the page shows the saved address")
+	ctx := context.Background()
+	id := ta.sourceID("main")
+
+	// The tab leads to the first source's page.
+	rec := ta.do("GET", "/admin/sources", nil, c)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != sourcePath(id) {
+		t.Fatalf("the tab: status %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if err := ta.st.SetRefreshResult(ctx, id, ta.clock.Add(-5*time.Minute), ""); err != nil {
+		t.Fatal(err)
+	}
+	page := func(id int64) string { return ta.do("GET", sourcePath(id), nil, c).Body.String() }
+	body := page(id)
+	mustContain(t, "the page", body, `<a href="/admin/sources" aria-current="page">Sources</a>`, "<h1>main</h1>",
+		"An M3U playlist. Last read "+whenText(ta.clock.Add(-5*time.Minute), ta.clock)+", and nothing went wrong.",
+		`<th scope="row">Channels</th>`, "All 4, in 2 categories", "None: its playlist names no guide", ">Find theirs</a>",
+		`<option value="21600" selected>Every 6 hours</option>`, "Next "+whenText(ta.clock.Add(6*time.Hour-5*time.Minute), ta.clock)+".",
+		"provider.example</span>", "Read it now", "Turn it off", "Delete it",
+		fmt.Sprintf(`<li><a href="%s" aria-current="page"><span class="side-name">main</span><span class="aside">Playlist, 4 channels</span></a></li>`, sourcePath(id)))
+	mustNotContain(t, "the page", body, "main.m3u", "Move its channels to another source", "Missing posters")
+
+	// What the last read that changed something changed.
+	chs := []store.CatalogChannel{{IdentityKey: "Alpha", Name: "Alpha", Category: "News", StreamURL: "http://streams.example/Alpha"},
+		{IdentityKey: "Echo", Name: "Echo", Category: "News", StreamURL: "http://streams.example/Echo"}}
+	if _, err := ta.st.ApplyCatalog(ctx, id, chs, ta.clock.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, "after a change", page(id), "1 new and 3 gone "+whenText(ta.clock.Add(-time.Minute), ta.clock))
+	var got struct{ Sources []apiSource }
+	rec = ta.apiDo("GET", "sources", "", c)
+	at := ta.clock.Add(-time.Minute).UTC().Format(time.RFC3339)
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got.Sources) != 1 ||
+		got.Sources[0].LastChange == nil || *got.Sources[0].LastChange != (apiListChange{At: at, New: 1, Gone: 3}) {
+		t.Errorf("the API after a change: %s, %v", rec.Body, err)
 	}
 
-	// A source turned off, with an address saved under another key and a
-	// failed read.
-	id := ta.sourceID("main")
-	if err := ta.st.SetSourceEnabled(context.Background(), id, false); err != nil {
+	// One turned off, one whose read failed and one that needs its address.
+	if err := ta.st.SetSourceEnabled(ctx, id, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ta.st.AddSource(context.Background(), source.Settings{Name: "other", URL: "/srv/other.m3u", MaxConnections: 1}); err != nil {
+	if _, err := ta.st.AddSource(ctx, source.Settings{Name: "other", URL: "/srv/other.m3u", MaxConnections: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ta.st.SetRefreshResult(context.Background(), ta.sourceID("other"), ta.clock, "the server answered 403 Forbidden"); err != nil {
+	other := ta.sourceID("other")
+	mustContain(t, "one that is new", page(other), "Overscan is reading it for the first time.", "Not read yet", `hx-trigger="every 3s"`,
+		"other.m3u, a file on this server")
+	if err := ta.st.SetRefreshResult(ctx, other, ta.clock, "the server answered 403 Forbidden"); err != nil {
 		t.Fatal(err)
 	}
-	body = ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the page", body, `<span class="state-line"><i class="dot off" aria-hidden="true"></i>Off</span>`, "Turn on", "file other.m3u",
-		"The last read failed: the server answered 403 Forbidden")
+	mustContain(t, "one that failed", page(other), "The last read failed: the server answered 403 Forbidden.",
+		`<span class="aside bad">Playlist, last read failed</span>`, "It tries again sooner after a read that failed.",
+		`<span class="aside">Playlist, off</span>`)
+	body = page(id)
+	mustContain(t, "one that is off", body, "It is off, so TVs do not see its channels.", "Turn it on")
+	mustNotContain(t, "one that is off", body, "Read it now", "Turn it off")
+
+	if rec := ta.do("GET", "/admin/sources/9999", nil, c); rec.Code != http.StatusNotFound {
+		t.Errorf("an unknown source: status %d", rec.Code)
+	}
 }
 
 func TestAddASource(t *testing.T) {
@@ -187,7 +227,7 @@ func TestAddASource(t *testing.T) {
 	// Adding saves it, and the reader takes it.
 	rec = ta.do("POST", "/admin/sources", sourceFormValues(csrf, "name", "second", "url", secretAddress, "max_connections", "2",
 		"refresh", "3600", "user_agent", "TestPlayer/1.0"), c)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/sources" || f.reloaded() != 1 {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != sourcePath(ta.sourceID("second")) || f.reloaded() != 1 {
 		t.Fatalf("add: status %d, reloads %d", rec.Code, f.reloaded())
 	}
 	settings, err := ta.st.SourceSettings(context.Background(), ta.sourceID("second"))
@@ -223,39 +263,70 @@ func TestChangeASource(t *testing.T) {
 	c, csrf, f := ta.withSources()
 	ctx := context.Background()
 	id := ta.sourceID("main")
-	path := fmt.Sprintf("/admin/sources/%d", id)
+	path := sourcePath(id)
+	hx := []string{"HX-Request", "true"}
 	before, _ := ta.st.SourceSettings(ctx, id)
 
-	// The page never shows the saved address.
-	body := ta.do("GET", path, nil, c).Body.String()
-	mustContain(t, "the page", body, "Change main", `value="main"`, "Saved: provider.example.", `<option value="21600" selected>`)
-	if strings.Contains(body, before.URL) {
-		t.Error("the page shows the saved address")
-	}
+	// The page of its address never shows the saved one.
+	body := ta.do("GET", path+"/login", nil, c).Body.String()
+	mustContain(t, "the address's page", body, "Change the address of main", "It is an M3U playlist", "Saved: provider.example.")
+	mustNotContain(t, "the address's page", body, before.URL, `name="refresh"`, `name="name"`)
 
 	// A test without an address reads the saved one.
-	ta.do("POST", path, sourceFormValues(csrf, "name", "main", "test", "1"), c)
+	ta.do("POST", path, url.Values{"csrf": {csrf}, "type": {"m3u"}, "test": {"1"}}, c)
 	if len(f.tested) != 1 || f.tested[0].URL != before.URL {
 		t.Errorf("tested %+v", f.tested)
 	}
 
-	// Saving without an address keeps it; with one, it changes.
-	rec := ta.do("POST", path, sourceFormValues(csrf, "name", "renamed", "refresh", "2700", "numbers", "provider"), c)
-	if rec.Code != http.StatusSeeOther || f.reloaded() != 1 {
-		t.Fatalf("save: status %d, reloads %d", rec.Code, f.reloaded())
+	// Each line of its own page saves what it holds, and keeps the rest.
+	want := before
+	for _, tc := range []struct {
+		field, value string
+		change       func()
+	}{
+		{"name", "renamed", func() { want.Name = "renamed" }},
+		{"refresh", "2700", func() { want.Refresh = 45 * time.Minute }},
+		{"numbers", "provider", func() { want.Numbers = "provider" }},
+		{"max_connections", "3", func() { want.MaxConnections = 3 }},
+		{"user_agent", "TestPlayer/1.0", func() { want.UserAgent = "TestPlayer/1.0" }},
+		{"catchup_zone", " Europe/London ", func() { want.CatchupZone = "Europe/London" }},
+	} {
+		tc.change()
+		rec := ta.do("POST", path, url.Values{"csrf": {csrf}, tc.field: {tc.value}}, c, hx...)
+		mustContain(t, tc.field, rec.Body.String(), "Saved renamed.")
+		if got, _ := ta.st.SourceSettings(ctx, id); !reflect.DeepEqual(got, want) {
+			t.Errorf("after %s: %+v, want %+v", tc.field, got, want)
+		}
 	}
-	after, _ := ta.st.SourceSettings(ctx, id)
-	if after.Name != "renamed" || after.URL != before.URL || after.Refresh.Minutes() != 45 || after.Numbers != "provider" {
-		t.Errorf("after saving: %+v", after)
+	if f.reloaded() != 6 {
+		t.Errorf("%d reloads", f.reloaded())
 	}
-	// An interval that the form does not offer is kept as a choice.
+	// An interval that the page does not offer is kept as a choice.
 	mustContain(t, "the page", ta.do("GET", path, nil, c).Body.String(), `<option value="2700" selected>Every 45 minutes</option>`)
-	ta.do("POST", path, sourceFormValues(csrf, "name", "renamed", "url", secretAddress), c)
-	if after, _ = ta.st.SourceSettings(ctx, id); after.URL != secretAddress {
+
+	// A mistake comes back beside its line, with what was typed.
+	rec := ta.do("POST", path, url.Values{"csrf": {csrf}, "catchup_zone": {"Nowhere/Land"}}, c, hx...)
+	mustContain(t, "a bad time zone", rec.Body.String(), "A time zone is a name such as", `value="Nowhere/Land"`, `data-keep-open open>`)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("a bad time zone: status %d", rec.Code)
+	}
+	rec = ta.do("POST", path, url.Values{"csrf": {csrf}, "refresh": {"often"}}, c, hx...)
+	mustContain(t, "a bad interval", rec.Body.String(), "Choose how often to read the source.")
+
+	// A new address, and then its page again.
+	rec = ta.do("POST", path, url.Values{"csrf": {csrf}, "type": {"m3u"}, "url": {secretAddress}}, c, hx...)
+	mustContain(t, "a new address", rec.Body.String(), "Saved. Overscan reads renamed from there now.", "<h1>renamed</h1>")
+	if at := rec.Header().Get("HX-Push-Url"); at != path {
+		t.Errorf("the address after it is %q", at)
+	}
+	want.URL = secretAddress
+	if after, _ := ta.st.SourceSettings(ctx, id); !reflect.DeepEqual(after, want) {
 		t.Errorf("new address: %+v", after)
 	}
+	rec = ta.do("POST", path, url.Values{"csrf": {csrf}, "type": {"m3u"}, "url": {"ftp://x.example"}}, c, hx...)
+	mustContain(t, "a bad address", rec.Body.String(), "The address must be", "Change the address of renamed", `value="ftp://x.example"`)
 
-	if rec := ta.do("GET", "/admin/sources/9999", nil, c); rec.Code != http.StatusNotFound {
+	if rec := ta.do("GET", "/admin/sources/9999/login", nil, c); rec.Code != http.StatusNotFound {
 		t.Errorf("an unknown source: status %d", rec.Code)
 	}
 	if rec := ta.do("POST", "/admin/sources/9999", sourceFormValues(csrf, "name", "x"), c); rec.Code != http.StatusNotFound {
@@ -273,29 +344,32 @@ func TestPublicOnlySource(t *testing.T) {
 	id := ta.sourceID("main")
 	path := fmt.Sprintf("/admin/sources/%d", id)
 
-	mustContain(t, "the page", ta.do("GET", path, nil, c).Body.String(), `name="public_only" value="1">`, "Public addresses only")
-	if rec := ta.do("POST", path, sourceFormValues(csrf, "name", "main", "public_only", "1"), c); rec.Code != http.StatusSeeOther {
+	mustContain(t, "the page", ta.do("GET", path, nil, c).Body.String(), `<option value="0" selected>Any address, your own network's too</option>`, `<option value="1">Public addresses only</option>`)
+	if rec := ta.do("POST", path, url.Values{"csrf": {csrf}, "public_only": {"1"}}, c); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save: status %d, %s", rec.Code, rec.Body)
 	}
 	if got, _ := ta.st.SourceSettings(ctx, id); !got.PublicOnly {
-		t.Errorf("after ticking it: %+v", got)
+		t.Errorf("after turning it on: %+v", got)
 	}
-	mustContain(t, "the page", ta.do("GET", path, nil, c).Body.String(), `name="public_only" value="1" checked>`)
+	mustContain(t, "the page", ta.do("GET", path, nil, c).Body.String(), `<option value="1" selected>Public addresses only</option>`)
 	var list struct{ Sources []apiSource }
 	rec := ta.apiDo("GET", "sources", "", c)
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Sources) != 1 || !list.Sources[0].PublicOnly {
 		t.Errorf("the API: %d %s", rec.Code, rec.Body)
 	}
 	var src apiSource
-	// A change that leaves it out keeps it; the form without the tick
-	// turns it off.
+	// A change that leaves it out keeps it, here as in the API.
 	ta.apiDo("PATCH", fmt.Sprintf("sources/%d", id), `{"refresh_seconds": 3600}`, c, h...)
 	if got, _ := ta.st.SourceSettings(ctx, id); !got.PublicOnly {
 		t.Errorf("after a change that leaves it out: %+v", got)
 	}
-	ta.do("POST", path, sourceFormValues(csrf, "name", "main"), c)
+	ta.do("POST", path, url.Values{"csrf": {csrf}, "refresh": {"3600"}}, c)
+	if got, _ := ta.st.SourceSettings(ctx, id); !got.PublicOnly {
+		t.Errorf("after a line that leaves it out: %+v", got)
+	}
+	ta.do("POST", path, url.Values{"csrf": {csrf}, "public_only": {"0"}}, c)
 	if got, _ := ta.st.SourceSettings(ctx, id); got.PublicOnly {
-		t.Errorf("after unticking it: %+v", got)
+		t.Errorf("after turning it off: %+v", got)
 	}
 	rec = ta.apiDo("PATCH", fmt.Sprintf("sources/%d", id), `{"public_only": true}`, c, h...)
 	if err := json.Unmarshal(rec.Body.Bytes(), &src); err != nil || !src.PublicOnly {
@@ -312,22 +386,47 @@ func TestPublicOnlySource(t *testing.T) {
 func TestNewCategoriesForm(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, _ := ta.withSources()
+	ctx := context.Background()
 	id := ta.sourceID("main")
 	hx := []string{"HX-Request", "true"}
-	mustContain(t, "the page", ta.do("GET", "/admin/sources", nil, c).Body.String(),
-		"<dt>New categories</dt>", "<span>Start shown</span>", fmt.Sprintf(`action="/admin/sources/%d/categories-hidden"`, id))
-	rec := ta.do("POST", fmt.Sprintf("/admin/sources/%d/categories-hidden", id), url.Values{"csrf": {csrf}}, c, hx...)
-	mustContain(t, "the answer", rec.Body.String(), "New categories from main will start hidden.", "<span>Start hidden</span>",
-		fmt.Sprintf(`action="/admin/sources/%d/categories-shown"`, id))
-	if srcs, _ := ta.st.Sources(context.Background()); !srcs[0].NewCategoriesHidden {
-		t.Error("the setting did not stay")
+	set := func(to string) *httptest.ResponseRecorder {
+		return ta.do("POST", sourcePath(id)+"/new-category", url.Values{"csrf": {csrf}, "new_category": {to}}, c, hx...)
 	}
-	rec = ta.do("POST", fmt.Sprintf("/admin/sources/%d/categories-shown", id), url.Values{"csrf": {csrf}}, c, hx...)
-	mustContain(t, "the answer", rec.Body.String(), "New categories from main will start shown.")
-	if srcs, _ := ta.st.Sources(context.Background()); srcs[0].NewCategoriesHidden {
-		t.Error("the setting did not go back")
+	check := func(hidden, only, tickNew bool) {
+		t.Helper()
+		src, _ := ta.st.Source(ctx, id)
+		choice, err := ta.st.CategoryChoice(ctx, id, store.KindLive)
+		if err != nil || src.NewCategoriesHidden != hidden || choice.OnlyTicked != only || choice.TickNew != tickNew {
+			t.Errorf("hidden %v, choice %+v, %v", src.NewCategoriesHidden, choice, err)
+		}
 	}
-	if rec = ta.do("POST", "/admin/sources/9999/categories-hidden", url.Values{"csrf": {csrf}}, c, hx...); rec.Code != http.StatusNotFound {
+	mustContain(t, "the page", ta.do("GET", sourcePath(id), nil, c).Body.String(), `<option value="shown" selected>Take it, and show it</option>`)
+	mustContain(t, "hidden", set("hidden").Body.String(), "A new category joins your playlists hidden.", `<option value="hidden" selected>`)
+	check(true, false, false)
+	mustContain(t, "shown", set("shown").Body.String(), "A new category joins your playlists, and shows.")
+	check(false, false, false)
+
+	// Left out: it goes on with the categories that it has.
+	mustContain(t, "out", set("out").Body.String(), "A new category is left out until you choose it.", `<option value="out" selected>`, "All 4, in 2 categories")
+	check(false, true, false)
+	counts, err := ta.st.CategoryCounts(ctx)
+	if n := counts[id][store.KindLive]; err != nil || n.Listed != 2 || n.Ticked != 2 {
+		t.Errorf("after leaving new ones out: %+v, %v", n, err)
+	}
+	set("hidden")
+	check(true, true, true)
+
+	if rec := set("maybe"); rec.Code != http.StatusBadRequest {
+		t.Errorf("an unknown choice: status %d", rec.Code)
+	}
+	if _, err := ta.st.AddSource(ctx, source.Settings{Name: "other", URL: "/srv/other.m3u", MaxConnections: 1}); err != nil {
+		t.Fatal(err)
+	}
+	id = ta.sourceID("other")
+	mustContain(t, "one that is not read", set("out").Body.String(), "other has not been read yet, so every category of it is new.")
+	check(false, false, false)
+	id = 9999
+	if rec := set("hidden"); rec.Code != http.StatusNotFound {
 		t.Errorf("an unknown source: status %d", rec.Code)
 	}
 }
@@ -348,11 +447,11 @@ func TestSourceActions(t *testing.T) {
 		return rec.Body.String()
 	}
 
-	mustContain(t, "read now", read("refresh"), "Read main: 4 channels, 1 new, 2 gone missing, 0 removed.")
+	mustContain(t, "read now", read("refresh"), "Read it: 4 channels, 1 new and 2 gone missing.")
 	f.readErr = errors.New("fetch: connection refused")
 	mustContain(t, "a failed read", read("refresh"), "The source could not be read: fetch: connection refused.")
 
-	mustContain(t, "turn off", read("off"), "Turned main off: devices no longer see its channels.")
+	mustContain(t, "turn off", read("off"), "Turned main off: TVs no longer see its channels.")
 	if src, _ := ta.st.Source(ctx, id); src.Enabled {
 		t.Error("still on")
 	}
@@ -459,7 +558,7 @@ func TestXtreamSourceForm(t *testing.T) {
 	c, csrf, f := ta.withSources()
 	ctx := context.Background()
 	hx := []string{"HX-Request", "true"}
-	body := ta.do("GET", "/admin/sources", nil, c).Body.String()
+	body := ta.do("GET", "/admin/sources/new", nil, c).Body.String()
 	mustContain(t, "the form", body, `<input type="radio" name="type" value="xtream">`, `name="server"`, `name="username"`,
 		`name="password" type="password"`, "without get.php or player_api.php")
 
@@ -496,34 +595,32 @@ func TestXtreamSourceForm(t *testing.T) {
 	if _, err := ta.st.SetSourceAccount(ctx, id, store.SourceAccount{Status: "Active", ExpiresAt: expires, MaxConnections: 2}); err != nil {
 		t.Fatal(err)
 	}
-	body = ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the list", body, "<dt>Server</dt><dd>provider.example:8080</dd>", "<dd>Active until 3 Mar 2027</dd>",
-		"<dt>Streams at once</dt><dd>1</dd>", "In the server's order")
-	if strings.Contains(body, "s3cret") || strings.Contains(body, "viewer") {
-		t.Error("the list shows the login")
-	}
+	path := sourcePath(id)
+	body = ta.do("GET", path, nil, c).Body.String()
+	mustContain(t, "its page", body, "An Xtream server.", `<span class="line-name">Login</span><span class="line-text">provider.example:8080</span>`,
+		"Its server allows 2. The subscription is good until 3 March 2027.", `<option value="1" selected>1 stream</option>`, "Missing posters")
+	mustNotContain(t, "its page", body, "s3cret", "viewer")
 
 	// A change of only the password keeps the rest of the login.
-	path := fmt.Sprintf("/admin/sources/%d", id)
-	body = ta.do("GET", path, nil, c).Body.String()
-	mustContain(t, "the change page", body, "Saved: provider.example:8080. Enter only what changes",
+	body = ta.do("GET", path+"/login", nil, c).Body.String()
+	mustContain(t, "the change page", body, "Change the login of tv", "Saved: provider.example:8080. Enter only what changes",
 		`placeholder="Leave empty to keep the saved password"`, `<input type="radio" name="type" value="xtream" checked>`)
 	if strings.Contains(body, "s3cret") || strings.Contains(body, "viewer") {
 		t.Error("the change page shows the login")
 	}
-	change := sourceFormValues(csrf, "name", "tv", "type", "xtream", "password", "n3w", "max_connections", "0")
+	change := url.Values{"csrf": {csrf}, "type": {"xtream"}, "password": {"n3w"}}
 	if rec := ta.do("POST", path, change, c); rec.Code != http.StatusSeeOther {
 		t.Fatalf("change: status %d, %s", rec.Code, rec.Body)
 	}
 	if saved, _ = ta.st.SourceSettings(ctx, id); saved.URL != "http://provider.example:8080" || saved.Username != "viewer" ||
-		saved.Password != "n3w" || saved.MaxConnections != 0 {
+		saved.Password != "n3w" || saved.MaxConnections != 1 {
 		t.Errorf("after the change %+v", saved)
 	}
-	mustContain(t, "the list", ta.do("GET", "/admin/sources", nil, c).Body.String(),
-		"<dt>Streams at once</dt><dd>2, the account&#39;s limit</dd>")
+	mustContain(t, "no limit of its own", ta.do("POST", path, url.Values{"csrf": {csrf}, "max_connections": {"0"}}, c, hx...).Body.String(),
+		`<option value="0" selected>No limit of your own</option>`)
 
 	// A playlist source needs the whole login to become an Xtream one.
-	main := fmt.Sprintf("/admin/sources/%d", ta.sourceID("main"))
+	main := sourcePath(ta.sourceID("main"))
 	rec = ta.do("POST", main, sourceFormValues(csrf, "name", "main", "type", "xtream", "password", "x"), c, hx...)
 	mustContain(t, "half a login", rec.Body.String(), "Enter the server&#39;s address, the username and the password.")
 }
@@ -638,16 +735,17 @@ func TestSavedLoginStaysAtItsServer(t *testing.T) {
 	}
 }
 
-func TestSourceGuideOnTheCard(t *testing.T) {
+func TestSourceGuideOnItsPage(t *testing.T) {
+	inZone(t, "UTC")
 	ta := newTestAdmin(t)
 	c, _, _ := ta.withSources()
 	ctx := context.Background()
 	id := ta.sourceID("main")
-	mustContain(t, "no guide", ta.do("GET", "/admin/sources", nil, c).Body.String(), "<dt>Guide</dt><dd>None named</dd>")
+	mustContain(t, "no guide", ta.do("GET", sourcePath(id), nil, c).Body.String(), "None: its playlist names no guide")
 	if err := ta.st.SetListedGuide(ctx, id, "http://guide.example/epg.xml?key=s3cret"); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "named", ta.do("GET", "/admin/sources", nil, c).Body.String(), "<dt>Guide</dt><dd>Not read yet</dd>")
+	mustContain(t, "named", ta.do("GET", sourcePath(id), nil, c).Body.String(), `<th scope="row">Guide</th>`, "Not read yet", "Read its guide now")
 	gcs, err := ta.st.GuideChannels(ctx, id)
 	if err != nil || len(gcs) == 0 {
 		t.Fatalf("channels %+v, %v", gcs, err)
@@ -664,8 +762,8 @@ func TestSourceGuideOnTheCard(t *testing.T) {
 	if err := w.Commit(ctx, ta.clock.Add(-2*time.Hour), "hash"); err != nil {
 		t.Fatal(err)
 	}
-	body := ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "read", body, "<dt>Guide</dt><dd>2 channels, read 2 hours ago</dd>")
+	body := ta.do("GET", sourcePath(id), nil, c).Body.String()
+	mustContain(t, "read", body, "2 of the 4 channels", "Read "+whenText(ta.clock.Add(-2*time.Hour), ta.clock))
 	if strings.Contains(body, "s3cret") || strings.Contains(body, "guide.example") {
 		t.Error("the page shows the guide's address")
 	}
@@ -673,8 +771,8 @@ func TestSourceGuideOnTheCard(t *testing.T) {
 	if err := w.Abort(ctx, ta.clock, "hash", "the guide's server answered 403 Forbidden"); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "failed", ta.do("GET", "/admin/sources", nil, c).Body.String(),
-		"The last read of the guide failed: the guide&#39;s server answered 403 Forbidden", "<dd>2 channels, read just now</dd>")
+	mustContain(t, "failed", ta.do("GET", sourcePath(id), nil, c).Body.String(),
+		"Its last read failed: the guide&#39;s server answered 403 Forbidden", "2 of the 4 channels", "Tried "+whenText(ta.clock, ta.clock))
 	rec := ta.apiDo("GET", "sources", "", c)
 	var list struct{ Sources []apiSource }
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Sources) != 1 {
@@ -685,7 +783,7 @@ func TestSourceGuideOnTheCard(t *testing.T) {
 	}
 }
 
-func TestSourceLibraryOnTheCard(t *testing.T) {
+func TestSourceLibraryOnItsPage(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, csrf, _ := ta.withSources()
 	rec := ta.apiDo("POST", "sources", `{"name": "tv", "type": "xtream", "url": "http://provider.example:8080",
@@ -695,9 +793,9 @@ func TestSourceLibraryOnTheCard(t *testing.T) {
 		added.Films.Titles != 0 || added.Series == nil {
 		t.Fatalf("add: status %d, %s", rec.Code, rec.Body)
 	}
-	mustContain(t, "not read", ta.do("GET", "/admin/sources", nil, c).Body.String(),
-		"<dt>Films</dt><dd>Not read yet: Overscan reads them when a box first opens Movies.</dd>",
-		"<dt>Series</dt><dd>Not read yet: Overscan reads them when a box first opens Series.</dd>")
+	mustContain(t, "not read", ta.do("GET", sourcePath(added.ID), nil, c).Body.String(),
+		`<th scope="row">Films</th>`, "Overscan reads them when somebody first opens Movies on a TV.",
+		`<th scope="row">Series</th>`, "Overscan reads them when somebody first opens Series on a TV.")
 
 	ctx := context.Background()
 	if _, err := ta.st.ApplyLibrary(ctx, added.ID, store.KindMovie, nil, []store.LibraryTitle{
@@ -707,12 +805,10 @@ func TestSourceLibraryOnTheCard(t *testing.T) {
 	if err := ta.st.SetLibraryFailed(ctx, added.ID, store.KindSeries, ta.clock.Add(-5*time.Minute), "the server answered 503 Service Unavailable"); err != nil {
 		t.Fatal(err)
 	}
-	body := ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "read", body, "<dt>Films</dt><dd>2 films, read 3 hours ago</dd>",
-		"<dt>Series</dt><dd>The last read failed, 5 minutes ago: the server answered 503 Service Unavailable</dd>")
-	if strings.Count(body, "<dt>Films</dt>") != 1 {
-		t.Error("a playlist source shows films")
-	}
+	body := ta.do("GET", sourcePath(added.ID), nil, c).Body.String()
+	mustContain(t, "read", body, `<td class="take">All 2</td>`,
+		"The last read failed, 5 minutes ago: the server answered 503 Service Unavailable")
+	mustNotContain(t, "a playlist", ta.do("GET", sourcePath(ta.sourceID("main")), nil, c).Body.String(), `<th scope="row">Films</th>`)
 
 	rec = ta.apiDo("GET", "sources", "", c)
 	var list struct{ Sources []apiSource }
@@ -749,7 +845,7 @@ func TestJellyfinSourceForm(t *testing.T) {
 	ctx := context.Background()
 	hx := []string{"HX-Request", "true"}
 	const key = "0123456789abcdef"
-	body := ta.do("GET", "/admin/sources", nil, c).Body.String()
+	body := ta.do("GET", "/admin/sources/new", nil, c).Body.String()
 	mustContain(t, "the form", body, `<input type="radio" name="type" value="jellyfin">`, `name="jf_server"`,
 		`name="jf_key" type="password"`, `name="jf_user"`, `name="library_max_connections" type="number" min="0" max="1000" value="0"`)
 
@@ -777,29 +873,29 @@ func TestJellyfinSourceForm(t *testing.T) {
 	if err != nil || saved.Type != source.TypeJellyfin || saved.Password != key || saved.Username != "Anna" || saved.MaxConnections != 0 {
 		t.Fatalf("saved %+v, %v", saved, err)
 	}
-	body = ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the card", body, `<span class="badge">Jellyfin server</span>`, "Not checked yet", "Check now",
-		"<dt>Server</dt><dd>jellyfin.example:8096</dd>", "<dt>Last checked</dt>", "<dt>Streams at once</dt><dd>No limit</dd>",
-		"Not read yet: Overscan reads them when a box first opens Movies.",
+	path := sourcePath(id)
+	body = ta.do("GET", path, nil, c).Body.String()
+	mustContain(t, "its page", body, "A Jellyfin server.", "Check it now",
+		`<span class="line-name">Server</span><span class="line-text">jellyfin.example:8096</span>`, `<option value="0" selected>No limit</option>`,
+		"Overscan reads them when somebody first opens Movies on a TV.",
 		"Its films and series leave the boxes, with how far each profile got in them.")
-	card := body[strings.Index(body, `id="source-`+fmt.Sprint(id)+`"`):]
-	card = card[:strings.Index(card, "</section>")]
-	for _, absent := range []string{key, "<dt>Channels</dt>", "<dt>Guide</dt>", "<dt>Numbers</dt>", "New categories"} {
-		if strings.Contains(card, absent) {
-			t.Errorf("the card shows %q", absent)
-		}
-	}
+	mustNotContain(t, "its page", body, key, `<th scope="row">Channels</th>`, `<th scope="row">Guide</th>`, "Channel numbers", "A new category",
+		"Read it again", "Anna")
 
 	// The change page shows the user, never the key; leaving the key and
 	// address empty keeps them, and an empty user is every library.
-	path := fmt.Sprintf("/admin/sources/%d", id)
-	body = ta.do("GET", path, nil, c).Body.String()
+	body = ta.do("GET", path+"/login", nil, c).Body.String()
 	mustContain(t, "the change page", body, `name="jf_user" value="Anna"`, "Saved: jellyfin.example:8096.",
 		`placeholder="Leave empty to keep the saved key"`)
 	if strings.Contains(body, key) {
 		t.Error("the change page shows the key")
 	}
-	change := sourceFormValues(csrf, "name", "den", "type", "jellyfin", "jf_user", "", "library_max_connections", "2")
+	mustContain(t, "a line of its page", ta.do("POST", path, url.Values{"csrf": {csrf}, "library_max_connections": {"2"}}, c, hx...).Body.String(),
+		`<option value="2" selected>Up to 2 streams</option>`)
+	if saved, _ = ta.st.SourceSettings(ctx, id); saved.Username != "Anna" || saved.Password != key || saved.MaxConnections != 2 {
+		t.Errorf("after a line of its page %+v", saved)
+	}
+	change := url.Values{"csrf": {csrf}, "type": {"jellyfin"}, "jf_user": {""}}
 	if rec := ta.do("POST", path, change, c); rec.Code != http.StatusSeeOther {
 		t.Fatalf("change: status %d, %s", rec.Code, rec.Body)
 	}
@@ -816,13 +912,13 @@ func TestJellyfinSourceForm(t *testing.T) {
 
 	// Checking it now.
 	rec = ta.do("POST", path+"/refresh", url.Values{"csrf": {csrf}}, c, hx...)
-	mustContain(t, "a check", rec.Body.String(), "Checked den: the server answers, and takes the API key.")
+	mustContain(t, "a check", rec.Body.String(), "Checked it: the server answers, and takes the API key.")
 
 	// A playlist needs an address and a key to become a Jellyfin server.
-	main := fmt.Sprintf("/admin/sources/%d", ta.sourceID("main"))
+	main := sourcePath(ta.sourceID("main"))
 	rec = ta.do("POST", main, sourceFormValues(csrf, "name", "main", "type", "jellyfin", "jf_key", key), c, hx...)
 	mustContain(t, "no address", rec.Body.String(), "Enter the server&#39;s address and the API key.")
-	mustContain(t, "the hint", ta.do("GET", main, nil, c).Body.String(),
+	mustContain(t, "the hint", ta.do("GET", main+"/login", nil, c).Body.String(),
 		"A media server or a folder has no channels: this source's channels would leave your playlists.")
 }
 
@@ -872,7 +968,7 @@ func TestPlexSourceForm(t *testing.T) {
 	ctx := context.Background()
 	hx := []string{"HX-Request", "true"}
 	const token = "fictional-token"
-	body := ta.do("GET", "/admin/sources", nil, c).Body.String()
+	body := ta.do("GET", "/admin/sources/new", nil, c).Body.String()
 	mustContain(t, "the form", body, `<input type="radio" name="type" value="plex">`, `name="px_server"`,
 		`name="px_token" type="password"`)
 
@@ -897,21 +993,15 @@ func TestPlexSourceForm(t *testing.T) {
 	if err != nil || saved.Type != source.TypePlex || saved.Password != token || saved.Username != "" || saved.MaxConnections != 0 {
 		t.Fatalf("saved %+v, %v", saved, err)
 	}
-	body = ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the card", body, `<span class="badge">Plex server</span>`, "Not checked yet", "Check now",
-		"<dt>Server</dt><dd>plex.example:32400</dd>", "<dt>Streams at once</dt><dd>No limit</dd>",
+	path := sourcePath(id)
+	body = ta.do("GET", path, nil, c).Body.String()
+	mustContain(t, "its page", body, "A Plex server.", "Check it now",
+		`<span class="line-name">Server</span><span class="line-text">plex.example:32400</span>`, `<option value="0" selected>No limit</option>`,
 		"Its films and series leave the boxes, with how far each profile got in them.")
-	card := body[strings.Index(body, `id="source-`+fmt.Sprint(id)+`"`):]
-	card = card[:strings.Index(card, "</section>")]
-	for _, absent := range []string{token, "<dt>Channels</dt>", "<dt>Guide</dt>", "<dt>Numbers</dt>", "New categories"} {
-		if strings.Contains(card, absent) {
-			t.Errorf("the card shows %q", absent)
-		}
-	}
+	mustNotContain(t, "its page", body, token, `<th scope="row">Channels</th>`, `<th scope="row">Guide</th>`, "Channel numbers", "A new category")
 
 	// The change page never shows the token; leaving it empty keeps it.
-	path := fmt.Sprintf("/admin/sources/%d", id)
-	body = ta.do("GET", path, nil, c).Body.String()
+	body = ta.do("GET", path+"/login", nil, c).Body.String()
 	mustContain(t, "the change page", body, "Saved: plex.example:32400.", `placeholder="Leave empty to keep the saved token"`)
 	if strings.Contains(body, token) {
 		t.Error("the change page shows the token")
@@ -949,7 +1039,7 @@ func TestFolderSourceForm(t *testing.T) {
 	c, csrf, f := ta.withSources()
 	ctx := context.Background()
 	hx := []string{"HX-Request", "true"}
-	body := ta.do("GET", "/admin/sources", nil, c).Body.String()
+	body := ta.do("GET", "/admin/sources/new", nil, c).Body.String()
 	mustContain(t, "the form", body, `<input type="radio" name="type" value="folder">`, `name="folder_path"`,
 		"does not see folders under /home")
 
@@ -967,19 +1057,13 @@ func TestFolderSourceForm(t *testing.T) {
 		t.Fatalf("add: status %d, %s", rec.Code, rec.Body)
 	}
 	id := ta.sourceID("films")
-	body = ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the card", body, `<span class="badge">Folder</span>`, "<dt>Folder</dt><dd>Films</dd>", "Check now",
-		"<dt>Last checked</dt>", "<dt>Streams at once</dt><dd>No limit</dd>", "The folder and its files stay as they are.")
-	card := body[strings.Index(body, `id="source-`+fmt.Sprint(id)+`"`):]
-	card = card[:strings.Index(card, "</section>")]
-	for _, absent := range []string{"/srv/media", "<dt>Channels</dt>", "<dt>Guide</dt>", "New categories"} {
-		if strings.Contains(card, absent) {
-			t.Errorf("the card shows %q", absent)
-		}
-	}
+	path := sourcePath(id)
+	body = ta.do("GET", path, nil, c).Body.String()
+	mustContain(t, "its page", body, "A folder on this server.", `<span class="line-name">Folder</span><span class="line-text">Films</span>`, "Check it now",
+		`<a class="button quiet" href="/admin/movies">Look</a>`, "The folder and its files stay as they are.")
+	mustNotContain(t, "its page", body, "/srv/media", `<th scope="row">Channels</th>`, `<th scope="row">Guide</th>`, "A new category", "May reach")
 	// The change page keeps the saved folder when it is left empty.
-	path := fmt.Sprintf("/admin/sources/%d", id)
-	mustContain(t, "the change page", ta.do("GET", path, nil, c).Body.String(), "Saved: Films. Enter a new path only to change it.")
+	mustContain(t, "the change page", ta.do("GET", path+"/login", nil, c).Body.String(), "Change the folder of films", "Saved: Films. Enter a new path only to change it.")
 	change := sourceFormValues(csrf, "name", "films", "type", "folder", "library_max_connections", "3")
 	if rec := ta.do("POST", path, change, c); rec.Code != http.StatusSeeOther {
 		t.Fatalf("change: status %d, %s", rec.Code, rec.Body)
@@ -988,7 +1072,7 @@ func TestFolderSourceForm(t *testing.T) {
 		t.Errorf("after the change %+v", saved)
 	}
 	rec = ta.do("POST", path+"/refresh", url.Values{"csrf": {csrf}}, c, hx...)
-	mustContain(t, "a check", rec.Body.String(), "Checked films: Overscan can read the folder.")
+	mustContain(t, "a check", rec.Body.String(), "Checked it: Overscan can read the folder.")
 
 	// The API.
 	h := []string{csrfHeader, csrf}
@@ -1007,7 +1091,7 @@ func TestStalkerSourceForm(t *testing.T) {
 	c, csrf, f := ta.withSources()
 	ctx := context.Background()
 	hx := []string{"HX-Request", "true"}
-	body := ta.do("GET", "/admin/sources", nil, c).Body.String()
+	body := ta.do("GET", "/admin/sources/new", nil, c).Body.String()
 	mustContain(t, "the form", body, `<input type="radio" name="type" value="stalker">`, `name="portal"`, `name="mac"`,
 		`name="serial"`, `name="device_id"`, `name="device_id2"`, `name="signature"`, `name="model"`, `name="portal_login"`,
 		`name="portal_password" type="password"`, "Overscan uses only this one, and never tries others.")
@@ -1044,13 +1128,16 @@ func TestStalkerSourceForm(t *testing.T) {
 		time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	body = ta.do("GET", "/admin/sources", nil, c).Body.String()
-	mustContain(t, "the list", body, `<span class="badge">Stalker portal</span>`, "<dt>Portal</dt><dd>portal.example</dd>",
-		"<dd>Active until 12 Mar 2027</dd>", "In the portal's order", "<dt>Guide</dt><dd>Not read yet</dd>",
-		"<dt>Films</dt><dd>0 films read so far, a page at a time as boxes browse them; its categories read ",
-		"<dt>Series</dt><dd>Not read yet: Overscan reads them when a box first opens Series.</dd>")
-	path := fmt.Sprintf("/admin/sources/%d", id)
-	page := ta.do("GET", path, nil, c).Body.String()
+	if err := ta.st.SetRefreshResult(ctx, id, ta.clock, ""); err != nil {
+		t.Fatal(err)
+	}
+	path := sourcePath(id)
+	body = ta.do("GET", path, nil, c).Body.String()
+	mustContain(t, "its page", body, "A Stalker portal.", `<span class="line-name">Portal</span><span class="line-text">portal.example</span>`,
+		"The subscription is good until 12 March 2027.", "0 read so far", "A page at a time, as TVs browse them.",
+		"Overscan reads them when somebody first opens Series on a TV.")
+	mustNotContain(t, "its page", body, "Catch-up times")
+	page := ta.do("GET", path+"/login", nil, c).Body.String()
 	mustContain(t, "the change page", page, "Saved: portal.example. Enter only what changes",
 		`placeholder="Leave empty to keep the saved MAC address"`, `<input type="radio" name="type" value="stalker" checked>`,
 		"to clear a detail, enter the MAC address again")
@@ -1088,7 +1175,7 @@ func TestStalkerSourceForm(t *testing.T) {
 
 	// A playlist source needs the portal's address and the MAC address to
 	// become a portal.
-	main := fmt.Sprintf("/admin/sources/%d", ta.sourceID("main"))
+	main := sourcePath(ta.sourceID("main"))
 	rec = ta.do("POST", main, sourceFormValues(csrf, "name", "main", "type", "stalker", "mac", "00:1A:79:00:00:51"), c, hx...)
 	mustContain(t, "half a portal", rec.Body.String(), "Enter the portal&#39;s address and the box&#39;s MAC address.")
 	rec = ta.do("POST", "/admin/sources", sourceFormValues(csrf, "name", "two", "type", "stalker",

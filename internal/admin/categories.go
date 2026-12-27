@@ -93,21 +93,10 @@ type bringSummary struct {
 	OnlyTicked bool
 	Listed     int // the categories that its reads listed
 	Ticked     int
-}
-
-// Text says it, as the source's card does.
-func (b bringSummary) Text() string {
-	switch {
-	case !b.OnlyTicked:
-		return b.Kind.Tab + ": every category"
-	case b.Listed == 0:
-		return b.Kind.Tab + ": the ticked categories, once a read lists them"
-	}
-	word := "categories"
-	if b.Listed == 1 {
-		word = "category"
-	}
-	return fmt.Sprintf("%s: %s of %s %s", b.Kind.Tab, count(b.Ticked), count(b.Listed), word)
+	// In is how many categories the source brings, of its last read, and
+	// Items how many channels or titles that read listed in every one, -1
+	// if it did not say.
+	In, Items int
 }
 
 // sourceBrings returns what each source brings, by source, for the kinds
@@ -125,8 +114,11 @@ func (a *Admin) sourceBrings(ctx context.Context, srcs []store.Source) (map[int6
 	for _, src := range srcs {
 		for _, k := range sourceKinds(src) {
 			n := counts[src.ID][k.Kind]
-			out[src.ID] = append(out[src.ID], bringSummary{Kind: k, OnlyTicked: choices[src.ID][k.Kind].OnlyTicked,
-				Listed: n.Listed, Ticked: n.Ticked})
+			b := bringSummary{Kind: k, OnlyTicked: choices[src.ID][k.Kind].OnlyTicked, Listed: n.Listed, Ticked: n.Ticked, In: n.Now, Items: n.Items}
+			if b.OnlyTicked {
+				b.In = n.NowTicked
+			}
+			out[src.ID] = append(out[src.ID], b)
 		}
 	}
 	return out, nil
@@ -456,8 +448,8 @@ func (a *Admin) showCategories(w http.ResponseWriter, r *http.Request, s store.A
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "What "+src.Name+" brings · Sources", "sources", &s, data
-	a.render(w, r, status, "categories", v)
+	v.Title, v.Data = "What "+src.Name+" brings · Sources", data
+	a.showInSources(w, r, s, status, "categories", sourcePath(src.ID), v)
 }
 
 func (a *Admin) categoriesData(ctx context.Context, src store.Source, k categoryKind) (categoriesData, error) {

@@ -238,10 +238,14 @@ func (b *unhurriedBody) Read(p []byte) (int, error) {
 // parseUploadForm reads a form that may send a file, keeping what the file
 // sends beyond a little on disk rather than in memory.
 func (a *Admin) parseUploadForm(r *http.Request, k uploadKind) error {
-	if !isMultipart(r) || r.MultipartForm != nil {
+	if r.MultipartForm != nil {
 		return nil
 	}
-	err := r.ParseMultipartForm(maxFormBytes)
+	parse := r.ParseForm
+	if isMultipart(r) {
+		parse = func() error { return r.ParseMultipartForm(maxFormBytes) }
+	}
+	err := parse()
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):

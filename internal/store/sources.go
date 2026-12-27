@@ -82,7 +82,20 @@ type Source struct {
 	Account SourceAccount
 	// Guide is what the last read of the source's guide found (D51).
 	Guide GuideState
+	// Changed is the last change that a read found in its channels (D191).
+	Changed ListChange
 }
+
+// ListChange is the last change that a read found in what a source brings of
+// its channels, its films or its series; zero until a read after the first
+// finds one.
+type ListChange struct {
+	At   time.Time
+	New  int // those that it did not bring at the read before
+	Gone int // those that it no longer brings
+}
+
+func (c ListChange) any() bool { return c.New+c.Gone > 0 }
 
 // SourceAccount is what an Xtream server says about the account that a
 // source reads it with (D50).
@@ -122,6 +135,7 @@ const sourceSelect = `
 		s.numbers, s.catchup_zone, s.new_categories_hidden, s.guide_logos, s.poster_lookup, s.public_only, s.short_name, s.refreshed_at, s.refresh_error, ss.secret,
 		(SELECT count(*) FROM channels c WHERE c.source_id = s.id AND c.missing_since IS NULL),
 		s.account_status, s.account_expires, s.account_connections, s.account_time_zone,
+		s.changed_at, s.changed_new, s.changed_gone,
 		g.read_at, COALESCE(g.read_from, ''), COALESCE(g.read_error, ''), COALESCE(g.channels, 0),
 		COALESCE(g.programmes, 0), COALESCE(g.listed_url IS NOT NULL, 0)
 	FROM sources s LEFT JOIN source_secrets ss ON ss.source_id = s.id
@@ -132,11 +146,12 @@ const sourceSelect = `
 func (s *Store) scanSource(row rowScanner) (Source, []byte, error) {
 	var src Source
 	var seconds int64
-	var refreshed, expires, guideRead sql.NullString
+	var refreshed, expires, guideRead, changed sql.NullString
 	var sealed []byte
 	if err := row.Scan(&src.ID, &src.Name, &src.Type, &src.Host, &src.UserAgent, &src.Enabled, &src.MaxConnections,
 		&seconds, &src.Numbers, &src.CatchupZone, &src.NewCategoriesHidden, &src.GuideLogos, &src.PosterLookup, &src.PublicOnly, &src.ShortName, &refreshed, &src.RefreshError, &sealed, &src.Channels,
 		&src.Account.Status, &expires, &src.Account.MaxConnections, &src.Account.TimeZone,
+		&changed, &src.Changed.New, &src.Changed.Gone,
 		&guideRead, &src.Guide.ReadFrom, &src.Guide.Error, &src.Guide.Channels, &src.Guide.Programmes,
 		&src.Guide.Listed); err != nil {
 		return Source{}, nil, err
@@ -146,7 +161,7 @@ func (s *Store) scanSource(row rowScanner) (Source, []byte, error) {
 	for _, t := range []struct {
 		text sql.NullString
 		to   *time.Time
-	}{{refreshed, &src.RefreshedAt}, {expires, &src.Account.ExpiresAt}, {guideRead, &src.Guide.ReadAt}} {
+	}{{refreshed, &src.RefreshedAt}, {expires, &src.Account.ExpiresAt}, {guideRead, &src.Guide.ReadAt}, {changed, &src.Changed.At}} {
 		if t.text.Valid {
 			v, err := parseTime(t.text.String)
 			if err != nil {
@@ -566,6 +581,33 @@ func (s *Store) SetRefreshResult(ctx context.Context, sourceID int64, at time.Ti
 		return fmt.Errorf("store: source %d: %w", sourceID, err)
 	}
 	return nil
+}
+
+// SourceUse is what a source does for the channels that devices see.
+type SourceUse struct {
+	Plays int // its channels that some lineup shows
+	Backs int // the channels of other sources in whose place one of its own plays (D109)
+	Logos int // its channels that it gives a logo, of those that it lists
+}
+
+// SourceUse returns what a source does for the channels that devices see. A
+// channel that several lineups show counts once.
+func (s *Store) SourceUse(ctx context.Context, sourceID int64) (SourceUse, error) {
+	var u SourceUse
+	err := s.db.QueryRowContext(ctx, `
+		SELECT
+			(SELECT count(DISTINCT c.id)`+lineupEntryJoins+` WHERE c.source_id = ?1 AND `+seenEntry+`),
+			(SELECT count(DISTINCT c.id)`+lineupEntryJoins+`
+				JOIN (SELECT entry_id, channel_id FROM lineup_entry_backups
+					UNION ALL SELECT entry_id, channel_id FROM lineup_entry_rule_backups) b ON b.entry_id = e.id
+				JOIN channels bc ON bc.id = b.channel_id
+				WHERE bc.source_id = ?1 AND bc.missing_since IS NULL AND c.source_id <> ?1 AND `+seenEntry+`),
+			(SELECT count(*) FROM channels WHERE source_id = ?1 AND missing_since IS NULL AND logo <> '')`,
+		sourceID).Scan(&u.Plays, &u.Backs, &u.Logos)
+	if err != nil {
+		return SourceUse{}, fmt.Errorf("store: what source %d is used for: %w", sourceID, err)
+	}
+	return u, nil
 }
 
 // ImportOutcome is what ImportSources did with a source.

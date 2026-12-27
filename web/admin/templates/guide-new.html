@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Adding a guide of the household's own (D191). */}}
+{{define "content"}}
+{{- $f := .Data}}
+{{template "sources-choice" .Side}}
+<div class="page-top"><h1>Add a source</h1></div>
+{{template "source-ways" "/admin/guides/new"}}
+{{template "alerts" .}}
+{{- if $f.Full}}
+<p>There are as many guides as Overscan reads. Remove one before you add another.</p>
+{{- else}}
+<p class="lead">It gives programmes to the channels whose own source gives them none. Overscan finds each by its guide ID or its name, and reads the guide as soon as it is added.</p>
+<form method="post" action="/admin/guides" enctype="multipart/form-data" hx-post="/admin/guides" hx-encoding="multipart/form-data" class="source-form">
+  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+  <div class="form-grid">
+    <div class="field">
+      <label for="guide-name">Name</label>
+      <input id="guide-name" name="name" value="{{$f.Settings.Name}}" maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" required spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="Such as extra">
+      <p class="hint">Lower-case letters, digits, hyphens and underscores. The log names the guide by it.</p>
+    </div>
+    <div class="field">
+      <label for="guide-address">Address</label>
+      <input id="guide-address" name="address" value="{{if not $f.UsesUpload}}{{$f.Settings.Address}}{{end}}" maxlength="4096" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="http://guide.example/guide.xml.gz">
+      <p class="hint">An http or https address of an XMLTV guide, gzip or not, or the absolute path of a guide's file on this server.</p>
+    </div>
+    <div class="field">
+      <label for="guide-file">Or upload a guide's file</label>
+      <input id="guide-file" name="guide_file" type="file" accept=".xml,.gz,.xmltv,application/xml,text/xml,application/gzip">
+      {{- if $f.Upload}}
+      <input type="hidden" name="guide_upload" value="{{$f.Upload.Token}}">
+      {{- end}}
+      <p class="hint">
+        {{- if $f.Upload}}Uploaded: {{$f.Upload.Name}}, {{$f.Upload.SizeText}}. Adding the guide uses it, unless you enter an address; choose another file to replace it.
+        {{- else}}An XMLTV file, .xml or gzipped .xml.gz, up to 256 MB. Overscan keeps a copy in its data folder.{{end}}</p>
+    </div>
+    <div class="field">
+      <label for="guide-logos">Its logos</label>
+      <select id="guide-logos" name="logos">
+        {{- $l := $f.Settings.Logos}}
+        <option value="fill"{{if or (eq $l "fill") (eq $l "")}} selected{{end}}>Where a channel has none that loads</option>
+        <option value="first"{{if eq $l "first"}} selected{{end}}>Before the channel's own</option>
+        <option value="none"{{if eq $l "none"}} selected{{end}}>Never</option>
+      </select>
+      <p class="hint">The icons that the guide gives its channels, as logos of the channels that it fills.</p>
+    </div>
+  </div>
+  <details class="more-about"{{if or $f.Settings.UserAgent $f.Settings.PublicOnly}} open{{end}}>
+    <summary>More about how it is read</summary>
+    <div class="form-grid">
+      <div class="field">
+        <label for="guide-agent">User agent <span class="muted">(optional)</span></label>
+        <input id="guide-agent" name="user_agent" value="{{$f.Settings.UserAgent}}" maxlength="200" spellcheck="false" autocomplete="off">
+        <p class="hint">For a guide's server that expects a particular player. Leave it empty for Overscan's own.</p>
+      </div>
+      <div class="field wide">
+        <label class="check"><input type="checkbox" name="public_only" value="1"{{if $f.Settings.PublicOnly}} checked{{end}}> Public addresses only</label>
+        <p class="hint">Overscan then refuses every address of this guide that is on your own networks: private, loopback and link-local ones, wherever its address leads. For a guide on the internet; leave it off for one on a server in your home.</p>
+      </div>
+    </div>
+  </details>
+  <div class="form-buttons">
+    <button type="submit" class="primary">Add</button>
+  </div>
+</form>
+{{- end}}
+{{end}}

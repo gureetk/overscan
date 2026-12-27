@@ -86,7 +86,7 @@ func TestGuideChoicePages(t *testing.T) {
 	// The list, without a guide first: Charlie and Delta, with
 	// suggestions for Charlie.
 	body := ta.do("GET", "/admin/guides/channels", nil, c).Body.String()
-	mustContain(t, "the list", body, "<h1>Channels and their guides</h1>", `title="Channels without a guide">No guide <span class="count quiet">2</span>`,
+	mustContain(t, "the list", body, "<h1>Find channels their guide</h1>", `title="Channels without a guide">No guide <span class="count quiet">2</span>`,
 		"By name <span class=\"count quiet\">1</span>", "Charlie", "Delta", "Use Other", "Use Alpha", "the guide of main&#39;s channel",
 		`href="/admin/guides/channels/`+fmt.Sprint(chans["Charlie"])+`?back=%2fadmin%2fguides%2fchannels%3fshow%3dwithout"`)
 	if strings.Contains(body, ">Alpha</span>") || strings.Contains(body, "s3cret") {

@@ -1,0 +1,185 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* A source's page (D191): how its last read went, what it brings and what
+     that read changed, and how it is read. Each line saves itself. */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{- $at := printf "/admin/sources/%d" $d.ID}}
+{{template "sources-choice" .Side}}
+<div class="page-top">
+  <h1>{{$d.Name}}</h1>
+  <div class="row-buttons">
+    {{- if not $d.Enabled}}
+    {{template "source-act" (dict "At" (printf "%s/on" $at) "CSRF" $csrf "Label" "Turn it on" "Primary" true)}}
+    {{- else if not (or $d.AddressLocked $d.AddressMissing)}}
+    {{template "source-act" (dict "At" (printf "%s/refresh" $at) "CSRF" $csrf "Label" (or (and $d.LibraryOnly "Check it now") "Read it now") "Busy" true)}}
+    {{- end}}
+    <details class="popover right">
+      <summary class="button quiet icon" aria-label="Rename {{$d.Name}}, turn it off or delete it" title="More">{{template "i-more"}}</summary>
+      <div class="menu form-menu">
+        <form method="post" action="{{$at}}" hx-post="{{$at}}" class="row-form">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <input name="name" value="{{$d.Name}}" maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" title="Lower-case letters, digits, hyphens and underscores" aria-label="New name of {{$d.Name}}" required spellcheck="false" autocapitalize="none" autocomplete="off">
+          <button type="submit">Rename</button>
+        </form>
+        <hr>
+        {{- if and (not $d.LibraryOnly) $d.Enabled $d.Listing.HasGuide}}
+        {{template "source-act" (dict "At" (printf "/admin/guides/sources/%d/read" $d.ID) "CSRF" $csrf "Label" "Read its guide now" "Menu" true)}}
+        {{- end}}
+        {{- if and (not $d.LibraryOnly) $d.Others $d.Channels}}
+        <a class="button quiet" href="{{$at}}/move">Move its channels to another source</a>
+        {{- end}}
+        {{- if $d.Enabled}}
+        {{template "source-act" (dict "At" (printf "%s/off" $at) "CSRF" $csrf "Label" "Turn it off" "Menu" true)}}
+        {{- end}}
+        {{template "source-act" (dict "At" (printf "%s/delete" $at) "CSRF" $csrf "Label" "Delete it" "Danger" true "Confirm" $d.DeleteQuestion)}}
+      </div>
+    </details>
+  </div>
+</div>
+{{template "part-alerts" (dict "V" . "Part" "")}}
+<div id="source-state" data-poll hx-get="{{$at}}" hx-trigger="{{$d.Poll}}" hx-target="#source-state" hx-select="#source-state" hx-swap="outerHTML" hx-select-oob="#side-sources,#refresh-text">
+<p class="lead">{{$d.KindText}}. {{$d.ReadText}}</p>
+{{- if $d.AddressLocked}}
+<div class="alert error with-buttons"><p>What was saved to read it was encrypted with another key file, so Overscan cannot open it.</p><a class="button" href="{{$at}}/login">Enter it again</a></div>
+{{- else if $d.AddressMissing}}
+<div class="alert error with-buttons"><p>Nothing is saved that says where to read it.</p><a class="button" href="{{$at}}/login">Enter it</a></div>
+{{- end}}
+{{- with $d.FailText}}
+<p class="alert error">{{.}}</p>
+{{- end}}
+{{- with $d.EndTitle}}
+<div class="alert error with-buttons">
+  <p><strong>{{.}}.</strong> {{$d.EndText}}</p>
+  <a class="button" href="{{$at}}/login">Change the login</a>
+  {{- if and $d.Others $d.Channels}}
+  <a class="button" href="{{$at}}/move">Move its channels to another source</a>
+  {{- end}}
+</div>
+{{- end}}
+{{- if $d.ChooseFirst}}
+<div class="alert notice with-buttons"><p>It brings nothing yet: choose which of its categories you want.</p><a class="button primary" href="{{$at}}/categories">Choose categories</a></div>
+{{- end}}
+{{- with $d.Rows}}
+<h2>What it brings</h2>
+<table class="list brings-list">
+  <thead><tr><th>Kind</th><th>You take</th><th>Last change</th><th><span class="sr">Choose</span></th></tr></thead>
+  <tbody>
+  {{- range .}}
+    <tr>
+      <th scope="row">{{.Name}}</th>
+      <td class="take">{{.Text}}{{if .Note}}<span class="note{{if .Bad}} bad{{end}}">{{.Note}}</span>{{end}}</td>
+      <td class="last">{{.Last}}</td>
+      <td class="right">{{if .Link}}<a class="button quiet" href="{{.Link}}">{{.Open}}</a>{{end}}</td>
+    </tr>
+  {{- end}}
+  </tbody>
+</table>
+{{- end}}
+</div>
+
+<section class="lines source-lines" aria-labelledby="how-title">
+  <h2 id="how-title">How it is read</h2>
+  {{template "part-alerts" (dict "V" . "Part" "how")}}
+  {{- if not $d.LibraryOnly}}
+  <form method="post" action="{{$at}}" hx-post="{{$at}}" hx-trigger="change" class="line">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label for="refresh">Read it again</label>
+    <div><select id="refresh" name="refresh" aria-describedby="refresh-text">
+      {{- range $d.RefreshChoices}}<option value="{{.Seconds}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>{{template "save-without"}}
+    <p class="note" id="refresh-text">{{$d.NextText}}</p></div>
+  </form>
+  {{- end}}
+  {{- $limit := or (and $d.LibraryOnly "library_max_connections") "max_connections"}}
+  <form method="post" action="{{$at}}" hx-post="{{$at}}" hx-trigger="change" class="line">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label for="limit">Streams at once</label>
+    <div><select id="limit" name="{{$limit}}" aria-describedby="limit-text">
+      <option value="0"{{if eq $d.MaxConnections 0}} selected{{end}}>No limit{{if $d.Account.MaxConnections}} of your own{{end}}</option>
+      {{- range $d.LimitChoices}}<option value="{{.}}"{{if eq . $d.MaxConnections}} selected{{end}}>{{if eq . 1}}1 stream{{else}}Up to {{.}} streams{{end}}</option>{{end}}
+    </select>{{template "save-without"}}
+    <p class="note" id="limit-text">{{$d.LimitText}}</p></div>
+  </form>
+  {{- if not $d.LibraryOnly}}
+  <form method="post" action="{{$at}}/new-category" hx-post="{{$at}}/new-category" hx-trigger="change" class="line">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label for="new-category">A new category</label>
+    <div><select id="new-category" name="new_category" aria-describedby="new-category-text">
+      <option value="shown"{{if eq $d.NewCategory "shown"}} selected{{end}}>Take it, and show it</option>
+      <option value="hidden"{{if eq $d.NewCategory "hidden"}} selected{{end}}>Take it, hidden</option>
+      <option value="out"{{if eq $d.NewCategory "out"}} selected{{end}}>Leave it out</option>
+    </select>{{template "save-without"}}
+    <p class="note" id="new-category-text">What becomes of a category of channels that it adds later.</p></div>
+  </form>
+  {{- end}}
+  <div class="line"><span class="line-name">{{$d.AddressName}}</span><span class="line-text">{{if or $d.AddressLocked $d.AddressMissing}}<span class="muted">Not known</span>{{else}}{{$d.HostText}}{{end}}</span><a class="change" href="{{$at}}/login">Change</a></div>
+  <details class="more-about" id="more-about" data-keep-open{{if $d.MoreOpen}} open{{end}}>
+    <summary>More about this source</summary>
+    {{- if not $d.LibraryOnly}}
+    <form method="post" action="{{$at}}/short-name" hx-post="{{$at}}/short-name" class="line has-button">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="short-name">Short name</label>
+      <div><input id="short-name" name="short_name" maxlength="20" value="{{$d.Typed.Value "short_name" $d.ShortName}}" placeholder="{{$d.Name}}" aria-describedby="short-name-text"><button type="submit">Save</button>
+      <p class="note" id="short-name-text">What a category puts before the names of its channels, where you ask it to.</p></div>
+    </form>
+    <form method="post" action="{{$at}}" hx-post="{{$at}}" hx-trigger="change" class="line">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="numbers">Channel numbers</label>
+      <div><select id="numbers" name="numbers" aria-describedby="numbers-text">
+        <option value="playlist"{{if eq $d.Numbers "playlist"}} selected{{end}}>In its order: 1, 2, 3 and on</option>
+        <option value="provider"{{if eq $d.Numbers "provider"}} selected{{end}}>Its own, where it gives any</option>
+      </select>{{template "save-without"}}
+      <p class="note" id="numbers-text">A change numbers its channels again. Numbers that you set in a playlist stay.</p></div>
+    </form>
+    <form method="post" action="{{$at}}/guide-logos" hx-post="{{$at}}/guide-logos" hx-trigger="change" class="line">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="guide-logos">Its guide's logos</label>
+      <div><select id="guide-logos" name="guide_logos">
+        <option value="fill"{{if eq $d.GuideLogos "fill"}} selected{{end}}>Where a channel has none that loads</option>
+        <option value="first"{{if eq $d.GuideLogos "first"}} selected{{end}}>Before the channel's own</option>
+        <option value="none"{{if eq $d.GuideLogos "none"}} selected{{end}}>Never</option>
+      </select>{{template "save-without"}}</div>
+    </form>
+    {{- end}}
+    {{- if $d.IsXtream}}
+    <form method="post" action="{{$at}}/posters" hx-post="{{$at}}/posters" hx-trigger="change" class="line">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="posters">Missing posters</label>
+      <div><select id="posters" name="posters" aria-describedby="posters-text">
+        <option value="0"{{if not $d.PosterLookup}} selected{{end}}>Look one up when somebody opens its title</option>
+        <option value="1"{{if $d.PosterLookup}} selected{{end}}>Look them up in the background</option>
+      </select>{{template "save-without"}}
+      <p class="note" id="posters-text">{{if $d.PosterLookup}}{{$d.PostersLine}}{{else}}In the background, Overscan asks its server about one title every 2 seconds. Some providers may not like that.{{end}}</p></div>
+    </form>
+    {{- end}}
+    {{- if $d.HasCatchupZone}}
+    <form method="post" action="{{$at}}" hx-post="{{$at}}" class="line has-button">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="catchup-zone">Catch-up times</label>
+      <div><input id="catchup-zone" name="catchup_zone" value="{{$d.Typed.Value "catchup_zone" $d.CatchupZone}}" maxlength="64" spellcheck="false" autocomplete="off" placeholder="{{if $d.IsXtream}}The server's own time zone{{else}}UTC{{end}}" aria-describedby="catchup-zone-text"><button type="submit">Save</button>
+      <p class="note" id="catchup-zone-text">Set a time zone, such as Europe/London, only if past programmes start at the wrong time.</p></div>
+    </form>
+    {{- end}}
+    {{- if not $d.LibraryOnly}}
+    <form method="post" action="{{$at}}" hx-post="{{$at}}" class="line has-button">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="user-agent">Calls itself</label>
+      <div><input id="user-agent" name="user_agent" value="{{$d.Typed.Value "user_agent" $d.UserAgent}}" maxlength="200" spellcheck="false" autocomplete="off" placeholder="Overscan" aria-describedby="user-agent-text"><button type="submit">Save</button>
+      <p class="note" id="user-agent-text">The user agent that Overscan sends, for a provider that expects a certain player.</p></div>
+    </form>
+    {{- end}}
+    {{- if ne $d.Type "folder"}}
+    <form method="post" action="{{$at}}" hx-post="{{$at}}" hx-trigger="change" class="line">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="reach">May reach</label>
+      <div><select id="reach" name="public_only" aria-describedby="reach-text">
+        <option value="0"{{if not $d.PublicOnly}} selected{{end}}>Any address, your own network's too</option>
+        <option value="1"{{if $d.PublicOnly}} selected{{end}}>Public addresses only</option>
+      </select>{{template "save-without"}}
+      <p class="note" id="reach-text">With public addresses only, nothing that it lists can lead Overscan to a device in your home.</p></div>
+    </form>
+    {{- end}}
+  </details>
+</section>
+{{end}}

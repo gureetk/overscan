@@ -142,7 +142,9 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/messages/{id}/{action}", a.page(a.messageAction))
 	mux.Handle("GET /admin/sources", a.page(a.sourcesPage))
 	mux.Handle("POST /admin/sources", a.pageWithin(a.uploadForm(), a.addSourceForm))
-	mux.Handle("GET /admin/sources/{id}", a.page(a.sourcePage))
+	mux.Handle("GET /admin/sources/new", a.page(a.newSourcePage))
+	mux.Handle("GET /admin/sources/{id}", a.page(a.sourcePageAt))
+	mux.Handle("GET /admin/sources/{id}/login", a.page(a.sourceLoginPage))
 	mux.Handle("POST /admin/sources/{id}", a.pageWithin(a.uploadForm(), a.saveSourceForm))
 	mux.Handle("GET /admin/sources/{id}/categories", a.page(a.categoriesPage))
 	// A source's categories can run to a thousand, each sent with the form.
@@ -166,11 +168,13 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/guides/channels", a.page(a.guideChannelsPage))
 	mux.Handle("GET /admin/guides/channels/{id}", a.page(a.guideChoicePage))
 	mux.Handle("POST /admin/guides/channels/{id}", a.page(a.chooseGuideForm))
-	mux.Handle("GET /admin/guides/{id}", a.page(a.guidePage))
+	mux.Handle("GET /admin/guides/new", a.page(a.newGuidePage))
+	mux.Handle("GET /admin/guides/{id}", a.page(a.guidePageAt))
 	mux.Handle("POST /admin/guides/{id}", a.pageWithin(a.uploadForm(), a.saveGuideForm))
 	mux.Handle("POST /admin/guides/{id}/{action}", a.page(a.guideAction))
 	mux.Handle("POST /admin/guides/sources/{id}/{action}", a.page(a.sourceGuideAction))
 	mux.Handle("GET /admin/logos", a.page(a.logosPage))
+	mux.Handle("GET /admin/logos/new", a.page(a.newPackPage))
 	mux.Handle("GET /admin/logos/channels", a.page(a.logoChannelsPage))
 	mux.Handle("GET /admin/logos/channels/{id}", a.page(a.logoChoicePage))
 	mux.Handle("POST /admin/logos/channels/{id}", a.page(a.chooseLogoForm))
@@ -180,7 +184,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/logos/channel/{id}/{key}", a.page(a.channelLogo))
 	mux.Handle("POST /admin/logos/source", a.page(a.logoSourceForm))
 	mux.Handle("POST /admin/logos/packs", a.pageWithin(a.uploadForm(), a.addPackForm))
-	mux.Handle("GET /admin/logos/packs/{id}", a.page(a.packPage))
+	mux.Handle("GET /admin/logos/packs/{id}", a.page(a.packPageAt))
 	mux.Handle("POST /admin/logos/packs/{id}", a.pageWithin(a.uploadForm(), a.savePackForm))
 	mux.Handle("POST /admin/logos/packs/{id}/{action}", a.page(a.packAction))
 	mux.Handle("GET /admin/lineup", a.page(a.lineupRoute(a.lineupPage)))
@@ -287,13 +291,16 @@ type view struct {
 	Error   string // what went wrong with the last action
 	Notice  string // what the last action did
 	Data    any    // the page's own
+	Side    any    // the list at the side, for the tabs whose pages all have the same
 	Pending int    // devices waiting for approval, for the People tab
 	Uptime  string // how long the server has run
 }
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "lineup-new", "groups", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "settings", "recordings", "transcoding",
+var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "lineup-new", "groups", "rules", "library",
+	"source", "source-new", "source-login", "guides", "guide", "guide-new", "guide-channels", "logos", "pack", "pack-new", "logo-channels", "move", "categories",
+	"group-categories", "names", "capture", "settings", "recordings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
@@ -302,6 +309,10 @@ var pageParts = map[string][]string{"library": {"replace-form"},
 	"names": {"channels-side"}, "group-categories": {"channels-side"}, "own-channels": {"channels-side"},
 	"person": {"people-side", "people-parts"}, "person-new": {"people-side"}, "device-new": {"people-side", "people-parts"}, "devices-away": {"people-side"},
 	"messages": {"people-side"}, "apps": {"people-side"}, "own-channel": {"channels-side", "own-parts"}, "own-block": {"channels-side", "own-parts"},
+	"source": {"sources-side"}, "source-new": {"sources-side", "source-form"}, "source-login": {"sources-side", "source-form"},
+	"guides": {"sources-side"}, "guide": {"sources-side"}, "guide-new": {"sources-side"}, "guide-channels": {"sources-side"},
+	"logos": {"sources-side"}, "pack": {"sources-side"}, "pack-new": {"sources-side"}, "logo-channels": {"sources-side"},
+	"move": {"sources-side"}, "categories": {"sources-side"},
 	"settings": {"settings-side"}, "transcoding": {"settings-side"}, "capture": {"settings-side"}, "password": {"settings-side"}}
 
 func (a *Admin) parsePages() map[string]*template.Template {

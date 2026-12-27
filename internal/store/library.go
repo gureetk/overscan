@@ -225,6 +225,11 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		cats[c.Key] = id
 	}
 
+	var before int // what the read before this one listed
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM titles WHERE source_id = ? AND kind = ? AND missing_since IS NULL",
+		sourceID, kind).Scan(&before); err != nil {
+		return fail(err)
+	}
 	ids, err := idsByKey(ctx, tx, "SELECT source_key, id FROM titles WHERE source_id = ? AND kind = ?", sourceID, kind)
 	if err != nil {
 		return fail(err)
@@ -295,6 +300,13 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 	}
 	if ch.Missing, err = rowsAffected(res); err != nil {
 		return fail(err)
+	}
+	if change := (ListChange{New: len(listed) - before + ch.Missing, Gone: ch.Missing}); len(ids) > 0 && change.any() {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE library_reads SET changed_at = ?, changed_new = ?, changed_gone = ? WHERE source_id = ? AND kind = ?`,
+			when, change.New, change.Gone, sourceID, kind); err != nil {
+			return fail(err)
+		}
 	}
 	res, err = tx.ExecContext(ctx, `
 		DELETE FROM titles
@@ -421,13 +433,16 @@ type LibraryRead struct {
 	TriedAt  time.Time // when the last read ended; zero if none has
 	Error    string    // why the last read failed, "" if it worked
 	Titles   int       // what the last read that worked listed
+	// Changed is the last change that a read found in them (D191).
+	Changed ListChange
 }
 
 // LibraryReads returns what the reads of every source's films and series
 // did, by source and kind. A source and kind never read have no entry.
 func (s *Store) LibraryReads(ctx context.Context) ([]LibraryRead, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT source_id, kind, read_at, tried_at, read_error, titles FROM library_reads ORDER BY source_id, kind`)
+		SELECT source_id, kind, read_at, tried_at, read_error, titles, changed_at, changed_new, changed_gone
+		FROM library_reads ORDER BY source_id, kind`)
 	if err != nil {
 		return nil, fmt.Errorf("store: library reads: %w", err)
 	}
@@ -435,14 +450,15 @@ func (s *Store) LibraryReads(ctx context.Context) ([]LibraryRead, error) {
 	var out []LibraryRead
 	for rows.Next() {
 		var r LibraryRead
-		var readAt, triedAt sql.NullString
-		if err := rows.Scan(&r.SourceID, &r.Kind, &readAt, &triedAt, &r.Error, &r.Titles); err != nil {
+		var readAt, triedAt, changed sql.NullString
+		if err := rows.Scan(&r.SourceID, &r.Kind, &readAt, &triedAt, &r.Error, &r.Titles,
+			&changed, &r.Changed.New, &r.Changed.Gone); err != nil {
 			return nil, fmt.Errorf("store: library reads: %w", err)
 		}
 		for _, t := range []struct {
 			text sql.NullString
 			to   *time.Time
-		}{{readAt, &r.ReadAt}, {triedAt, &r.TriedAt}} {
+		}{{readAt, &r.ReadAt}, {triedAt, &r.TriedAt}, {changed, &r.Changed.At}} {
 			if t.text.Valid {
 				v, err := parseTime(t.text.String)
 				if err != nil {

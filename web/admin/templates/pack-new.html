@@ -1,0 +1,44 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Adding a logo pack (D191). */}}
+{{define "content"}}
+{{- $f := .Data}}
+{{template "sources-choice" .Side}}
+<div class="page-top"><h1>Add a source</h1></div>
+{{template "source-ways" "/admin/logos/new"}}
+{{template "alerts" .}}
+{{- if $f.Full}}
+<p>There are as many logo packs as Overscan keeps. Delete one before you add another.</p>
+{{- else}}
+<p class="lead">A ZIP of pictures named after their channels, with the country's two letters at the end or in a folder of that country: <code>example-one-uk.png</code>, or <code>united-kingdom/example-one.png</code>. A picture named by a channel's guide ID, such as <code>ExampleOne.uk.png</code>, fits it best.</p>
+<form method="post" action="/admin/logos/packs" enctype="multipart/form-data" hx-post="/admin/logos/packs" hx-encoding="multipart/form-data" class="source-form">
+  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+  <div class="form-grid">
+    <div class="field">
+      <label for="pack-file">ZIP file</label>
+      <input id="pack-file" name="pack_file" type="file" accept=".zip,application/zip,application/x-zip-compressed"{{if not $f.Upload}} required{{end}}>
+      {{- if $f.Upload}}
+      <input type="hidden" name="pack_upload" value="{{$f.Upload.Token}}">
+      {{- end}}
+      <p class="hint">
+        {{- if $f.Upload}}Uploaded: {{$f.Upload.Name}}, {{$f.Upload.SizeText}}. Adding the pack uses it; choose another file to replace it.
+        {{- else}}Up to 256 MB, with PNG, JPEG, GIF or WebP pictures in it. SVG pictures are left out, since boxes cannot show them.{{end}}</p>
+    </div>
+    <div class="field">
+      <label for="pack-name">Name <span class="muted">(optional)</span></label>
+      <input id="pack-name" name="name" value="{{$f.Name}}" maxlength="60" spellcheck="false" autocomplete="off">
+      <p class="hint">Leave it empty for its file's name.</p>
+    </div>
+    <div class="field">
+      <label for="pack-first">Which logo wins, for every channel</label>
+      <select id="pack-first" name="first">
+        {{- range $f.Choices}}<option value="{{.Value}}"{{if .Chosen}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      <p class="hint">A channel without a logo of that kind takes the next.</p>
+    </div>
+  </div>
+  <div class="form-buttons">
+    <button type="submit" class="primary">Add</button>
+  </div>
+</form>
+{{- end}}
+{{end}}

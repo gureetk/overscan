@@ -1,165 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-{{define "content"}}
-<div id="sources-main">
-{{- if .Data.Editing}}
-<p class="crumbs"><a href="/admin/sources">Sources</a></p>
-<div class="page-head">
-  <div>
-    <h1>Change {{.Data.Form.Settings.Name}}</h1>
-    <p class="lead">How Overscan reads this source. Its address and login stay encrypted, and the admin shows only where they point; leave them empty to keep them.</p>
-  </div>
-</div>
-{{template "alerts" .}}
-<section class="card form-card">{{template "source-form" .}}</section>
-{{- else}}
-<div class="page-head">
-  <div>
-    <h1>Sources</h1>
-    <p class="lead">Where the channels, films and series come from. Overscan reads each source's channels on its schedule, and the films and series of an Xtream, a Jellyfin or a Plex server, of a folder or of a Stalker portal when a box asks for them. An address, a login, an API key, a token or a box's MAC address can open your accounts, so Overscan keeps them encrypted and shows only where they point.</p>
-  </div>
-  <a class="button primary" href="#add-source">{{template "i-plus"}}Add a source</a>
-</div>
-{{template "alerts" .}}
-{{- range .Data.Sources}}
-{{template "source-card" (dict "S" . "CSRF" $.Session.CSRFToken)}}
-{{- else}}
-<section class="card"><p class="empty">No sources yet. Add one below: the address of an M3U playlist or a playlist file to upload, an Xtream server's address and login, a Stalker portal's address and the MAC address of the box it knows, a Jellyfin server's address and API key, a Plex server's address and token, or a folder of films and series on this server.</p></section>
-{{- end}}
-<section class="card form-card" id="add-source" aria-labelledby="add-title">
-  <h2 id="add-title">Add a source</h2>
-  <p class="hint">Test it first: Overscan reads it once and says what it found, without saving it.</p>
-  {{template "source-form" .}}
-</section>
-{{- end}}
-</div>
-{{end}}
-
-{{define "source-card"}}
-<section class="card source{{if not .S.Enabled}} is-off{{end}}" id="source-{{.S.ID}}" aria-labelledby="source-{{.S.ID}}-name">
-  <div class="source-head">
-    <h2 id="source-{{.S.ID}}-name">{{.S.Name}}</h2>
-    <span class="badge">{{.S.Kind}}</span>
-    {{- if not .S.Enabled}}
-    <span class="state-line"><i class="dot off" aria-hidden="true"></i>Off</span>
-    {{- else if .S.AddressLocked}}
-    <span class="state-line bad"><i class="dot bad" aria-hidden="true"></i>Enter its address again</span>
-    {{- else if .S.AddressMissing}}
-    <span class="state-line bad"><i class="dot bad" aria-hidden="true"></i>No address</span>
-    {{- else if .S.RefreshError}}
-    <span class="state-line bad"><i class="dot bad" aria-hidden="true"></i>Its last {{if .S.LibraryOnly}}check{{else}}read{{end}} failed</span>
-    {{- else if .S.RefreshedAt.IsZero}}
-    <span class="state-line"><i class="dot" aria-hidden="true"></i>Not {{if .S.LibraryOnly}}checked{{else}}read{{end}} yet</span>
-    {{- else}}
-    <span class="state-line"><i class="dot ok" aria-hidden="true"></i>{{if .S.LibraryOnly}}Checked{{else}}Read{{end}} {{.S.LastRead}}</span>
-    {{- end}}
-    <div class="source-actions">
-      {{- if .S.Enabled}}
-      {{template "source-action" (dict "ID" .S.ID "Action" "refresh" "Label" (or (and .S.LibraryOnly "Check now") "Read now") "Icon" true "CSRF" .CSRF)}}
-      {{- else}}
-      {{template "source-action" (dict "ID" .S.ID "Action" "on" "Label" "Turn on" "Primary" true "CSRF" .CSRF)}}
-      {{- end}}
-      <a class="button small" href="/admin/sources/{{.S.ID}}">Change</a>
-      <details class="popover">
-        <summary class="button small icon" aria-label="More for {{.S.Name}}: move its channels, turn it off, delete it" title="Move channels, turn off, delete">{{template "i-more"}}</summary>
-        <div class="menu">
-          {{- if not .S.LibraryOnly}}
-          <a href="/admin/sources/{{.S.ID}}/move">Move its channels to other sources…</a>
-          {{- end}}
-          {{- if .S.Enabled}}
-          {{template "source-action" (dict "ID" .S.ID "Action" "off" "Label" "Turn off" "Menu" true "CSRF" .CSRF)}}
-          {{- end}}
-          {{template "source-action" (dict "ID" .S.ID "Action" "delete" "Label" "Delete" "Menu" true "Danger" true "CSRF" .CSRF "Confirm" .S.DeleteQuestion)}}
-        </div>
-      </details>
-    </div>
-  </div>
-  {{- if .S.RefreshError}}
-  <p class="alert error">The last {{if .S.LibraryOnly}}check{{else}}read{{end}} failed: {{.S.RefreshError}}</p>
-  {{- end}}
-  {{- if .S.Guide.Error}}
-  <p class="alert error">The last read of the guide failed: {{.S.Guide.Error}}</p>
-  {{- end}}
-  <dl class="facts">
-    <div><dt>{{if eq .S.Type "m3u"}}Address{{else if eq .S.Type "folder"}}Folder{{else if eq .S.Type "stalker"}}Portal{{else}}Server{{end}}</dt><dd>
-      {{- if .S.AddressLocked}}<span class="badge blocked">Enter it again</span><div class="note">It was saved with another key file.</div>
-      {{- else if .S.AddressMissing}}<span class="badge blocked">None saved</span>
-      {{- else}}{{.S.Host}}{{end}}</dd></div>
-    {{- with .S.AccountLine}}
-    <div><dt>Account</dt><dd>{{.}}</dd></div>
-    {{- end}}
-    {{- if .S.LibraryOnly}}
-    <div><dt>Last checked</dt><dd>{{.S.LastRead}}</dd></div>
-    {{- else}}
-    <div><dt>Channels</dt><dd>{{.S.ChannelCount}}</dd></div>
-    <div><dt>Guide</dt><dd>{{.S.GuideLine}}</dd></div>
-    <div class="wide"><dt>Its guide's logos</dt><dd>
-      <form method="post" action="/admin/sources/{{.S.ID}}/guide-logos" hx-post="/admin/sources/{{.S.ID}}/guide-logos" hx-target="#sources-main" hx-select="#sources-main" hx-swap="outerHTML" class="inline-form">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <select name="guide_logos" aria-label="How the logos of {{.S.Name}}'s guide are used" data-autosubmit>
-          <option value="none"{{if eq .S.GuideLogos "none"}} selected{{end}}>Not used</option>
-          <option value="fill"{{if eq .S.GuideLogos "fill"}} selected{{end}}>Where a channel's own is missing or does not load</option>
-          <option value="first"{{if eq .S.GuideLogos "first"}} selected{{end}}>Before a channel's own</option>
-        </select>
-        <button type="submit" class="small js-hide">Save</button>
-      </form>
-    </dd></div>
-    <div class="wide"><dt>Short name</dt><dd>
-      <form method="post" action="/admin/sources/{{.S.ID}}/short-name" hx-post="/admin/sources/{{.S.ID}}/short-name" hx-target="#sources-main" hx-select="#sources-main" hx-swap="outerHTML" class="inline-form">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <input name="short_name" maxlength="20" size="12" value="{{.S.ShortName}}" placeholder="{{.S.Name}}" aria-label="Short name of {{.S.Name}}" title="A playlist's categories can put it before the names of the source's channels">
-        <button type="submit" class="small">Save</button>
-      </form>
-    </dd></div>
-    <div><dt>Last read</dt><dd>{{.S.LastRead}}</dd></div>
-    <div><dt>Read</dt><dd>Every {{.S.Every}}</dd></div>
-    {{- end}}
-    {{- if .S.HasLibrary}}
-    <div><dt>Films</dt><dd>{{.S.FilmsLine}}</dd></div>
-    <div><dt>Series</dt><dd>{{.S.SeriesLine}}</dd></div>
-    {{- end}}
-    {{- if .S.IsXtream}}
-    <div class="wide"><dt>Missing posters</dt><dd>
-      <form method="post" action="/admin/sources/{{.S.ID}}/posters-{{if .S.PosterLookup}}off{{else}}on{{end}}" hx-post="/admin/sources/{{.S.ID}}/posters-{{if .S.PosterLookup}}off{{else}}on{{end}}" hx-target="#sources-main" hx-select="#sources-main" hx-swap="outerHTML" class="inline-form">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <span>{{if .S.PosterLookup}}Looked up in the background{{else}}Looked up when someone opens a title{{end}}</span>
-        <button type="submit" class="link">{{if .S.PosterLookup}}Stop looking them up{{else}}Look them up in the background{{end}}</button>
-      </form>
-      <div class="note">{{if .S.PosterLookup}}{{.S.PostersLine}}{{else}}In the background, Overscan asks this server about one film or series without a poster every 2 seconds. Some providers may not like that.{{end}}</div>
-    </dd></div>
-    {{- end}}
-    <div><dt>Streams at once</dt><dd>{{.S.Limit}}</dd></div>
-    {{- with .S.Brings}}
-    <div><dt>Categories it brings</dt><dd>
-      {{- range $i, $b := .}}{{if $i}}<br>{{end}}{{$b.Text}}{{end}}
-      <a class="fact-link" href="/admin/sources/{{$.S.ID}}/categories">Choose categories</a></dd></div>
-    {{- end}}
-    {{- if not .S.LibraryOnly}}
-    <div><dt>Numbers</dt><dd>{{if eq .S.Numbers "provider"}}The {{.S.Origin}}'s own{{else}}In {{if eq .S.Origin "playlist"}}playlist{{else}}the {{.S.Origin}}'s{{end}} order{{end}}</dd></div>
-    <div><dt>New categories</dt><dd>
-      <form method="post" action="/admin/sources/{{.S.ID}}/{{if .S.NewCategoriesHidden}}categories-shown{{else}}categories-hidden{{end}}" hx-post="/admin/sources/{{.S.ID}}/{{if .S.NewCategoriesHidden}}categories-shown{{else}}categories-hidden{{end}}" hx-target="#sources-main" hx-select="#sources-main" hx-swap="outerHTML" class="inline-form">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <span>Start {{if .S.NewCategoriesHidden}}hidden{{else}}shown{{end}}</span>
-        <button type="submit" class="link" title="Whether a category that the source adds later starts shown or hidden">{{if .S.NewCategoriesHidden}}Start them shown{{else}}Start them hidden{{end}}</button>
-      </form>
-    </dd></div>
-    {{- end}}
-  </dl>
-</section>
-{{end}}
-
-{{define "source-action"}}
-<form method="post" action="/admin/sources/{{.ID}}/{{.Action}}" hx-post="/admin/sources/{{.ID}}/{{.Action}}" hx-target="#sources-main" hx-select="#sources-main" hx-swap="outerHTML"{{with .Confirm}} hx-confirm="{{.}}"{{end}}>
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <button type="submit" class="{{if not .Menu}}small{{end}}{{if .Primary}} primary{{end}}{{if .Danger}} danger{{end}}">{{if .Icon}}{{template "i-refresh"}}{{end}}{{.Label}}</button>
-</form>
-{{- end}}
-
+{{/* What a source is and where it is read, to add one or to change that of
+     one. . is the page's view, whose data is the form. */}}
 {{define "source-form"}}
-{{- $f := .Data.Form}}
-<form method="post" action="{{if $f.ID}}/admin/sources/{{$f.ID}}{{else}}/admin/sources{{end}}" enctype="multipart/form-data" hx-post="{{if $f.ID}}/admin/sources/{{$f.ID}}{{else}}/admin/sources{{end}}" hx-encoding="multipart/form-data" hx-target="#sources-main" hx-select="#sources-main" hx-swap="outerHTML" class="source-form">
+{{- $f := .Data}}
+<form method="post" action="{{if $f.ID}}/admin/sources/{{$f.ID}}{{else}}/admin/sources{{end}}" enctype="multipart/form-data" hx-post="{{if $f.ID}}/admin/sources/{{$f.ID}}{{else}}/admin/sources{{end}}" hx-encoding="multipart/form-data" class="source-form">
   <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+  {{- if $f.ID}}
+  <details class="more-about kind-more"{{if ne $f.Settings.Type $f.SavedType}} open{{end}}>
+    <summary>It is {{$f.SavedKind}}<span class="change">Change that</span></summary>
+  {{- end}}
   <fieldset class="type-choice">
-    <legend>Type</legend>
+    <legend{{if $f.ID}} class="sr"{{end}}>What it is</legend>
     <label class="type-tile"><input type="radio" name="type" value="m3u"{{if $f.IsM3U}} checked{{end}}><span><strong>M3U playlist</strong><small>An address, or a playlist file to upload</small></span></label>
     <label class="type-tile"><input type="radio" name="type" value="xtream"{{if $f.IsXtream}} checked{{end}}><span><strong>Xtream server</strong><small>An address, a username and a password</small></span></label>
     <label class="type-tile"><input type="radio" name="type" value="stalker"{{if $f.IsStalker}} checked{{end}}><span><strong>Stalker portal</strong><small>A portal's address, and the MAC address of the box it knows</small></span></label>
@@ -167,18 +18,22 @@
     <label class="type-tile"><input type="radio" name="type" value="plex"{{if $f.IsPlex}} checked{{end}}><span><strong>Plex server</strong><small>Your own films and series: an address and a token</small></span></label>
     <label class="type-tile"><input type="radio" name="type" value="folder"{{if $f.IsFolder}} checked{{end}}><span><strong>Folder</strong><small>Films and series in a folder on this server</small></span></label>
   </fieldset>
-  {{- if and $f.ID (or (eq $f.SavedType "m3u") (eq $f.SavedType "xtream") (eq $f.SavedType "stalker"))}}
-  <p class="hint for-channels">A change of type keeps the channels, and your changes to them, that both kinds list.</p>
+  {{- if $f.ID}}
+  {{- if or (eq $f.SavedType "m3u") (eq $f.SavedType "xtream") (eq $f.SavedType "stalker")}}
+  <p class="hint for-channels">Changing the kind keeps the channels, and your changes to them, that both list.</p>
   <p class="hint for-library">A media server or a folder has no channels: this source's channels would leave your playlists.</p>
+  {{- end}}
+  </details>
   {{- end}}
 
   <div class="form-grid">
+    {{- if not $f.ID}}
     <div class="field">
       <label for="source-name">Name</label>
       <input id="source-name" name="name" value="{{$f.Settings.Name}}" maxlength="32" pattern="[a-z0-9][a-z0-9_\-]{0,31}" required spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="Such as main">
       <p class="hint">Lower-case letters, digits, hyphens and underscores. The log names the source by it.</p>
     </div>
-
+    {{- end}}
 
     <div class="field for-m3u">
       <label for="source-url">Address</label>
@@ -325,12 +180,10 @@
       <label for="source-bring">Categories it brings</label>
       <select id="source-bring" name="bring" aria-describedby="source-bring-text">
         <option value="every"{{if not $f.Bring}} selected{{end}}>Every category</option>
-        <option value="ticked"{{if $f.Bring}} selected{{end}}>Only those I tick, after its first read</option>
+        <option value="ticked"{{if $f.Bring}} selected{{end}}>Only those I tick, once they are read</option>
       </select>
-      <p class="hint" id="source-bring-text">Only those you tick: its first read keeps its list of categories alone, and you tick those it brings on its Categories page. Its provider sees the same requests either way.</p>
+      <p class="hint" id="source-bring-text">To choose, its first read keeps its list of categories alone, and you tick them on its page. Its provider sees the same requests either way.</p>
     </div>
-    {{- end}}
-
     <div class="field for-library">
       <label for="source-library-max">Streams at once</label>
       <input id="source-library-max" class="num-input" name="library_max_connections" type="number" min="0" max="1000" value="{{$f.LibraryLimit}}">
@@ -342,47 +195,54 @@
       <input id="source-max" class="num-input" name="max_connections" type="number" min="0" max="1000" value="{{$f.ChannelLimit}}">
       <p class="hint">How many channels your account lets you watch at the same time; 0 for no limit. For an Xtream server, Overscan also keeps to the account's own limit. A portal's box usually plays one at a time.</p>
     </div>
-
-    <div class="field for-channels">
-      <label for="source-refresh">Read it</label>
-      <select id="source-refresh" name="refresh">
-        {{- range $f.RefreshChoices}}<option value="{{.Seconds}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
-      </select>
-    </div>
-
-    <div class="field for-channels">
-      <label for="source-numbers">Channel numbers</label>
-      <select id="source-numbers" name="numbers">
-        <option value="playlist"{{if eq $f.Settings.Numbers "playlist"}} selected{{end}}>In the source's order: 1, 2, 3 and on</option>
-        <option value="provider"{{if eq $f.Settings.Numbers "provider"}} selected{{end}}>The source's own numbers, where it gives any</option>
-      </select>
-      {{- if $f.ID}}<p class="hint">Changing it numbers the source's channels again. Numbers that you set in a playlist stay.</p>{{end}}
-    </div>
-
-    <div class="field for-channels">
-      <label for="source-agent">User agent <span class="muted">(optional)</span></label>
-      <input id="source-agent" name="user_agent" value="{{$f.Settings.UserAgent}}" maxlength="200" spellcheck="false" autocomplete="off">
-      <p class="hint">For a provider that expects a particular player. Leave it empty for Overscan's own.</p>
-    </div>
-
-    <div class="field for-channels for-catchup">
-      <label for="source-catchup-zone">Catch-up time zone <span class="muted">(optional)</span></label>
-      <input id="source-catchup-zone" name="catchup_zone" value="{{$f.Settings.CatchupZone}}" maxlength="64" spellcheck="false" autocomplete="off" placeholder="The server's own">
-      <p class="hint">The time zone of the times in the addresses of past programmes, such as UTC or Europe/London. Leave it empty for the one an Xtream server gives, or UTC for a playlist. Change it if past programmes start at the wrong time.</p>
-    </div>
-
-    <div class="field for-network wide">
-      <label class="check"><input type="checkbox" name="public_only" value="1"{{if $f.Settings.PublicOnly}} checked{{end}}> Public addresses only</label>
-      <p class="hint">Overscan then refuses every address of this source that is on your own networks: private, loopback and link-local ones, for its playlist or server, its guide, streams and pictures, and wherever they lead. For a provider on the internet; leave it off for a server in your home.</p>
-    </div>
+    {{- end}}
   </div>
+
+  {{- if not $f.ID}}
+  <details class="more-about for-network"{{if $f.HasMore}} open{{end}}>
+    <summary>More about how it is read</summary>
+    <div class="form-grid">
+      <div class="field for-channels">
+        <label for="source-refresh">Read it</label>
+        <select id="source-refresh" name="refresh">
+          {{- range $f.RefreshChoices}}<option value="{{.Seconds}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+      </div>
+
+      <div class="field for-channels">
+        <label for="source-numbers">Channel numbers</label>
+        <select id="source-numbers" name="numbers">
+          <option value="playlist"{{if eq $f.Settings.Numbers "playlist"}} selected{{end}}>In the source's order: 1, 2, 3 and on</option>
+          <option value="provider"{{if eq $f.Settings.Numbers "provider"}} selected{{end}}>The source's own numbers, where it gives any</option>
+        </select>
+      </div>
+
+      <div class="field for-channels">
+        <label for="source-agent">User agent <span class="muted">(optional)</span></label>
+        <input id="source-agent" name="user_agent" value="{{$f.Settings.UserAgent}}" maxlength="200" spellcheck="false" autocomplete="off">
+        <p class="hint">For a provider that expects a particular player. Leave it empty for Overscan's own.</p>
+      </div>
+
+      <div class="field for-channels for-catchup">
+        <label for="source-catchup-zone">Catch-up time zone <span class="muted">(optional)</span></label>
+        <input id="source-catchup-zone" name="catchup_zone" value="{{$f.Settings.CatchupZone}}" maxlength="64" spellcheck="false" autocomplete="off" placeholder="The server's own">
+        <p class="hint">The time zone of the times in the addresses of past programmes, such as UTC or Europe/London. Leave it empty for the one an Xtream server gives, or UTC for a playlist. Change it if past programmes start at the wrong time.</p>
+      </div>
+
+      <div class="field for-network wide">
+        <label class="check"><input type="checkbox" name="public_only" value="1"{{if $f.Settings.PublicOnly}} checked{{end}}> Public addresses only</label>
+        <p class="hint">Overscan then refuses every address of this source that is on your own networks: private, loopback and link-local ones, for its playlist or server, its guide, streams and pictures, and wherever they lead. For a provider on the internet; leave it off for a server in your home.</p>
+      </div>
+    </div>
+  </details>
+  {{- end}}
 
   {{- with $f.Found}}<p class="alert notice" role="status">{{.}}</p>{{end}}
   {{- with $f.TestErr}}<p class="alert error" role="alert">{{.}}</p>{{end}}
   <div class="form-buttons">
     <button type="submit" class="primary">{{if $f.ID}}Save{{else}}Add{{end}}</button>
     <button type="submit" name="test" value="1" formnovalidate>Test</button>
-    {{- if $f.ID}}<a class="button" href="/admin/sources">Cancel</a>{{end}}
+    {{- if $f.ID}}<a class="button quiet" href="/admin/sources/{{$f.ID}}">Cancel</a>{{end}}
   </div>
 </form>
 {{- end}}

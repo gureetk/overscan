@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -378,9 +379,9 @@ type logoChoice struct {
 
 func logoChoices(chosen string) []logoChoice {
 	out := []logoChoice{
-		{Value: store.LogosFromSource, Label: "Provider", Order: "The provider's, then the guide's, then a pack's"},
-		{Value: store.LogosFromGuide, Label: "Guide", Order: "The guide's, then the provider's, then a pack's"},
-		{Value: store.LogosFromPack, Label: "Pack", Order: "A pack's, then the provider's, then the guide's"},
+		{Value: store.LogosFromSource, Label: "The provider's", Order: "The provider's, then the guide's, then a pack's"},
+		{Value: store.LogosFromGuide, Label: "A guide's", Order: "The guide's, then the provider's, then a pack's"},
+		{Value: store.LogosFromPack, Label: "A pack's", Order: "A pack's, then the provider's, then the guide's"},
 	}
 	for i := range out {
 		out[i].Chosen = out[i].Value == chosen
@@ -392,15 +393,14 @@ func logoChoices(chosen string) []logoChoice {
 type logoGuide struct {
 	Name, Text string
 	URL        string // where its use is changed
-	Unused     bool
 }
 
-// packForm is what the form to add or change a pack shows.
+// packForm is what the form that adds a pack shows.
 type packForm struct {
-	ID     int64 // 0 for a new pack
 	Name   string
 	First  string // which logos come first once it is added
 	Upload *upload
+	Full   bool // there are as many packs as there can be
 }
 
 // Choices are the choices of which logos come first, for a new pack's form.
@@ -420,17 +420,6 @@ func (r packRow) First() bool { return r.Position <= 1 }
 
 // Last: see First.
 func (r packRow) Last() bool { return r.Position >= r.Count }
-
-// Order says where the pack is among the packs.
-func (r packRow) Order() string {
-	switch {
-	case r.Count < 2:
-		return ""
-	case r.First():
-		return "First: where two packs have a logo for a channel, this one's shows"
-	}
-	return fmt.Sprintf("%s of %d", ordinal(r.Position), r.Count)
-}
 
 // MatchesLine says which channels the pack has a logo for, and how they
 // were found.
@@ -489,14 +478,6 @@ func (r packRow) LeftOutLine() string {
 
 // FileName is the name of the pack's file as it was uploaded.
 func (r packRow) FileName() string { return path.Base(r.File) }
-
-// Added says when the pack's file came.
-func (r packRow) Added() string {
-	if !r.ReplacedAt.IsZero() {
-		return "Replaced " + ago(r.ReplacedAt, r.Now)
-	}
-	return "Added " + ago(r.AddedAt, r.Now)
-}
 
 // packPlace is a country of a pack, as its ticks show it.
 type packPlace struct {
@@ -584,40 +565,33 @@ type logosData struct {
 	Lineups      int // how many there are, whose channels Use counts together
 	Guides       []logoGuide
 	Packs        []packRow
-	Form         packForm
-	Editing      *packRow // the pack whose own page this is, nil for the list
-	Full         bool
+	Typed        sourceTyped
 }
 
 // Choices are the choices of which logos come first.
 func (d logosData) Choices() []logoChoice { return logoChoices(d.Choice) }
 
-// UseLine says where the logos of the channels that devices see come from.
-func (d logosData) UseLine() string {
-	total := 0
-	for _, n := range d.Use.From {
-		total += n
-	}
-	if total == 0 {
-		return ""
-	}
+// logoCount is how many channels have their logo from somewhere.
+type logoCount struct {
+	From string
+	N    int
+	None bool   // they have none, and show their names
+	Link string // where to see them, "" for the channels alone
+}
+
+// Counts are where the logos of the channels that devices see come from.
+func (d logosData) Counts() []logoCount {
 	from := d.Use.From
-	var parts []string
-	for _, p := range []struct {
-		n    int
-		what string
-	}{{from[store.LogoFromPack], "with a pack's logo"}, {from[store.LogoFromSource], "with the provider's"}, {from[store.LogoFromGuide], "with a guide's"},
-		{from[store.LogoFromRule], "with a rule's"}, {from[store.LogoFromHand], "with one set by hand"},
-		{from[store.LogoFromNothing], "without a logo, so that devices show the name"}} {
-		if p.n > 0 {
-			parts = append(parts, count(p.n)+" "+p.what)
+	var out []logoCount
+	for _, c := range []logoCount{{From: "Their source", N: from[store.LogoFromSource]}, {From: "A guide", N: from[store.LogoFromGuide]},
+		{From: "A pack", N: from[store.LogoFromPack]}, {From: "A rule", N: from[store.LogoFromRule]},
+		{From: "Chosen by hand", N: from[store.LogoFromHand], Link: allLogosPath + "/channels?show=" + store.ShowByHand},
+		{From: "Nothing", N: from[store.LogoFromNothing], None: true, Link: allLogosPath + "/channels?show=" + store.ShowWithoutLogo}} {
+		if c.N > 0 {
+			out = append(out, c)
 		}
 	}
-	in := "your playlists"
-	if d.Lineups > 1 {
-		in = fmt.Sprintf("your %d playlists together", d.Lineups)
-	}
-	return fmt.Sprintf("%s %s in %s: %s.", count(total), plural(total, "channel"), in, andList(parts))
+	return out
 }
 
 // SharedLine says how many channels have a logo that many share.
@@ -626,12 +600,6 @@ func (d logosData) SharedLine() string {
 		return fmt.Sprintf("No provider of yours gives %d channels the same logo now.", store.SharedPicture)
 	}
 	return fmt.Sprintf("%s of your providers' channels have such a logo now.", count(d.Shared))
-}
-
-// UnusedGuides reports whether a guide's logos are not used, for the hint
-// beside the choice of the guides'.
-func (d logosData) UnusedGuides() bool {
-	return slices.ContainsFunc(d.Guides, func(g logoGuide) bool { return g.Unused })
 }
 
 func (a *Admin) logosData(ctx context.Context) (logosData, error) {
@@ -646,7 +614,7 @@ func (a *Admin) logosData(ctx context.Context) (logosData, error) {
 	if d.Shared, err = a.store.SharedLogos(ctx); err != nil {
 		return d, err
 	}
-	if d.Use, err = a.store.LogoUse(ctx); err != nil {
+	if d.Packs, d.Use, err = a.packRows(ctx); err != nil {
 		return d, err
 	}
 	lineups, err := a.store.Lineups(ctx)
@@ -661,7 +629,7 @@ func (a *Admin) logosData(ctx context.Context) (logosData, error) {
 	for _, s := range srcs {
 		if row := (sourceGuideRow{sourceRow: sourceRow{Source: s}}); s.Enabled && s.Settings().HasChannels() && row.HasGuide() {
 			d.Guides = append(d.Guides, logoGuide{Name: s.Name + "'s own guide", Text: logosText[s.GuideLogos],
-				URL: "/admin/guides#source-guide-" + strconv.FormatInt(s.ID, 10), Unused: s.GuideLogos == store.GuideLogosNone})
+				URL: sourcePath(s.ID) + "#more-about"})
 		}
 	}
 	guides, err := a.store.Guides(ctx)
@@ -670,60 +638,140 @@ func (a *Admin) logosData(ctx context.Context) (logosData, error) {
 	}
 	for _, g := range guides {
 		if g.Enabled {
-			d.Guides = append(d.Guides, logoGuide{Name: g.Name, Text: logosText[g.Logos], URL: "/admin/guides/" + strconv.FormatInt(g.ID, 10),
-				Unused: g.Logos == store.GuideLogosNone})
+			d.Guides = append(d.Guides, logoGuide{Name: g.Name, Text: logosText[g.Logos], URL: guidePath(g.ID)})
 		}
 	}
-	packs, err := a.store.LogoPacks(ctx)
-	if err != nil {
-		return d, err
-	}
-	for _, p := range packs {
-		d.Packs = append(d.Packs, packRow{LogoPack: p, Now: a.now(), Count: len(packs), Shown: d.Use.Pack[p.ID], Gone: a.packGone(p)})
-	}
-	d.Full = len(packs) >= store.MaxLogoPacks
 	return d, nil
 }
 
-// showLogos shows the page, or a pack's own page if the form is a pack's.
-func (a *Admin) showLogos(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, form packForm, v view) {
+// packRows returns the packs, in order, and where the channels' logos come
+// from.
+func (a *Admin) packRows(ctx context.Context) ([]packRow, store.LogoUse, error) {
+	use, err := a.store.LogoUse(ctx)
+	if err != nil {
+		return nil, use, err
+	}
+	packs, err := a.store.LogoPacks(ctx)
+	if err != nil {
+		return nil, use, err
+	}
+	out := make([]packRow, len(packs))
+	for i, p := range packs {
+		out[i] = packRow{LogoPack: p, Now: a.now(), Count: len(packs), Shown: use.Pack[p.ID], Gone: a.packGone(p)}
+	}
+	return out, use, nil
+}
+
+// showLogos shows the page of every channel's logo.
+func (a *Admin) showLogos(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, part string, v view) {
 	d, err := a.logosData(r.Context())
 	if err != nil {
-		a.log.Error("cannot show the logos", "error", err)
-		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
+		a.sourcesFailed(w, r, s, err)
 		return
 	}
-	if form.First == "" {
-		// The first pack is there to be seen; a later one keeps the choice.
-		form.First = d.Choice
-		if len(d.Packs) == 0 {
-			form.First = store.LogosFromPack
-		}
-	}
-	d.Form = form
-	v.Title = "Logos"
-	if form.ID != 0 {
-		for i := range d.Packs {
-			if d.Packs[i].ID == form.ID {
-				d.Editing = &d.Packs[i]
-				v.Title = d.Packs[i].Name + " · Logos"
-			}
-		}
-	}
-	v.Section, v.Session, v.Data = "logos", &s, d
-	a.render(w, r, status, "logos", v)
+	d.Typed.Part = part
+	v.Title, v.Data = "Every channel's logo · Sources", d
+	a.showInSources(w, r, s, status, "logos", allLogosPath, v)
 }
 
 func (a *Admin) logosPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	a.showLogos(w, r, s, http.StatusOK, packForm{}, view{})
+	a.showLogos(w, r, s, http.StatusOK, "", view{})
 }
 
-// packPage shows a pack's own page, to change it.
-func (a *Admin) packPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	p, ok := a.pagePack(w, r)
-	if ok {
-		a.showLogos(w, r, s, http.StatusOK, packForm{ID: p.ID, Name: p.Name}, view{})
+// packPage is what a pack's own page shows.
+type packPage struct {
+	packRow
+	Wins   string // which logos come first
+	Upload *upload
+	Typed  sourceTyped
+}
+
+// WinsText says which logo a channel shows that has several.
+func (d packPage) WinsText() string {
+	for _, c := range logoChoices(d.Wins) {
+		if c.Chosen {
+			return c.Order + "."
+		}
 	}
+	return ""
+}
+
+// AboutText says what the pack is and since when.
+func (d packPage) AboutText() string {
+	at, came := d.AddedAt, "added "
+	if !d.ReplacedAt.IsZero() {
+		at, came = d.ReplacedAt, "replaced "
+	}
+	text := fmt.Sprintf("A ZIP of %s %s, %s%s.", count(d.Pictures), plural(d.Pictures, "picture"), came, whenText(at, d.Now))
+	switch {
+	case d.Gone:
+		return text + " Its file is no longer here."
+	case !d.Enabled:
+		return text + " It is off, so no channel takes a logo from it."
+	}
+	return text
+}
+
+// PlaceText says what the pack's place among the packs does.
+func (d packPage) PlaceText() string {
+	place := ordinal(d.Position)
+	switch {
+	case d.First():
+		return fmt.Sprintf("The first of %d. Where two of them have a logo for a channel, this one's shows.", d.Count)
+	case d.Last():
+		place = "last"
+	}
+	return fmt.Sprintf("The %s of %d. Where two of them have a logo for a channel, the first one's shows.", place, d.Count)
+}
+
+// showPack shows a pack's own page.
+func (a *Admin) showPack(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, id int64, d packPage, v view) {
+	rows, _, err := a.packRows(r.Context())
+	if err == nil {
+		d.Wins, err = a.store.LogoSource(r.Context())
+	}
+	if err != nil {
+		a.sourcesFailed(w, r, s, err)
+		return
+	}
+	i := slices.IndexFunc(rows, func(p packRow) bool { return p.ID == id })
+	if i < 0 {
+		a.notFound(w, r)
+		return
+	}
+	d.packRow = rows[i]
+	v.Title, v.Data = d.Name+" · Sources", d
+	a.showInSources(w, r, s, status, "pack", logoPackPath(id), v)
+}
+
+// packPageAt serves a pack's own page.
+func (a *Admin) packPageAt(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
+	if p, ok := a.pagePack(w, r); ok {
+		a.showPack(w, r, s, http.StatusOK, p.ID, packPage{}, view{})
+	}
+}
+
+// showPackForm shows the page that adds a pack.
+func (a *Admin) showPackForm(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, form packForm, v view) {
+	packs, err := a.store.LogoPacks(r.Context())
+	if err == nil && form.First == "" {
+		// The first pack is there to be seen; a later one keeps the choice.
+		form.First = store.LogosFromPack
+		if len(packs) > 0 {
+			form.First, err = a.store.LogoSource(r.Context())
+		}
+	}
+	if err != nil {
+		a.sourcesFailed(w, r, s, err)
+		return
+	}
+	form.Full = len(packs) >= store.MaxLogoPacks
+	v.Title, v.Data = "Add logos", form
+	a.showInSources(w, r, s, status, "pack-new", newPackPath, v)
+}
+
+func (a *Admin) newPackPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
+	a.showPackForm(w, r, s, http.StatusOK, packForm{}, view{})
 }
 
 // pagePack returns the pack that a page's path names, or answers that there
@@ -745,38 +793,54 @@ func (a *Admin) pagePack(w http.ResponseWriter, r *http.Request) (store.LogoPack
 	return p, true
 }
 
-// logosDone finishes a change on the page, as guideDone does on the guides'.
-func (a *Admin) logosDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, err error, notice string, form packForm) {
-	var bad *editError
+// packDone finishes a change from a pack's page, as sourceDone does.
+func (a *Admin) packDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, id int64, d packPage, err error, notice string) {
 	switch {
-	case errors.As(err, &bad):
-		a.showLogos(w, r, s, bad.status, form, view{Error: bad.text})
 	case err != nil:
-		a.log.Error("cannot change the logos", "error", err)
-		a.showLogos(w, r, s, http.StatusInternalServerError, form, view{Error: "Something went wrong; the server's log says what."})
+		status, text := a.sourceMistake(err, "a logo pack")
+		d.Typed.Values = r.PostForm
+		a.showPack(w, r, s, status, id, d, view{Error: text})
 	case r.Header.Get("HX-Request") == "true":
-		w.Header().Set("HX-Replace-Url", "/admin/logos")
-		a.showLogos(w, r, s, http.StatusOK, packForm{}, view{Notice: notice})
+		a.showPack(w, r, s, http.StatusOK, id, packPage{Typed: sourceTyped{Part: d.Typed.Part}}, view{Notice: notice})
 	default:
-		http.Redirect(w, r, "/admin/logos", http.StatusSeeOther)
+		http.Redirect(w, r, logoPackPath(id), http.StatusSeeOther)
 	}
 }
 
-// logoSourceForm sets which logos come first, and whether shared ones come
-// last.
+// logoSourceForm sets which logos come first, or whether those that many
+// channels share come last.
 func (a *Admin) logoSourceForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	v := r.PostFormValue("first")
-	err := checkLogoSource(v)
-	if err != nil {
-		err = badEdit(http.StatusBadRequest, "bad_logo_source", "Choose which logos come first.")
+	var err error
+	done := "Saved."
+	if v := r.PostFormValue("first"); r.PostForm.Has("first") {
+		if err = checkLogoSource(v); err != nil {
+			err = badEdit(http.StatusBadRequest, "bad_logo_source", "Choose which logos come first.")
+		} else {
+			err, done = a.setLogoSource(r.Context(), v), firstText[v]
+		}
 	}
-	if err == nil {
-		err = a.setLogoPlaceholders(r.Context(), r.PostFormValue("placeholders") != "")
+	if err == nil && r.PostForm.Has("placeholders") {
+		on := r.PostFormValue("placeholders") == "1"
+		err, done = a.setLogoPlaceholders(r.Context(), on), "A logo that many channels share stays."
+		if on {
+			done = "A logo that many channels share gives way to any other."
+		}
 	}
-	if err == nil {
-		err = a.setLogoSource(r.Context(), v)
+	a.logosDone(w, r, s, "all", err, done)
+}
+
+// logosDone finishes a change with the page of every channel's logo, as
+// sourceDone does.
+func (a *Admin) logosDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, part string, err error, notice string) {
+	switch {
+	case err != nil:
+		status, text := a.sourceMistake(err, "the logos")
+		a.showLogos(w, r, s, status, part, view{Error: text})
+	case r.Header.Get("HX-Request") == "true":
+		a.showLogos(w, r, s, http.StatusOK, part, view{Notice: notice})
+	default:
+		http.Redirect(w, r, allLogosPath, http.StatusSeeOther)
 	}
-	a.logosDone(w, r, s, err, "Saved. "+firstText[v], packForm{})
 }
 
 // firstText says what a choice of the logos that come first does.
@@ -788,13 +852,12 @@ var firstText = map[string]string{
 
 // addPackForm adds a pack that the form uploads.
 func (a *Admin) addPackForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	if err := a.parseUploadForm(r, packFiles); err != nil {
-		a.logosDone(w, r, s, err, "", packForm{})
-		return
+	err := a.parseUploadForm(r, packFiles)
+	var form packForm
+	if err == nil {
+		form = packForm{Name: strings.TrimSpace(r.PostFormValue("name")), First: r.PostFormValue("first")}
+		form.Upload, _, err = a.formUpload(r, packFiles)
 	}
-	form := packForm{Name: strings.TrimSpace(r.PostFormValue("name")), First: r.PostFormValue("first")}
-	var err error
-	form.Upload, _, err = a.formUpload(r, packFiles)
 	if err == nil && form.Upload == nil {
 		err = badEdit(http.StatusBadRequest, "no_file", "Choose the pack's ZIP file.")
 	}
@@ -803,33 +866,31 @@ func (a *Admin) addPackForm(w http.ResponseWriter, r *http.Request, s store.Admi
 	}
 	var p store.LogoPack
 	if err == nil {
-		name := form.Name
-		if name == "" {
-			name = packName(form.Upload.Name)
-		}
-		p, err = a.addPack(r.Context(), name, *form.Upload)
+		p, err = a.addPack(r.Context(), cmp.Or(form.Name, packName(form.Upload.Name)), *form.Upload)
 	}
 	if err == nil {
 		if now, serr := a.store.LogoSource(r.Context()); serr != nil || now != form.First {
 			err = a.setLogoSource(r.Context(), form.First)
 		}
 	}
-	done := ""
-	if err == nil {
-		done = fmt.Sprintf("Added %s: it holds %s %s, and has one for %s of your channels.", p.Name, count(p.Pictures), plural(p.Pictures, "logo"), count(p.Matched()))
-	} else {
-		a.dropRefused(r.Context(), &form, err)
+	if err != nil {
+		a.dropRefused(r.Context(), &form.Upload, err)
+		status, text := a.sourceMistake(err, "a logo pack")
+		a.showPackForm(w, r, s, status, form, view{Error: text})
+		return
 	}
-	a.logosDone(w, r, s, err, done, form)
+	movedOn(w, r, logoPackPath(p.ID))
+	a.packDone(w, r, s, p.ID, packPage{}, nil,
+		fmt.Sprintf("Added %s: it has a logo for %s of your channels.", p.Name, count(p.Matched())))
 }
 
 // dropRefused takes the uploaded file away when it is what err refuses,
 // since sending it again would not help.
-func (a *Admin) dropRefused(ctx context.Context, f *packForm, err error) {
+func (a *Admin) dropRefused(ctx context.Context, up **upload, err error) {
 	var bad *editError
-	if f.Upload != nil && errors.As(err, &bad) && slices.Contains([]string{"too_many_files", "no_pictures", "not_this_kind"}, bad.code) {
-		a.dropUpload(ctx, packFiles, f.Upload.Path)
-		f.Upload = nil
+	if *up != nil && errors.As(err, &bad) && slices.Contains([]string{"too_many_files", "no_pictures", "not_this_kind"}, bad.code) {
+		a.dropUpload(ctx, packFiles, (*up).Path)
+		*up = nil
 	}
 }
 
@@ -845,35 +906,42 @@ func packName(file string) string {
 	return name
 }
 
-// savePackForm renames a pack, or replaces its file.
+// savePackForm renames a pack, or puts a newer file in it.
 func (a *Admin) savePackForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	p, ok := a.pagePack(w, r)
 	if !ok {
 		return
 	}
+	var d packPage
 	if err := a.parseUploadForm(r, packFiles); err != nil {
-		a.logosDone(w, r, s, err, "", packForm{ID: p.ID, Name: p.Name})
+		a.packDone(w, r, s, p.ID, d, err, "")
 		return
 	}
-	form := packForm{ID: p.ID, Name: strings.TrimSpace(r.PostFormValue("name"))}
+	var c packChange
+	if name := strings.TrimSpace(r.PostFormValue("name")); r.PostForm.Has("name") {
+		c.Name = &name
+	}
 	picks := p.Picks
 	var err error
-	form.Upload, _, err = a.formUpload(r, packFiles)
-	if err == nil {
-		p, err = a.changePack(r.Context(), p.ID, packChange{Name: &form.Name, upload: form.Upload})
+	d.Upload, _, err = a.formUpload(r, packFiles)
+	if err == nil && d.Upload == nil && c.Name == nil {
+		err = badEdit(http.StatusBadRequest, "no_file", "Choose the pack's ZIP file.")
 	}
-	a.dropRefused(r.Context(), &form, err)
+	if c.upload = d.Upload; err == nil {
+		p, err = a.changePack(r.Context(), p.ID, c)
+	}
+	a.dropRefused(r.Context(), &d.Upload, err)
 	done := "Saved " + p.Name + "."
-	if form.Upload != nil {
-		done = fmt.Sprintf("Replaced %s: it holds %s %s now, and has one for %s of your channels.", p.Name, count(p.Pictures), plural(p.Pictures, "logo"), count(p.Matched()))
+	if d.Upload != nil {
+		done = fmt.Sprintf("Put the newer file in: it holds %s %s, and has one for %s of your channels.", count(p.Pictures), plural(p.Pictures, "logo"), count(p.Matched()))
 		if lost := picks - p.Picks; lost > 0 {
-			done += fmt.Sprintf(" It lacks the logos that you chose by hand for %s %s, which will find their logos by themselves again.", count(lost), plural(lost, "channel"))
+			done += fmt.Sprintf(" It lacks the logos that you chose by hand for %s %s, which find theirs by themselves again.", count(lost), plural(lost, "channel"))
 		}
 	}
-	a.logosDone(w, r, s, err, done, form)
+	a.packDone(w, r, s, p.ID, d, err, done)
 }
 
-// packAction serves a pack's buttons and its countries' ticks.
+// packAction serves the buttons of a pack's page and its countries' ticks.
 func (a *Admin) packAction(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	p, ok := a.pagePack(w, r)
 	if !ok {
@@ -882,6 +950,7 @@ func (a *Admin) packAction(w http.ResponseWriter, r *http.Request, s store.Admin
 	ctx := r.Context()
 	yes, no := true, false
 	var c packChange
+	var d packPage
 	var done string
 	switch r.PathValue("action") {
 	case "on":
@@ -893,9 +962,11 @@ func (a *Admin) packAction(w http.ResponseWriter, r *http.Request, s store.Admin
 		}
 	case "up":
 		to := max(p.Position-1, 1)
+		d.Typed.Part = "does"
 		c.Position, done = &to, "Moved "+p.Name+" up."
 	case "down":
 		to := p.Position + 1
+		d.Typed.Part = "does"
 		c.Position, done = &to, "Moved "+p.Name+" down."
 	case "countries":
 		_ = r.ParseForm()
@@ -903,18 +974,24 @@ func (a *Admin) packAction(w http.ResponseWriter, r *http.Request, s store.Admin
 		if ticked == nil {
 			ticked = []string{}
 		}
+		d.Typed.Part = "does"
 		c.Countries = &ticked
 	case "delete":
 		name, err := a.deletePack(ctx, p.ID)
-		a.logosDone(w, r, s, err, "Deleted "+name+".", packForm{})
+		if err != nil {
+			a.packDone(w, r, s, p.ID, d, err, "")
+			return
+		}
+		movedOn(w, r, allLogosPath)
+		a.logosDone(w, r, s, "", nil, "Deleted "+name+".")
 		return
 	default:
 		a.notFound(w, r)
 		return
 	}
-	p, err := a.changePack(ctx, p.ID, c)
+	changed, err := a.changePack(ctx, p.ID, c)
 	if err == nil && c.Countries != nil {
-		done = fmt.Sprintf("Saved. %s has a logo for %s of your channels, %s of them by their names alone.", p.Name, count(p.Matched()), count(p.ByNameAlone))
+		done = fmt.Sprintf("Saved. It has a logo for %s of your channels, %s of them by their names alone.", count(changed.Matched()), count(changed.ByNameAlone))
 	}
-	a.logosDone(w, r, s, err, done, packForm{})
+	a.packDone(w, r, s, p.ID, d, err, done)
 }

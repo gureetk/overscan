@@ -43,7 +43,7 @@ func TestHomeNeeds(t *testing.T) {
 		"A TV app wants to join", `<span class="mac">00:1A:79:00:00:02</span>`, `action="/admin/devices/00:1A:79:00:00:02/approve"`,
 		`action="/admin/devices/00:1A:79:00:00:02/block"`, `name="from" value="home"`,
 		"The last read of main failed", "the server answered 403 Forbidden. TVs still see the channels from the read before.",
-		`href="/admin/sources#source-1"`,
+		`href="/admin/sources/1"`,
 		"Read at 08:00, brings 4 channels", "2 of 1 stream in use", "Its last read failed")
 	mustNotContain(t, "Home with one account", body, "<select")
 
@@ -109,7 +109,7 @@ func TestHomeWithoutSources(t *testing.T) {
 	ta.setPassword("correct horse")
 	c, _ := ta.signIn("correct horse")
 	body := ta.home(c)
-	mustContain(t, "an empty Home", body, "One thing needs you", "<strong>Add a source</strong>", `class="button primary" href="/admin/sources#add-source"`)
+	mustContain(t, "an empty Home", body, "One thing needs you", "<strong>Add a source</strong>", `class="button primary" href="/admin/sources/new"`)
 	mustNotContain(t, "an empty Home", body, "Where it comes from")
 }
 
