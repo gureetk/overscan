@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Small helps for the admin's pages, which work without them: filtering
-// the lineup's groups and a source's categories, ticking every channel or
-// every category shown, marking the channel open in the panel, copying an
-// address, closing menus and keeping them on the screen, and choosing a
-// group on a phone.
+// a playlist's categories and a source's, ticking every channel or every
+// category shown, marking the channel open in the panel, keeping the side
+// where it was scrolled to, copying an address, closing menus and keeping
+// them on the screen, and choosing on a phone what a page shows.
 // Listeners sit on the document, so they keep working when htmx replaces
 // part of a page.
 "use strict";
@@ -86,6 +86,63 @@ document.addEventListener("click", async (e) => {
     }, 2000);
   }
 });
+
+// A choice of pages goes to the one chosen, as the side's links do.
+document.addEventListener("change", (e) => {
+  const select = e.target.closest("select[data-go]");
+  if (select && select.value) {
+    location.assign(select.value);
+  }
+});
+
+// On a phone, the boxes of the channels show once a button asks for them.
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-select-rows]");
+  if (!button) {
+    return;
+  }
+  const on = button.getAttribute("aria-pressed") !== "true";
+  button.setAttribute("aria-pressed", on);
+  button.textContent = on ? "Done" : "Select";
+  document.querySelector("#lineup-results")?.classList.toggle("picking", on);
+  if (!on) {
+    document.querySelector("#bulk")?.reset();
+  }
+});
+
+// Enter in a field that has a button of its own clicks that button rather
+// than the form's.
+document.addEventListener("keydown", (e) => {
+  const field = e.key === "Enter" ? e.target.closest("input[data-enter]") : null;
+  if (field) {
+    e.preventDefault();
+    document.querySelector(field.dataset.enter)?.click();
+  }
+});
+
+// A list at the side that scrolls by itself stays where it was when htmx
+// brings the page again, and shows the item that is open.
+const scrolled = {};
+function keepScroll(first) {
+  for (const el of document.querySelectorAll("[data-keep-scroll]")) {
+    const key = el.dataset.keepScroll;
+    if (key in scrolled) {
+      el.scrollTop = scrolled[key];
+    } else if (first) {
+      const open = el.querySelector('[aria-current="page"]');
+      if (open && open.offsetTop > el.clientHeight - 80) {
+        el.scrollTop = open.offsetTop - el.clientHeight / 2;
+      }
+    }
+  }
+}
+document.addEventListener("htmx:beforeSwap", () => {
+  for (const el of document.querySelectorAll("[data-keep-scroll]")) {
+    scrolled[el.dataset.keepScroll] = el.scrollTop;
+  }
+});
+document.addEventListener("htmx:afterSwap", () => keepScroll(false));
+keepScroll(true);
 
 // The box at the head of the channels ticks or unticks them all, and shows
 // whether some are ticked.

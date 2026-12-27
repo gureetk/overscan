@@ -129,7 +129,7 @@ func TestGuideChoicePages(t *testing.T) {
 	page := fmt.Sprintf("/admin/guides/channels/%d", chans["Delta"])
 	body = ta.do("GET", page+"?back="+url.QueryEscape("/admin/lineup?edit=4"), nil, c).Body.String()
 	mustContain(t, "Delta's page", body, "<h1>The guide of Delta</h1>", "From main, in its category Sports.", "The guide of Alpha, from main, chosen by hand.",
-		"Alpha Morning", "Alpha Noon", "Find it as before", "No guide", "Back to Live TV", `href="/admin/lineup?edit=4"`)
+		"Alpha Morning", "Alpha Noon", "Find it as before", "No guide", `<a href="/admin/lineup?edit=4">Back to Channels</a>`)
 	body = ta.do("GET", page+"?find=oth", nil, c).Body.String()
 	mustContain(t, "a search", body, `<div id="guide-found">`, "<strong>Other</strong>", "Overscan reads its programmes once you choose it.", "Use this")
 	rec = ta.do("GET", page+"?find=nothing", nil, c, "HX-Request", "true", "HX-Target", "guide-found")
@@ -163,10 +163,10 @@ func TestGuideChoicePages(t *testing.T) {
 		t.Error("the page links outside the admin")
 	}
 
-	// The panel on Live TV says where the channel's programmes come from.
+	// The panel beside the channels says where a channel's programmes come from.
 	body = ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", entryOf(t, ta, c, "Charlie")), nil, c).Body.String()
-	mustContain(t, "Charlie's panel", body, "<h3 id=\"guide-title\">Its guide</h3>", "extra&#39;s Other, chosen by hand.",
-		"Choose its guide", fmt.Sprintf("/admin/guides/channels/%d?back=%%2Fadmin%%2Flineup", chans["Charlie"]))
+	mustContain(t, "Charlie's panel", body, `<span class="line-name">Guide</span>`, "Other, from extra", "extra&#39;s Other, chosen by hand.",
+		fmt.Sprintf("/admin/guides/channels/%d?back=%%2Fadmin%%2Flineup", chans["Charlie"]))
 	body = ta.do("GET", fmt.Sprintf("/admin/lineup?edit=%d", entryOf(t, ta, c, "Alpha")), nil, c).Body.String()
 	mustContain(t, "Alpha's panel", body, "Its source&#39;s guide.", "Alpha Morning")
 

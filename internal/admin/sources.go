@@ -1118,13 +1118,13 @@ func (r sourceRow) DeleteQuestion() string {
 	q := "Delete " + r.Name + "? "
 	switch r.Type {
 	case source.TypeXtream, source.TypeStalker:
-		return q + "Its channels leave the lineup, with what you changed about them, and its films and series leave the boxes, with how far each profile got in them."
+		return q + "Its channels leave your playlists, with what you changed about them, and its films and series leave the boxes, with how far each profile got in them."
 	case source.TypeJellyfin, source.TypePlex:
 		return q + "Its films and series leave the boxes, with how far each profile got in them."
 	case source.TypeFolder:
 		return q + "Its films and series leave the boxes, with how far each profile got in them. The folder and its files stay as they are."
 	}
-	return q + "Its channels leave the lineup, with what you changed about them."
+	return q + "Its channels leave your playlists, with what you changed about them."
 }
 
 // What names what boxes see of the source.
@@ -1367,7 +1367,7 @@ func (a *Admin) addSourceForm(w http.ResponseWriter, r *http.Request, s store.Ad
 	if err == nil {
 		_, err = a.addSource(r.Context(), settings, onlyTicked)
 	}
-	done := "Added " + settings.Name + ". Overscan is reading it now; its channels join the lineup in a moment."
+	done := "Added " + settings.Name + ". Overscan is reading it now; its channels join your playlists in a moment."
 	switch {
 	case onlyTicked && settings.HasChannels():
 		done = "Added " + settings.Name + ". Overscan is reading its categories now: choose those it brings from its card, with Choose categories."
@@ -1481,7 +1481,7 @@ func (a *Admin) sourceAction(w http.ResponseWriter, r *http.Request, s store.Adm
 	case "short-name":
 		short := strings.TrimSpace(r.PostFormValue("short_name"))
 		if err = a.setSourceShortName(ctx, id, short); err == nil {
-			done = "Groups that put the source's short name before their channels' names show " + cmp.Or(short, src.Name) + " for " + src.Name + "."
+			done = "Categories that put the source's short name before their channels' names show " + cmp.Or(short, src.Name) + " for " + src.Name + "."
 		}
 	case "posters-on":
 		err, done = a.setPosterLookup(ctx, id, true), "Overscan looks up the missing posters of "+src.Name+" from now on, one title at a time."

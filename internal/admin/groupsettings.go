@@ -4,6 +4,7 @@ package admin
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,11 +19,12 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// Names and failover (D186): a page for each group of a lineup, and one
-// for the lineup itself, that takes texts out of the channels' names, puts
-// the short name of their source before them, and makes the channels with
-// the same name one, with the order in which its sources play. It shows
-// what the settings would do before they are saved.
+// Names and failover (D186): a page for each group of a lineup, with what
+// it brings in (D188), and one for the lineup itself, with its other
+// settings. They take texts out of the channels' names, put the short name
+// of their source before them, and make the channels with the same name one,
+// with the order in which its sources play. They show what the settings
+// would do before they are saved.
 
 // maxPreview caps the channels that a page's preview lists.
 const maxPreview = 100
@@ -37,7 +39,7 @@ func settingsError(err error) error {
 	if errors.As(err, &bad) {
 		return badEdit(http.StatusBadRequest, "bad_settings", "%s", bad.Error())
 	}
-	return lineupStoreError(err, "group")
+	return lineupStoreError(err, "category")
 }
 
 // changeSettings changes the names and failover of a group of the lineup
@@ -94,7 +96,7 @@ func copiesText(copies string) string {
 	case rules.ByWholeName:
 		return "channels with the same name"
 	case rules.ByName:
-		return "channels with the same name but for HD and such"
+		return "channels with the same name, whatever their quality,"
 	case rules.ByGuide:
 		return "channels with the same guide ID"
 	}
@@ -106,7 +108,7 @@ func failoverText(f rules.Failover, sources map[int64]string) string {
 	if !f.On() {
 		return "keeps every channel on its own"
 	}
-	text := "makes " + copiesText(f.Copies) + " one"
+	text := "shows " + copiesText(f.Copies) + " once"
 	if len(f.Sources) > 0 {
 		var order []string
 		for _, id := range f.Sources {
@@ -136,22 +138,28 @@ type namesStart struct {
 type previewRow struct {
 	store.PreviewChannel
 	Source string
-	Plays  []string // the backups, each with its source, in order
+	Plays  []string // the sources of its backups, in order
 }
 
 // namesData is what the page of a group's names and failover shows.
 type namesData struct {
-	View    lineupView
-	Lineup  store.LineupInfo
-	Several bool               // there is more than one lineup
-	Group   *store.LineupGroup // nil for the lineup's own
+	View   lineupView
+	Side   channelsSide
+	Lineup store.LineupInfo
+	Group  *store.LineupGroup // nil for the lineup's own
+	Brings []groupCategoryRow // what the group brings in, of what its sources list
+	Gone   []store.GroupCategory
+
+	// Name and Accounts are the lineup's, on its own page.
+	Name     string
+	Accounts []accountChoice
 
 	// LineupNames and LineupFailover say what the lineup has for its
 	// groups; "" for nothing, and on the lineup's own page.
 	LineupNames, LineupFailover string
 	FollowNames, FollowFailover bool // the group does as the lineup says
 
-	Remove   string // the texts to take out, one on each line
+	Remove   []string // the texts to take out
 	Prefix   bool
 	Failover rules.Failover
 	Sources  []namesSource // every source of channels
@@ -159,6 +167,8 @@ type namesData struct {
 	Slots    []int         // the places in the order of sources
 	Starts   []namesStart
 
+	// IsPreview says that the page shows what was typed, which is not saved.
+	IsPreview  bool
 	Rows       []previewRow
 	Channels   int // how many the preview has
 	Backed     int // of those, how many have a backup
@@ -193,10 +203,9 @@ func (d namesData) SourceAt(i int) int64 {
 // CopiesOptions are the choices of which channels are the same.
 func (namesData) CopiesOptions() []option {
 	return []option{
-		{rules.NoCopies, "Off: each channel stays on its own"},
-		{rules.ByWholeName, "Their names are the same"},
-		{rules.ByName, "Their names are the same but for HD and such"},
-		{rules.ByGuide, "Their guide IDs are the same"},
+		{rules.ByName, "Same name, whatever its quality"},
+		{rules.ByWholeName, "Exactly the same name"},
+		{rules.ByGuide, "Same guide"},
 	}
 }
 
@@ -205,6 +214,55 @@ func (namesData) Qualities() []string { return rules.QualityTags }
 
 // MaxShort is how long a source's short name can be.
 func (namesData) MaxShort() int { return rules.MaxShortName }
+
+// CanGive reports whether anybody has another playlist, and could be given
+// this one.
+func (d namesData) CanGive() bool {
+	return slices.ContainsFunc(d.Accounts, func(c accountChoice) bool { return !c.Here })
+}
+
+// CanDelete reports whether the lineup can be deleted: nobody has it, and it
+// is not the last.
+func (d namesData) CanDelete() bool { return len(d.Side.Lineups) > 1 && len(d.Lineup.Accounts) == 0 }
+
+// Same is which channels the page takes to be the same, or would once the
+// switch is on.
+func (d namesData) Same() string {
+	if d.Failover.Copies == "" || d.Failover.Copies == rules.NoCopies {
+		return rules.ByName
+	}
+	return d.Failover.Copies
+}
+
+// ShortText says what each source's short name is, such as "main is MA and
+// two is TW."
+func (d namesData) ShortText() string {
+	var words []string
+	for _, s := range d.Short {
+		if s.Short != "" {
+			words = append(words, s.Name+" is "+s.Short)
+		}
+	}
+	switch {
+	case len(words) == 0:
+		return "No source has a short name yet, so its whole name is used."
+	case len(words) < len(d.Short):
+		return andList(words) + ". The others have none, so their whole names are used."
+	}
+	return andList(words) + "."
+}
+
+// PlaysText says which source a preview's channel plays, and which play when
+// it does not start.
+func (r previewRow) PlaysText() string {
+	text, last := r.ChannelName+" on "+r.Source, r.Source
+	for _, source := range r.Plays {
+		if source != last {
+			text, last = text+", then "+source, source
+		}
+	}
+	return text
+}
 
 // More reports whether the preview has channels that the page does not
 // list.
@@ -256,6 +314,11 @@ func readNamesForm(r *http.Request, group bool, lineup store.GroupSettings) sent
 		f.set.Failover = &o
 	default:
 		o := rules.Failover{Copies: r.PostFormValue("copies"), Prefer: r.PostFormValue("prefer")}
+		// The page has a switch, whose field comes with the form whether it
+		// is on or off.
+		if on, ok := r.PostForm["once"]; ok && !slices.Contains(on, "1") {
+			o.Copies = rules.NoCopies
+		}
 		for _, text := range r.PostForm["first_source"] {
 			if id, err := strconv.ParseInt(text, 10, 64); err == nil && id > 0 && !slices.Contains(o.Sources, id) {
 				o.Sources = append(o.Sources, id)
@@ -276,21 +339,24 @@ func readNamesForm(r *http.Request, group bool, lineup store.GroupSettings) sent
 
 // namesData reads what the page shows, with what was sent for it if
 // form is not nil.
-func (a *Admin) namesData(ctx context.Context, lv lineupView, groupID int64, form *sentNames) (namesData, error) {
+func (a *Admin) namesData(ctx context.Context, lv lineupView, groupID int64, form *sentNames, csrf string) (namesData, error) {
 	lv = lineupView{Lineup: lv.Lineup, Page: 1}
 	d := namesData{View: lv}
 	lineup, err := a.lineupID(ctx)
 	if err != nil {
 		return d, err
 	}
-	all, err := a.store.Lineups(ctx)
-	if err != nil {
+	page := sideSettings
+	if groupID != 0 {
+		page, lv.Group = sideCategories, &groupID
+	}
+	if d.Side, err = a.channelsSide(ctx, page, lv, csrf); err != nil {
 		return d, err
 	}
-	d.Several = len(all) > 1
-	for _, l := range all {
-		if l.ID == lineup {
-			d.Lineup = l
+	d.Lineup, d.Name = d.Side.Current, d.Side.Current.Name
+	if groupID == 0 {
+		if d.Accounts, err = a.accountChoices(ctx, lineup); err != nil {
+			return d, err
 		}
 	}
 	sources, err := a.accountSources(ctx)
@@ -317,6 +383,9 @@ func (a *Admin) namesData(ctx context.Context, lv lineupView, groupID int64, for
 		mine = slices.DeleteFunc(mine, func(s namesSource) bool {
 			return !slices.ContainsFunc(g.Categories, func(c store.GroupCategory) bool { return c.SourceID == s.ID })
 		})
+		if err := a.fillBrings(ctx, lineup, &d); err != nil {
+			return d, err
+		}
 		if d.Lineup.Settings.ChangesNames() {
 			d.LineupNames = namesText(*d.Lineup.Settings.Names)
 		}
@@ -328,6 +397,7 @@ func (a *Admin) namesData(ctx context.Context, lv lineupView, groupID int64, for
 	d.Short = slices.DeleteFunc(slices.Clone(mine), func(s namesSource) bool { return s.own })
 	set, short := saved, map[int64]string(nil)
 	if form != nil {
+		d.IsPreview = true
 		set, short = form.set, form.short
 		for i, s := range d.Short {
 			if v, ok := short[s.ID]; ok {
@@ -342,7 +412,7 @@ func (a *Admin) namesData(ctx context.Context, lv lineupView, groupID int64, for
 		shown = set.Over(d.Lineup.Settings)
 	}
 	if shown.Names != nil {
-		d.Remove, d.Prefix = strings.Join(shown.Names.Remove, "\n"), shown.Names.Prefix
+		d.Remove, d.Prefix = shown.Names.Remove, shown.Names.Prefix
 	}
 	d.Failover = rules.Failover{Copies: rules.NoCopies}
 	if shown.Failover != nil {
@@ -379,11 +449,35 @@ func (a *Admin) namesData(ctx context.Context, lv lineupView, groupID int64, for
 		}
 		row := previewRow{PreviewChannel: c, Source: names[c.SourceID]}
 		for _, b := range c.Backups {
-			row.Plays = append(row.Plays, names[b.SourceID]+": "+b.ChannelName)
+			row.Plays = append(row.Plays, names[b.SourceID])
 		}
 		d.Rows = append(d.Rows, row)
 	}
 	return d, nil
+}
+
+// fillBrings reads what the page's group brings in.
+func (a *Admin) fillBrings(ctx context.Context, lineup int64, d *namesData) error {
+	if len(d.Group.Categories) == 0 {
+		return nil
+	}
+	cats, _, err := a.store.LineupCategories(ctx, lineup, "")
+	if err != nil {
+		return err
+	}
+	listed := map[store.CategoryRef]bool{}
+	for _, c := range cats {
+		if c.GroupID == d.Group.ID {
+			d.Brings = append(d.Brings, groupCategoryRow{LineupCategory: c, Mine: true})
+			listed[c.CategoryRef] = true
+		}
+	}
+	for _, c := range d.Group.Categories {
+		if !listed[store.CategoryRef{SourceID: c.SourceID, Name: c.Name}] {
+			d.Gone = append(d.Gone, c)
+		}
+	}
+	return nil
 }
 
 // namesGroup returns the group that the page is about, 0 for the
@@ -412,17 +506,28 @@ func (a *Admin) showNames(w http.ResponseWriter, r *http.Request, s store.AdminS
 	if r.Method != http.MethodGet {
 		lv = parseLineupView(backValues(r))
 	}
-	data, err := a.namesData(r.Context(), lv, id, form)
+	a.showNamesOf(w, r, s, status, lv, id, form, v)
+}
+
+// showNamesOf shows the page of a group, or, with id 0, of the lineup.
+func (a *Admin) showNamesOf(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, lv lineupView, id int64, form *sentNames, v view) {
+	data, err := a.namesData(r.Context(), lv, id, form, s.CSRFToken)
 	if errors.Is(err, store.ErrNotFound) {
 		a.notFound(w, r)
 		return
 	}
 	if err != nil {
-		a.log.Error("cannot show names and failover", "error", err)
+		a.log.Error("cannot show a category's or a playlist's settings", "error", err)
 		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
 		return
 	}
-	v.Title, v.Section, v.Session, v.Data = "Names and failover of "+data.What()+" · Live TV", "lineup", &s, data
+	if form != nil && id == 0 {
+		data.Name = cmp.Or(strings.TrimSpace(r.PostFormValue("name")), data.Name)
+	}
+	v.Title, v.Section, v.Session, v.Data = data.What()+", what it brings in · Channels", "channels", &s, data
+	if id == 0 {
+		v.Title = "Settings of " + data.What() + " · Channels"
+	}
 	a.render(w, r, status, "names", v)
 }
 
@@ -451,7 +556,12 @@ func (a *Admin) namesForm(w http.ResponseWriter, r *http.Request, s store.AdminS
 			a.showNames(w, r, s, http.StatusOK, &form, view{})
 			return
 		}
-		err = a.saveNames(ctx, id, form)
+		if id == 0 {
+			err = a.saveLineup(ctx, r, l)
+		}
+		if err == nil {
+			err = a.saveNames(ctx, id, form)
+		}
 	}
 	var bad *editError
 	switch {
@@ -463,11 +573,22 @@ func (a *Admin) namesForm(w http.ResponseWriter, r *http.Request, s store.AdminS
 		a.log.Error("cannot set names and failover", "error", err)
 		a.showNames(w, r, s, http.StatusInternalServerError, &form, view{Error: "Something went wrong; the server's log says what."})
 	case r.Header.Get("HX-Request") == "true":
-		a.showNames(w, r, s, http.StatusOK, nil, view{Notice: "Saved. Devices see it now, and channels that sources add later follow it too."})
+		a.showNames(w, r, s, http.StatusOK, nil, view{Notice: "Saved. TVs show it now, and channels that sources add later follow it too."})
 	default:
 		lv := parseLineupView(backValues(r)).In()
 		http.Redirect(w, r, string(lv.NamesURL(id)), http.StatusSeeOther)
 	}
+}
+
+// saveLineup saves what the lineup's own page holds beside its names and
+// failover: its name, and the accounts that are given it.
+func (a *Admin) saveLineup(ctx context.Context, r *http.Request, l store.LineupInfo) error {
+	if name, ok := r.PostForm["name"]; ok && strings.TrimSpace(name[0]) != l.Name {
+		if err := a.renameLineup(ctx, l.ID, name[0]); err != nil {
+			return err
+		}
+	}
+	return a.giveLineup(ctx, r, l.ID)
 }
 
 // saveNames saves the page's form: the short names that changed, then
@@ -523,7 +644,7 @@ func (d lineupData) SettingsText(g store.LineupGroup) string {
 		did = append(did, namesText(*set.Names))
 	}
 	if set.FailsOver() {
-		did = append(did, "makes "+copiesText(set.Failover.Copies)+" one")
+		did = append(did, "shows "+copiesText(set.Failover.Copies)+" once")
 	}
 	if len(did) == 0 {
 		return ""
@@ -672,7 +793,7 @@ func (a *Admin) apiPreviewSettings(w http.ResponseWriter, r *http.Request, _ sto
 		set = l.Settings
 	} else {
 		var g store.LineupGroup
-		if g, err = a.lineupGroup(ctx, groupID); a.editAnswer(w, lineupStoreError(err, "group")) {
+		if g, err = a.lineupGroup(ctx, groupID); a.editAnswer(w, lineupStoreError(err, "category")) {
 			return
 		}
 		set = g.Settings

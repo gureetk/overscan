@@ -1,6 +1,6 @@
 # A lineup's rules
 
-A rule changes many channels of a lineup at once: it shows, hides, renames, moves, numbers or gives a logo to the channels that it matches, gives them another channel's guide, moves their guide's times, or merges the copies of a channel into one. Rules run again after every refresh of a source, so they keep up with the channels that a provider adds, renames or moves ([D107](decisions.md)). The administrator keeps them on the *Live TV* page's *Rules* tab, for the lineup that the page shows; the admin API's `lineup/rules` paths do the same ([api/admin.yaml](api/admin.yaml)).
+A rule changes many channels of a lineup at once: it shows, hides, renames, moves, numbers or gives a logo to the channels that it matches, gives them another channel's guide, moves their guide's times, or merges the copies of a channel into one. Rules run again after every refresh of a source, so they keep up with the channels that a provider adds, renames or moves ([D107](decisions.md)). The administrator keeps them on *Channels* → *Rules*, for the playlist shown (the admin's word for a lineup, whose groups it calls categories); the admin API's `lineup/rules` paths do the same ([api/admin.yaml](api/admin.yaml)).
 
 Rules sit beside the edits made by hand on the *Channels* tab ([D47](decisions.md)), and never change them: a name, a group, a visibility or a number set on a channel by hand wins over every rule. The *Channels* tab marks a channel that a rule changes with *Rule*, and says what the rules do to it. In a lineup of your own groups, rules act only on the channels that its groups take: a rule cannot bring in a channel whose category no group takes ([D136](decisions.md)).
 
@@ -45,7 +45,7 @@ Since rules match what the source says, one rule's renaming or regrouping never 
 
 ## Names and failover of a group
 
-A group of a lineup, or the lineup for all its groups, can do the commonest of this without a rule, on *Live TV* → the group → *Names and failover…* ([D186](decisions.md)): take texts such as `UK |` out of names, put the source's short name in front, and make the channels with the same name one, with an order of sources of its own. It runs after the rules: on the names and groups that they leave, and with its order of sources in place of a merge rule's. Copies that a merge rule found in other groups, or by another likeness, stay backups after the group's own.
+A group of a lineup, or the lineup for all its groups, can do the commonest of this without a rule, on *Channels* → *Categories* → the category, or the playlist's *Settings* ([D186](decisions.md)): take texts such as `UK |` out of names, put the source's short name in front, and make the channels with the same name one, with an order of sources of its own. It runs after the rules: on the names and groups that they leave, and with its order of sources in place of a merge rule's. Copies that a merge rule found in other groups, or by another likeness, stay backups after the group's own.
 
 ## Order
 
@@ -56,7 +56,7 @@ A lineup has at most 200 rules. A copy of a lineup starts with a copy of its rul
 ## Examples
 
 - **Hide what the household never watches:** *Hide them*, with the category `*Adult*`, or with the name `/\b(backup|test)\b/`.
-- **One group for the children:** *Move them to a group* called *Children*, with the category `*Kids*`; then *Number them* from 100 with the same category.
+- **One category for the children:** *Move them to a category* called *Children*, with the category `*Kids*`; then *Number them* from 100 with the same category.
 - **Tidy names:** *Rename them* → *Replace text* ` HD` with nothing makes *Harbour News HD* plain *Harbour News*; `/\s*\((backup|alt)\)$/` with nothing takes off a mark at the end.
 - **Only the HD copies:** *Hide them* with the category `Harbour*`, then *Show them* with the same category and the quality *HD*.
 - **A guide for the +1 channels:** *Use another channel's guide* with the name `* +1`, by *Its name, changed*: replace `+1` with nothing, so that *Harbour News +1* shows the guide of *Harbour News*. Then *Move their guide's times* with the same name, 60 minutes later.
@@ -67,4 +67,4 @@ The guide that a rule gives or moves is the one that devices see everywhere: on 
 
 ## Keeping rules
 
-*Live TV* → *Lineups* → *Export every lineup* writes every lineup's rules to a file, with what was changed by hand, and importing the file adds its lineups, rules and all, on this server or another ([lineup-file.md](lineup-file.md)).
+*Channels* → a playlist's *Settings* → *Save as a file* writes every lineup's rules to a file, with what was changed by hand, and bringing the file in adds its lineups, rules and all, on this server or another ([lineup-file.md](lineup-file.md)).

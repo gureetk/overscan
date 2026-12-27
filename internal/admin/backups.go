@@ -19,11 +19,11 @@ import (
 func backupError(err error) error {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return badEdit(http.StatusNotFound, "not_found", "There is no such channel in the lineup.")
+		return badEdit(http.StatusNotFound, "not_found", "There is no such channel in the playlist.")
 	case errors.Is(err, store.ErrTooManyBackups):
-		return badEdit(http.StatusConflict, "too_many_backups", "A channel has at most %d backups.", store.MaxBackups)
+		return badEdit(http.StatusConflict, "too_many_backups", "At most %d channels can play in place of one.", store.MaxBackups)
 	case errors.Is(err, store.ErrBadBackup):
-		return badEdit(http.StatusBadRequest, "bad_backup", "A channel cannot be its own backup, or a backup twice.")
+		return badEdit(http.StatusBadRequest, "bad_backup", "A channel cannot play in place of itself, or be in the list twice.")
 	}
 	return err
 }
@@ -38,9 +38,10 @@ func (a *Admin) backupsAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		a.notFound(w, r)
 		return
 	}
+	open := panelOpen{entry: id, backups: true}
 	lineup, err := a.lineupID(ctx)
 	if err != nil {
-		a.backupsDone(w, r, s, lv, id, err, "")
+		a.panelDone(w, r, s, lv, open, err, "")
 		return
 	}
 	list, err := a.store.EntryBackups(ctx, lineup, id)
@@ -49,7 +50,7 @@ func (a *Admin) backupsAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		return
 	}
 	if err != nil {
-		a.backupsDone(w, r, s, lv, id, err, "")
+		a.panelDone(w, r, s, lv, open, err, "")
 		return
 	}
 	ids := make([]int64, len(list))
@@ -64,26 +65,26 @@ func (a *Admin) backupsAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		found, err := a.store.FindEntry(ctx, lineup, r.PostFormValue("backup"))
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			err = badEdit(http.StatusBadRequest, "no_such_channel", "No channel of this lineup has that number or name.")
+			err = badEdit(http.StatusBadRequest, "no_such_channel", "No channel of this playlist has that number or name.")
 		case errors.Is(err, store.ErrSeveral):
 			err = badEdit(http.StatusBadRequest, "several_channels", "Several channels have that name: give its number instead.")
 		}
 		if err != nil {
-			a.backupsDone(w, r, s, lv, id, err, "")
+			a.panelDone(w, r, s, lv, open, err, "")
 			return
 		}
-		ids, done = append(ids, found), "Added the backup."
+		ids, done = append(ids, found), "Added what plays in its place."
 	case at < 0:
-		a.backupsDone(w, r, s, lv, id, badEdit(http.StatusNotFound, "not_found", "That channel is not a backup of this one."), "")
+		a.panelDone(w, r, s, lv, open, badEdit(http.StatusNotFound, "not_found", "That channel does not play in place of this one."), "")
 		return
 	case op == "remove":
-		ids, done = slices.Delete(ids, at, at+1), "Removed the backup."
+		ids, done = slices.Delete(ids, at, at+1), "Took it out of what plays in its place."
 	case op == "up" && at > 0:
 		ids[at-1], ids[at] = ids[at], ids[at-1]
-		done = "Moved the backup up."
+		done = "Moved it up."
 	case op == "down" && at < len(ids)-1:
 		ids[at+1], ids[at] = ids[at], ids[at+1]
-		done = "Moved the backup down."
+		done = "Moved it down."
 	default:
 		a.notFound(w, r)
 		return
@@ -92,19 +93,19 @@ func (a *Admin) backupsAction(w http.ResponseWriter, r *http.Request, s store.Ad
 	if err == nil {
 		a.log.Info("a channel's backups set in the admin", "lineup", a.lineupName(ctx, lineup), "entry", id, "backups", len(ids))
 	}
-	a.backupsDone(w, r, s, lv, id, err, done)
+	a.panelDone(w, r, s, lv, open, err, done)
 }
 
-// backupsDone finishes a change of a channel's backups, as lineupDone does,
-// with the channel's panel still open.
-func (a *Admin) backupsDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, lv lineupView, id int64, err error, notice string) {
+// panelDone finishes a change made from a channel's panel, as lineupDone
+// does, with the panel still open.
+func (a *Admin) panelDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, lv lineupView, open panelOpen, err error, notice string) {
 	switch {
 	case err != nil:
-		a.lineupDoneAt(w, r, s, lv, err, "", id)
+		a.lineupDoneAt(w, r, s, lv, err, "", open)
 	case r.Header.Get("HX-Request") == "true":
-		a.showLineup(w, r, s, http.StatusOK, lv, id, view{Notice: notice})
+		a.showLineup(w, r, s, http.StatusOK, lv, open, view{Notice: notice})
 	default:
-		http.Redirect(w, r, string(lv.EditURL(id)), http.StatusSeeOther)
+		http.Redirect(w, r, string(lv.EditURL(open.entry)), http.StatusSeeOther)
 	}
 }
 

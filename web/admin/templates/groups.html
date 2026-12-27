@@ -1,0 +1,46 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Every category of a playlist, with what it brings in (D188). */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{template "side-choice" $d.Side}}
+<div class="page-top">
+  <h1>Categories</h1>
+  {{template "ways" $d.Side}}
+</div>
+{{template "alerts" .}}
+<div class="lead-row">
+  <p class="lead">{{if $d.Side.Current.OwnGroups}}This playlist holds only what its categories bring in, from any of your sources.{{else}}Each category of your sources is in one of these, by its name until you put it somewhere else.{{end}}</p>
+  <div class="row-buttons">
+    {{- if $d.Rows}}
+    <details class="popover right">
+      <summary class="button">Change names</summary>
+      <div class="menu form-menu">
+        {{template "replace-form" (dict "Action" "/admin/lineup/groups/replace" "Target" "#app" "Back" $d.View.Back "CSRF" $csrf "What" "categories")}}
+      </div>
+    </details>
+    {{- end}}
+    <details class="popover right">
+      <summary class="button primary">{{template "i-plus"}}New category</summary>
+      <div class="menu form-menu">{{template "new-category" $d.Side}}</div>
+    </details>
+  </div>
+</div>
+{{- if $d.Rows}}
+<table class="list groups">
+  <thead><tr><th>Category</th><th>What it brings in</th><th class="right">Channels</th><th class="state"><span class="sr">What to know</span></th></tr></thead>
+  <tbody>
+  {{- range $d.Rows}}
+  <tr{{if .Hidden}} class="is-hidden"{{end}}>
+    <td><a class="entry-link" href="{{$d.View.NamesURL .ID}}">{{.Name}}</a>{{with .NumbersFrom}}<div class="note">Numbers from {{.}}</div>{{end}}</td>
+    <td>{{.Brings}}{{with .Names}}<div class="note">{{.}}.</div>{{end}}</td>
+    <td class="right">{{count .Shown}}{{if ne .Shown .Channels}} <span class="muted">of {{count .Channels}}</span>{{end}}</td>
+    <td class="state">{{if .Hidden}}Hidden{{else if .Locked}}Locked{{end}}</td>
+  </tr>
+  {{- end}}
+  </tbody>
+</table>
+{{- else}}
+<p class="empty">No categories yet. {{if $d.Side.Current.OwnGroups}}Make one, then choose what it brings in from your sources.{{else}}They show here once Overscan has read a source.{{end}}</p>
+{{- end}}
+{{end}}

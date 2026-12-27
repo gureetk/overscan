@@ -1,135 +1,229 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-{{/* The names and failover of a group of a lineup, or, for its groups that
-     have none of their own, of the lineup itself (D186): what is taken out
-     of the channels' names and put before them, which channels are the same
-     and in which order their sources play, and what that would show. */}}
+{{/* What a category of a playlist brings in, how its channels are named and
+     which play first (D186, D188); or, for the playlist itself, its own
+     settings, which hold for the categories that have none. */}}
 {{define "content"}}
 {{- $d := .Data}}
-<div id="names-main">
-<p class="crumbs"><a href="{{$d.View.In.URL 0}}">Live TV{{if $d.Several}}: {{$d.Lineup.Name}}{{end}}</a>{{if $d.Group}} › <a href="{{$d.View.URL 0}}">{{$d.Group.Name}}</a>{{end}}</p>
-<div class="page-head">
-  <div>
-    <h1>Names and failover of {{$d.What}}</h1>
-    <p class="lead">{{if $d.Group}}How the channels of {{$d.Group.Name}} are named, and which source plays first where several have the same channel. The channels stay as you set them here when sources change.{{else}}What holds for every group of the lineup {{$d.Lineup.Name}} that has nothing of its own set. A group's own is on its page, behind <em>Names and failover…</em>{{end}}</p>
-  </div>
+{{- $csrf := .Session.CSRFToken}}
+<div class="beside preview-beside">
+<div>
+{{template "side-choice" $d.Side}}
+<div class="page-top">
+  <h1>{{if $d.Group}}{{$d.Group.Name}}{{else}}Settings of {{$d.Lineup.Name}}{{end}}</h1>
+  {{template "ways" $d.Side}}
 </div>
 {{template "alerts" .}}
-<form id="names-form" method="post" action="{{$d.Action}}" hx-post="{{$d.Action}}" hx-target="#names-main" hx-select="#names-main" hx-swap="outerHTML">
-  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-  <input type="hidden" name="back" value="{{$d.View.Back}}">
-  <section class="card" aria-labelledby="names-title">
-    <h2 id="names-title">Names</h2>
-    {{- if $d.LineupNames}}
-    <p><label class="check"><input type="checkbox" name="follow_names" value="1"{{if $d.FollowNames}} checked{{end}} hx-post="{{$d.Action}}" hx-vals='{"action": "preview"}' hx-trigger="input consume"> As the lineup says</label></p>
-    <p class="hint">For every group without its own, <a href="{{$d.View.NamesURL 0}}">the lineup</a> {{$d.LineupNames}}.</p>
+{{- if $d.Group}}
+<section class="card" aria-labelledby="brings-title">
+  <h2 id="brings-title">What it brings in</h2>
+  {{- if or $d.Brings $d.Gone}}
+  <ul class="brings">
+    {{- range $d.Brings}}
+    <li><strong>{{.Label}}</strong> <span class="muted">from {{.Source}}</span><span class="aside">{{.ItemsText}}</span>
+      {{template "take-away" (dict "Key" .Key "Label" .Label "Source" .Source "D" $d "CSRF" $csrf)}}</li>
     {{- end}}
-    <fieldset class="field"{{if $d.FollowNames}} disabled{{end}}>
-      <legend class="sr">What happens to names</legend>
-      <div class="form-grid">
-        <div class="field">
-          <label for="n-remove">Texts to take out of names, one on each line</label>
-          <textarea id="n-remove" name="remove" rows="4" cols="48" maxlength="4000" placeholder="UK |">{{$d.Remove}}</textarea>
-          <p class="hint">Such as <code>UK |</code>, which makes <em>UK | Harbour News</em> plain <em>Harbour News</em>. Case and the spaces around marks do not count, and only whole words go. Between slashes, such as <code>/\s*\(.*\)$/</code>, a text is a regular expression.</p>
+    {{- range $d.Gone}}
+    <li><strong>{{if .Name}}{{.Name}}{{else}}Without a category{{end}}</strong> <span class="muted">from {{.Source}}</span><span class="aside">Its source has it no more</span></li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="empty">This category is empty. Add one or more of your sources' categories.</p>
+  {{- end}}
+  <div class="row-buttons after-list">
+    <a class="button{{if not $d.Brings}} primary{{end}}" href="{{$d.Side.View.CategoriesURL $d.Group.ID}}">{{template "i-plus"}}Add from your sources</a>
+    <span class="hint">Channels that a source adds later come too.</span>
+  </div>
+</section>
+{{- end}}
+<form id="names-form" method="post" action="{{$d.Action}}" hx-post="{{$d.Action}}" class="names-form">
+  <button type="submit" class="sr" tabindex="-1" aria-hidden="true">Save</button>
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input type="hidden" name="back" value="{{$d.Side.View.Back}}">
+  {{- if not $d.Group}}
+  <section class="card">
+    <div class="line">
+      <label for="p-name">Name</label>
+      <input id="p-name" name="name" maxlength="50" value="{{$d.Name}}" required>
+    </div>
+  </section>
+  {{- end}}
+  <section class="card" aria-labelledby="names-title">
+    <div class="card-top">
+      <h2 id="names-title">Names</h2>
+      {{- if $d.LineupNames}}{{template "follow" (dict "Name" "follow_names" "On" $d.FollowNames "D" $d "What" "names")}}{{end}}
+    </div>
+    {{- if $d.FollowNames}}
+    <p class="hint"><a href="{{$d.View.NamesURL 0}}">{{$d.Lineup.Name}}</a> {{$d.LineupNames}}.</p>
+    {{- else}}
+    {{- if not $d.Group}}<p class="hint">For every category that does not say otherwise.</p>{{end}}
+    <div class="line top" role="group" aria-labelledby="n-remove-label">
+      <span class="line-name" id="n-remove-label">Take out</span>
+      <div>
+        <div class="chips-field">
+          {{- range $d.Remove}}
+          <label class="chip"><input type="checkbox" name="remove" value="{{.}}" checked aria-label="Take out {{.}}"><span>{{.}}</span>{{template "i-close"}}</label>
+          {{- end}}
+          <span class="chip-add"><input id="n-remove" name="remove" maxlength="200" placeholder="{{if $d.Remove}}More text, such as HD{{else}}Text, such as UK |{{end}}" aria-label="More text to take out of names" data-enter="#n-add"><button type="submit" id="n-add" name="action" value="preview">Add</button></span>
         </div>
-        {{- if $d.Starts}}
-        <div class="field">
-          <span class="label" id="n-also">Many names start with</span>
-          <ul class="plain" role="group" aria-labelledby="n-also">
-            {{- range $d.Starts}}
-            <li><label class="check"><input type="checkbox" name="also" value="{{.Text}}"> {{.Text}} <span class="muted">{{count .Names}} {{plural .Names "name"}}</span></label></li>
-            {{- end}}
-          </ul>
-          <p class="hint">Tick one to take it out too.</p>
-        </div>
+        {{- range $d.Starts}}
+        <p class="offer"><span>{{count .Names}} {{plural .Names "name"}} here {{if eq .Names 1}}starts{{else}}start{{end}} with “{{.Text}}”.</span><button type="submit" name="also" value="{{.Text}}" class="small" hx-post="{{$d.Action}}" hx-vals='{"action": "preview"}'>Take it out</button></p>
         {{- end}}
-        <div class="field wide">
-          <label class="check"><input type="checkbox" name="prefix" value="1"{{if $d.Prefix}} checked{{end}}> Put the source's short name in front</label>
-          <p class="hint">As in <em>ONE | Harbour News</em>, so that you see which source a channel comes from.</p>
-        </div>
+        <details class="more-about"><summary>What a text can be</summary><p><code>UK |</code> makes <em>UK | Harbour News</em> plain <em>Harbour News</em>. Case and the spaces around marks do not count, and only whole words go. Between slashes, such as <code>/\s*\(.*\)$/</code>, a text is a regular expression.</p></details>
       </div>
-      {{- if $d.Short}}
-      <div class="form-grid">
-        {{- range $d.Short}}
-        <div class="field">
-          <label for="n-short-{{.ID}}">Short name of {{.Name}}</label>
-          <input id="n-short-{{.ID}}" name="short-{{.ID}}" maxlength="{{$d.MaxShort}}" value="{{.Short}}" placeholder="{{.Name}}">
+    </div>
+    <div class="line top" role="group" aria-labelledby="n-prefix-label">
+      <span class="line-name" id="n-prefix-label">Put in front</span>
+      <div>
+        <div class="segmented">
+          <label><input type="radio" name="prefix" value=""{{if not $d.Prefix}} checked{{end}}><span>Nothing</span></label>
+          <label><input type="radio" name="prefix" value="1"{{if $d.Prefix}} checked{{end}}><span>The source's short name</span></label>
         </div>
+        {{- if $d.Short}}
+        <details class="more-about short-names"><summary>{{$d.ShortText}} Change a short name</summary>
+          <div class="short-grid">
+          {{- range $d.Short}}
+          <label for="n-short-{{.ID}}">{{.Name}}</label><input id="n-short-{{.ID}}" name="short-{{.ID}}" maxlength="{{$d.MaxShort}}" value="{{.Short}}" placeholder="{{.Name}}">
+          {{- end}}
+          </div>
+          <p class="hint">A source has one short name, the same in every playlist.</p>
+        </details>
         {{- end}}
       </div>
-      <p class="hint">A source has one short name, the same in every lineup. Empty, its name stands in front.</p>
-      {{- end}}
-    </fieldset>
+    </div>
+    {{- end}}
   </section>
 
   <section class="card" aria-labelledby="failover-title">
-    <h2 id="failover-title">The same channel more than once</h2>
-    {{- if $d.LineupFailover}}
-    <p><label class="check"><input type="checkbox" name="follow_failover" value="1"{{if $d.FollowFailover}} checked{{end}} hx-post="{{$d.Action}}" hx-vals='{"action": "preview"}' hx-trigger="input consume"> As the lineup says</label></p>
-    <p class="hint">For every group without its own, <a href="{{$d.View.NamesURL 0}}">the lineup</a> {{$d.LineupFailover}}.</p>
-    {{- end}}
-    <fieldset class="field"{{if $d.FollowFailover}} disabled{{end}}>
-      <legend class="sr">Failover</legend>
-      <div class="form-grid">
-        <div class="field">
-          <label for="n-copies">Channels are the same when</label>
-          <select id="n-copies" name="copies">
-            {{- range $d.CopiesOptions}}<option value="{{.Value}}"{{if eq .Value $d.Failover.Copies}} selected{{end}}>{{.Label}}</option>{{end}}
-          </select>
-        </div>
-        <div class="field">
-          <label for="n-prefer">Among the copies of one source, first</label>
-          <select id="n-prefer" name="prefer">
-            <option value="">The first in the lineup</option>
-            <option value="best"{{if eq $d.Failover.Prefer "best"}} selected{{end}}>The best picture seen</option>
-            {{- range $d.Qualities}}<option value="{{.}}"{{if eq . $d.Failover.Prefer}} selected{{end}}>The first in {{.}}</option>{{end}}
-          </select>
-        </div>
-        {{- if $d.Slots}}
-        <div class="field wide">
-          <span class="label" id="n-order">Order of sources</span>
-          <div class="source-order" role="group" aria-labelledby="n-order">
-            {{- range $i := $d.Slots}}{{$at := $d.SourceAt $i}}
-            <select name="first_source" aria-label="{{if $i}}Then{{else}}First{{end}}, place {{inc $i}}">
-              <option value="">{{if $i}}Then…{{else}}First…{{end}}</option>
-              {{- range $d.Sources}}<option value="{{.ID}}"{{if eq .ID $at}} selected{{end}}>{{inc $i}}. {{.Name}}</option>{{end}}
-            </select>
-            {{- end}}
-          </div>
-        </div>
-        {{- end}}
-      </div>
-      <p class="hint">The same channels show as one. It plays the first of them, and when that does not start, the next, and so on. Sources without a place come after those that have one. Names are compared once the texts above are out, whatever their case or accents.</p>
-    </fieldset>
-    <div class="form-buttons">
-      <button type="submit" class="primary">Save</button>
-      <button type="submit" name="action" value="preview" class="js-hide">Preview</button>
-      <a class="button" href="{{$d.View.URL 0}}">Back to {{if $d.Group}}{{$d.Group.Name}}{{else}}the lineup{{end}}</a>
+    <div class="card-top">
+      <h2 id="failover-title">The same channel from two sources</h2>
+      {{- if $d.LineupFailover}}{{template "follow" (dict "Name" "follow_failover" "On" $d.FollowFailover "D" $d "What" "the same channel from two sources")}}{{end}}
     </div>
-  </section>
-
-  <section class="card" id="names-preview" aria-labelledby="preview-title" hx-post="{{$d.Action}}" hx-trigger="input delay:500ms from:#names-form" hx-include="#names-form" hx-vals='{"action": "preview"}' hx-target="this" hx-select="#names-preview" hx-swap="outerHTML" hx-sync="this:replace">
-    <h2 id="preview-title">How it looks</h2>
-    {{- if $d.PreviewBad}}
-    <p class="alert error">{{$d.PreviewBad}}</p>
-    {{- else if $d.Rows}}
-    <p class="hint" role="status">{{count $d.Channels}} {{plural $d.Channels "channel"}}{{if $d.Backed}}, {{count $d.Backed}} with a backup; {{count $d.Copies}} {{if eq $d.Copies 1}}copy hides{{else}}copies hide{{end}} behind {{if eq $d.Backed 1}}it{{else}}them{{end}}{{end}}. Nothing changes until you save.{{if $d.More}} The first {{len $d.Rows}} show here.{{end}}</p>
-    <div class="table-wrap">
-    <table class="list">
-      <thead><tr><th>Name</th><th>Plays, in order</th></tr></thead>
-      <tbody>
-        {{- range $d.Rows}}
-        <tr{{if .Hidden}} class="is-hidden"{{end}}>
-          <td>{{.Name}}{{if .Hidden}} <span class="badge">{{template "i-eye-off"}}Hidden</span>{{end}}</td>
-          <td>{{if .Plays}}<ol class="plain"><li>{{.Source}}: {{.ChannelName}}</li>{{range .Plays}}<li>{{.}}</li>{{end}}</ol>{{else}}{{.Source}}: {{.ChannelName}}{{end}}</td>
-        </tr>
-        {{- end}}
-      </tbody>
-    </table>
-    </div>
+    {{- if $d.FollowFailover}}
+    <p class="hint"><a href="{{$d.View.NamesURL 0}}">{{$d.Lineup.Name}}</a> {{$d.LineupFailover}}.</p>
     {{- else}}
-    <p class="empty">No channels here yet{{if $d.Group}}: choose the categories that {{$d.Group.Name}} takes first{{end}}.</p>
+    <div class="once">
+    <div class="switch-row">
+      <input type="hidden" name="once" value="0">
+      <input class="switch" type="checkbox" role="switch" id="n-once" name="once" value="1"{{if $d.Failover.On}} checked{{end}} aria-describedby="n-once-text">
+      <div>
+        <label for="n-once">Show it once, and use the others if it does not start</label>
+        <p id="n-once-text">What you set on a channel by hand still wins.</p>
+      </div>
+    </div>
+    <div class="once-more">
+      {{- if $d.Slots}}
+      <div class="line top" role="group" aria-labelledby="n-order">
+        <span class="line-name" id="n-order">Sources, in order</span>
+        <div class="source-order">
+          {{- range $i := $d.Slots}}{{$at := $d.SourceAt $i}}
+          <label class="source-place"><span>{{if $i}}Then{{else}}Plays first{{end}}</span>
+          <select name="first_source">
+            <option value="">{{if $i}}Any other{{else}}As the playlist lists them{{end}}</option>
+            {{- range $d.Sources}}<option value="{{.ID}}"{{if eq .ID $at}} selected{{end}}>{{.Name}}</option>{{end}}
+          </select></label>
+          {{- end}}
+        </div>
+      </div>
+      {{- end}}
+      <div class="line">
+        <label for="n-copies">Same channel</label>
+        {{- $same := $d.Same}}
+        <select id="n-copies" name="copies">
+          {{- range $d.CopiesOptions}}<option value="{{.Value}}"{{if eq .Value $same}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+      </div>
+      <div class="line">
+        <label for="n-prefer">Two on one source</label>
+        <select id="n-prefer" name="prefer">
+          <option value="best"{{if eq $d.Failover.Prefer "best"}} selected{{end}}>Best picture first</option>
+          <option value=""{{if eq $d.Failover.Prefer ""}} selected{{end}}>As the source lists them</option>
+          {{- range $d.Qualities}}<option value="{{.}}"{{if eq . $d.Failover.Prefer}} selected{{end}}>{{.}} first</option>{{end}}
+        </select>
+      </div>
+    </div>
+    </div>
     {{- end}}
   </section>
+  {{- if not $d.Group}}
+  <section class="card" aria-labelledby="who-title">
+    <h2 id="who-title">Who gets it</h2>
+    <ul class="ticks">
+      {{- range $d.Accounts}}
+      <li><label class="check"><input type="checkbox" name="account" value="{{.ID}}"{{if .Here}} checked disabled{{end}}> <strong>{{.Name}}</strong> <span class="muted">{{if .Here}}has this one{{with $d.Side.Reached .ID}}, with {{.}}{{end}}{{else}}has {{.Has}} now{{end}}</span></label></li>
+      {{- end}}
+    </ul>
+    <p class="hint">Somebody has one playlist at a time. {{if $d.CanGive}}This one takes the place of the one that they have.{{else}}To give them another, open its settings.{{end}}</p>
+  </section>
+  {{- end}}
+  <div class="form-buttons">
+    <button type="submit" class="primary">Save</button>
+    <button type="submit" name="action" value="preview" class="js-hide">Preview</button>
+    <a class="button quiet" href="{{$d.Side.View.URL 0}}">{{if $d.Group}}See its channels{{else}}Cancel{{end}}</a>
+  </div>
 </form>
+{{- if not $d.Group}}
+<section class="card" aria-labelledby="file-title">
+  <h2 id="file-title">Copies and files</h2>
+  <div class="switch-row with-buttons"><div><p>A copy starts with this playlist's channels, categories, numbers and what you changed, and goes its own way from there.</p></div><a class="button" href="{{$d.View.CopyURL}}">Make a copy</a></div>
+  <div class="switch-row with-buttons"><div><p>Every playlist as one file, to keep or to take to another server: what you changed in each, and its rules.</p></div><a class="button" href="/admin/lineups/export" download>{{template "i-download"}}Save as a file</a></div>
+  <div class="switch-row with-buttons"><div><label for="p-file">Bring in a file</label><p>Its playlists come as new ones, and those here stay as they are.</p></div>
+    <form method="post" action="/admin/lineups/import" enctype="multipart/form-data" hx-post="/admin/lineups/import" hx-encoding="multipart/form-data" class="row-form">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <input type="hidden" name="back" value="{{$d.View.Back}}">
+      <input type="file" id="p-file" name="file" accept=".yaml,.yml,application/yaml,text/yaml" required>
+      <button type="submit">Bring it in</button>
+    </form>
+  </div>
+  {{- if gt (len $d.Side.Lineups) 1}}
+  <div class="switch-row with-buttons"><div><p>{{if $d.CanDelete}}Deleting the playlist takes what you changed in it, and leaves your sources as they are.{{else}}Somebody has this playlist. Give them another one before you delete it.{{end}}</p></div>
+    {{- if $d.CanDelete}}
+    <form method="post" action="/admin/lineups/remove" hx-post="/admin/lineups/remove" hx-confirm="Delete the playlist {{$d.Lineup.Name}}, with what you changed in it?">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <input type="hidden" name="back" value="{{$d.View.Back}}">
+      <button type="submit" class="danger">Delete the playlist</button>
+    </form>
+    {{- end}}
+  </div>
+  {{- end}}
+</section>
+{{- end}}
 </div>
+
+<aside class="preview" id="names-preview" aria-labelledby="preview-title" hx-post="{{$d.Action}}" hx-trigger="input delay:500ms from:#names-form" hx-include="#names-form" hx-vals='{"action": "preview"}' hx-target="this" hx-select="#names-preview" hx-swap="outerHTML" hx-sync="this:replace">
+  {{- if $d.PreviewBad}}
+  <h2 id="preview-title">How it would look</h2>
+  <p class="alert error">{{$d.PreviewBad}}</p>
+  {{- else if $d.Rows}}
+  <h2 id="preview-title" role="status">{{$d.What}} {{if $d.IsPreview}}will have{{else}}has{{end}} {{count $d.Channels}} {{plural $d.Channels "channel"}}</h2>
+  <p class="hint">{{if $d.Backed}}{{count $d.Backed}} of them {{if eq $d.Backed 1}}has{{else}}have{{end}} a second source to fall back on.{{else}}None has a second source to fall back on.{{end}}{{if $d.IsPreview}} Nothing changes until you save.{{end}}</p>
+  <ol class="preview-list">
+    {{- range $d.Rows}}
+    <li{{if .Hidden}} class="is-hidden"{{end}}><strong>{{.Name}}</strong>{{if .Hidden}} <span class="muted">Hidden</span>{{end}}<div class="note">{{.PlaysText}}</div></li>
+    {{- end}}
+  </ol>
+  {{- if $d.More}}<p class="hint">The first {{len $d.Rows}} show here.</p>{{end}}
+  {{- else}}
+  <h2 id="preview-title">No channels yet</h2>
+  <p class="hint">{{if $d.Group}}They show here once {{$d.Group.Name}} brings something in.{{else}}They show here once the playlist has any.{{end}}</p>
+  {{- end}}
+</aside>
+</div>
+{{end}}
+
+{{/* The choice between what the playlist says and the category's own. */}}
+{{define "follow"}}
+<select name="{{.Name}}" aria-label="Whose settings of {{.What}} hold" hx-post="{{.D.Action}}" hx-vals='{"action": "preview"}' hx-trigger="input consume" hx-include="#names-form">
+  <option value="1"{{if .On}} selected{{end}}>As {{.D.Lineup.Name}} has it</option>
+  <option value=""{{if not .On}} selected{{end}}>Just for {{.D.What}}</option>
+</select>
+{{end}}
+
+{{/* The button that stops a category bringing in one of its sources'. */}}
+{{define "take-away"}}
+<form method="post" action="/admin/lineup/groups/{{.D.Group.ID}}/categories" hx-post="/admin/lineup/groups/{{.D.Group.ID}}/categories">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="back" value="{{.D.Side.View.Back}}">
+  <input type="hidden" name="listed" value="{{.Key}}">
+  <button type="submit" class="quiet icon" aria-label="Take {{.Label}} from {{.Source}} out" title="Take it out">{{template "i-close"}}</button>
+</form>
 {{end}}

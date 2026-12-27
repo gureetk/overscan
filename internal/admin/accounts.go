@@ -894,9 +894,9 @@ func (a *Admin) accountAction(w http.ResponseWriter, r *http.Request, s store.Ad
 	case "lineup":
 		lineupID, _, ok := formInt(r, "lineup")
 		if !ok || lineupID <= 0 {
-			err = badDevice(http.StatusBadRequest, "bad_lineup", "Choose a lineup.")
+			err = badDevice(http.StatusBadRequest, "bad_lineup", "Choose a playlist.")
 		} else if acct, err = a.setAccountLineup(ctx, id, lineupID); err == nil {
-			notice = acct.Name + " sees the lineup " + a.lineupName(ctx, lineupID) + " now. Its boxes show it within five minutes."
+			notice = acct.Name + " has the playlist " + a.lineupName(ctx, lineupID) + " now. Its boxes show it within five minutes."
 		}
 	case "hls":
 		on := r.PostFormValue("on") != ""

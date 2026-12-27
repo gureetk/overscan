@@ -80,7 +80,7 @@ func TestOverview(t *testing.T) {
 		"The last read of main failed", "the server answered 403 Forbidden. Devices still see the channels from the read before.",
 		`href="/admin/sources#source-1"`,
 		// The tiles.
-		`<span class="tile-value">2</span>`, "1 repaired, 1 from HLS", "of 4, in 2 groups", "1 waiting, 0 blocked", "0 off, 1 with trouble",
+		`<span class="tile-value">2</span>`, "1 repaired, 1 from HLS", "of 4, in 2 categories", "1 waiting, 0 blocked", "0 off, 1 with trouble",
 		// What is playing.
 		`<span class="num-chip">1</span><div><span class="strong">Alpha</span>`, "Living room", "3 minutes ago", "3.0 MB",
 		`<span class="strong">Bravo</span><div class="note warn">Waiting for the player to come back</div>`, "a removed device",
@@ -113,7 +113,7 @@ func TestOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustContain(t, "the overview", ta.do("GET", "/admin/", nil, c).Body.String(),
-		"The lineup's lock does nothing yet", `<a class="button" href="/admin/settings/parental">Set a PIN</a>`,
+		"The playlist's lock does nothing yet", `<a class="button" href="/admin/settings/parental">Set a PIN</a>`,
 		"Every channel is to be repaired, but there is no ffmpeg", "Nothing is playing.", "Nothing at the moment")
 }
 

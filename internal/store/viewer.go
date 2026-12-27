@@ -202,6 +202,16 @@ func (s *Store) SearchProgrammes(ctx context.Context, lineupID int64, query stri
 // addresses only (D121). It returns ErrNotFound for an entry that devices
 // do not see.
 func (s *Store) EntryLogo(ctx context.Context, entryID int64) (logo string, src ArtSource, err error) {
+	return s.entryLogo(ctx, entryID, " AND "+shownEntry)
+}
+
+// AnyEntryLogo is EntryLogo for every entry, those that devices do not see
+// too, for the admin's lists.
+func (s *Store) AnyEntryLogo(ctx context.Context, entryID int64) (logo string, src ArtSource, err error) {
+	return s.entryLogo(ctx, entryID, "")
+}
+
+func (s *Store) entryLogo(ctx context.Context, entryID int64, and string) (logo string, src ArtSource, err error) {
 	// A guide's icon is fetched as its guide is (D141).
 	var icon, agent sql.NullString
 	var public sql.NullBool
@@ -209,7 +219,7 @@ func (s *Store) EntryLogo(ctx context.Context, entryID int64) (logo string, src 
 		lineupEntryJoins+`
 		LEFT JOIN channel_guide_matches lm ON lm.channel_id = c.id
 		LEFT JOIN guide_channels gc ON gc.id = lm.guide_channel_id LEFT JOIN guides lg ON lg.id = gc.guide_id
-		WHERE e.id = ? AND `+shownEntry, entryID).Scan(&logo, &src.ID, &src.Type, &src.UserAgent, &src.PublicOnly, &icon, &agent, &public)
+		WHERE e.id = ?`+and, entryID).Scan(&logo, &src.ID, &src.Type, &src.UserAgent, &src.PublicOnly, &icon, &agent, &public)
 	if err == nil && icon.Valid && logo == icon.String {
 		src.UserAgent, src.PublicOnly = agent.String, public.Bool
 	}

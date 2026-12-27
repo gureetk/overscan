@@ -122,23 +122,19 @@ func TestLockAndPINForms(t *testing.T) {
 	}
 
 	mustContain(t, "the settings", ta.do("GET", "/admin/settings/parental", nil, c).Body.String(),
-		"<h1>Parental lock</h1>", "Not set. Lock a channel or a group", `action="/admin/settings/pin"`)
+		"<h1>Parental lock</h1>", "Not set. Lock a channel or a category", `action="/admin/settings/pin"`)
 
 	send("/admin/lineup/channels", lineupForm(csrf, "", "action", "lock", "ids", fmt.Sprint(chs["Delta"].ID)), http.StatusOK,
-		"Locked 1 channel.", `<span class="badge locked" title="It needs the parental PIN to play">`,
-		"The lineup's lock does nothing until there is a parental PIN.")
+		"Locked 1 channel.", `<span title="It needs the PIN to play.">Locked</span>`, "One lock does nothing until there is a PIN.")
 	page := send(fmt.Sprintf("/admin/lineup/groups/%d/lock", news.ID), lineupForm(csrf, fmt.Sprintf("group=%d", news.ID)), http.StatusOK,
-		"Locked the group", "Unlock the group", `<span class="badge locked">`,
-		"The lineup's 2 locks do nothing until there is a parental PIN.")
+		"Locked the category", `<span class="sr">locked</span>`, "2 locks do nothing until there is a PIN.")
 	if strings.Contains(page, "Remove the PIN") {
 		t.Error("the page offers to remove a PIN that is not set")
 	}
-	// The group's view says the group is locked once, in its head; the list
-	// of every channel marks each of its channels.
-	if strings.Contains(page, `title="Its group is locked: it needs the parental PIN to play"`) {
-		t.Error("the group's own view marks its channels as locked by the group")
-	}
-	mustContain(t, "every channel", ta.do("GET", "/admin/lineup", nil, c).Body.String(), `title="Its group is locked: it needs the parental PIN to play"`)
+	mustContain(t, "the category's settings", ta.do("GET", fmt.Sprintf("/admin/lineup/groups/%d/settings", news.ID), nil, c, hx...).Body.String(),
+		`name="locked" value="1" checked`)
+	mustContain(t, "a channel of it", ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", chs["Alpha"].ID), nil, c, hx...).Body.String(),
+		"Its category needs the PIN")
 	mustContain(t, "the settings", ta.do("GET", "/admin/settings/parental", nil, c).Body.String(),
 		"Without a PIN, the 2 locks you have set do nothing.")
 
@@ -150,7 +146,7 @@ func TestLockAndPINForms(t *testing.T) {
 	if strings.Contains(page, "do nothing") {
 		t.Error("with a PIN, the settings still say that the locks do nothing")
 	}
-	if strings.Contains(ta.do("GET", "/admin/lineup", nil, c).Body.String(), "until there is a parental PIN") {
+	if strings.Contains(ta.do("GET", "/admin/lineup", nil, c).Body.String(), "until there is a PIN") {
 		t.Error("with a PIN, the lineup still says that its locks do nothing")
 	}
 	if ok, _ := CheckPassword(context.Background(), ta.pinHash(), "1357"); !ok {
@@ -173,8 +169,8 @@ func TestLockAndPINForms(t *testing.T) {
 	}
 
 	send("/admin/lineup/channels", lineupForm(csrf, "", "action", "unlock", "ids", fmt.Sprint(chs["Alpha"].ID)), http.StatusOK,
-		"Unlocked 1 channel. Those in a locked group still need the PIN.")
-	send(fmt.Sprintf("/admin/lineup/groups/%d/unlock", news.ID), lineupForm(csrf, ""), http.StatusOK, "Unlocked the group.")
+		"Unlocked 1 channel. Those in a locked category still need the PIN.")
+	send(fmt.Sprintf("/admin/lineup/groups/%d/unlock", news.ID), lineupForm(csrf, ""), http.StatusOK, "Unlocked the category.")
 	send("/admin/settings/pin", lineupForm(csrf, "", "remove", "1"), http.StatusOK, "Removed the PIN.")
 	if ta.pinHash() != "" {
 		t.Error("the PIN is still set")

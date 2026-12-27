@@ -1,88 +1,71 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 {{define "content"}}
-<div class="page-head">
-  <div>
-    <h1>Live TV</h1>
-    <p class="lead">Rules change many channels at once: they show, hide, rename, move, number, merge or give a logo to the channels they match, and do so again after every refresh, for new channels too.</p>
-  </div>
-  <p class="hint"><strong>{{count .Data.Channels}}</strong> {{plural .Data.Channels "channel"}} in the lineup</p>
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{template "side-choice" $d.Side}}
+<div class="page-top">
+  <h1>Rules for {{$d.Current.Name}}</h1>
+  {{template "ways" $d.Side}}
 </div>
-<div id="rules-main">
-<div class="lineup-bar">
-  {{- template "lineup-nav" (dict "D" .Data "Tab" "rules")}}
-</div>
+<p class="lead">A rule changes every channel that it fits, now and each time a source is read. They run from the top down, and where two do the same to a channel, the later one wins. What you change on a channel by hand always wins.</p>
 {{template "alerts" .}}
-<section class="card" id="rules" aria-labelledby="rules-title">
-  <h2 id="rules-title">Rules <span class="count quiet">{{len .Data.Rules}}</span></h2>
-  {{- if .Data.Rules}}
-  <ol class="rules">
-    {{- range .Data.Rules}}
-    <li id="rule-{{.ID}}" class="rule{{if .Off}} is-off{{end}}">
-      <div class="rule-head">
-        <span class="rule-place" aria-hidden="true">{{.Position}}</span>
-        <div class="rule-text">
-          <strong>{{.Text}}</strong>
-          <span class="muted">{{if .Off}}Off: it does nothing until it is on again. {{end}}{{.Effect}}</span>
-        </div>
-        {{- if .Off}}<div class="chips"><span class="badge">Off</span></div>{{end}}
-        <div class="rule-moves">
-          {{- if not .First}}
-          <form method="post" action="/admin/lineup/rules/{{.ID}}/up" hx-post="/admin/lineup/rules/{{.ID}}/up" hx-target="#rules-main" hx-select="#rules-main" hx-swap="outerHTML">
-            <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-            <input type="hidden" name="back" value="{{$.Data.View.Back}}">
-            <button type="submit" class="quiet icon" aria-label="Move rule {{.Position}} up" title="Move up">{{template "i-chevron-up"}}</button>
-          </form>
-          {{- end}}
-          {{- if not .Last}}
-          <form method="post" action="/admin/lineup/rules/{{.ID}}/down" hx-post="/admin/lineup/rules/{{.ID}}/down" hx-target="#rules-main" hx-select="#rules-main" hx-swap="outerHTML">
-            <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-            <input type="hidden" name="back" value="{{$.Data.View.Back}}">
-            <button type="submit" class="quiet icon" aria-label="Move rule {{.Position}} down" title="Move down">{{template "i-chevron-down"}}</button>
-          </form>
-          {{- end}}
-        </div>
-      </div>
-      <details class="profile-edit rule-edit"{{if $.Data.IsOpen .ID}} open{{end}}>
-        <summary class="button quiet small">Change</summary>
-        {{- template "rule-form" (dict "R" ($.Data.FormRule .ID .Rule) "ID" .ID "Pre" (printf "r%d" .ID) "D" $.Data "CSRF" $.Session.CSRFToken)}}
-        <div class="profile-more">
-          <form method="post" action="/admin/lineup/rules/{{.ID}}/{{if .Off}}on{{else}}off{{end}}" hx-post="/admin/lineup/rules/{{.ID}}/{{if .Off}}on{{else}}off{{end}}" hx-target="#rules-main" hx-select="#rules-main" hx-swap="outerHTML">
-            <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-            <input type="hidden" name="back" value="{{$.Data.View.Back}}">
-            <button type="submit">{{if .Off}}Turn it on{{else}}Turn it off{{end}}</button>
-          </form>
-          <form method="post" action="/admin/lineup/rules/{{.ID}}/remove" hx-post="/admin/lineup/rules/{{.ID}}/remove" hx-target="#rules-main" hx-select="#rules-main" hx-swap="outerHTML" hx-confirm="Remove rule {{.Position}}? What it does to channels is undone.">
-            <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
-            <input type="hidden" name="back" value="{{$.Data.View.Back}}">
-            <button type="submit" class="danger">Remove the rule</button>
-          </form>
-        </div>
-      </details>
-    </li>
-    {{- end}}
-  </ol>
-  <p class="hint">Rules run from the first to the last. Where two do the same to a channel, such as naming it, the later one wins. What you set on a channel yourself, on the Channels page, wins over every rule.</p>
-  {{- else}}
-  <p class="empty">No rules yet. A rule keeps working as sources change: it can hide every channel whose name holds <em>Backup</em>, say, or number a category's channels from 100.</p>
+{{- if $d.Rules}}
+<ol class="rules">
+  {{- range $d.Rules}}
+  <li id="rule-{{.ID}}" class="rule{{if .Off}} is-off{{end}}">
+    <div class="rule-moves">
+      {{- if not .First}}{{template "rule-move" (dict "R" . "Way" "up" "D" $d "CSRF" $csrf)}}{{end}}
+      {{- if not .Last}}{{template "rule-move" (dict "R" . "Way" "down" "D" $d "CSRF" $csrf)}}{{end}}
+    </div>
+    <div class="rule-text"><strong>{{.Verb}}</strong> {{.Rest}}
+      <div class="note">{{if .Off}}Off: it does nothing until it is on again. {{end}}{{.Effect}}</div>
+    </div>
+    <form method="post" action="/admin/lineup/rules/{{.ID}}/{{if .Off}}on{{else}}off{{end}}" hx-post="/admin/lineup/rules/{{.ID}}/{{if .Off}}on{{else}}off{{end}}" hx-trigger="change" class="rule-switch">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <input type="hidden" name="back" value="{{$d.View.Back}}">
+      <input class="switch" type="checkbox" role="switch" aria-label="Rule {{.Position}} is on"{{if not .Off}} checked{{end}}>
+      <noscript><button type="submit" class="small">{{if .Off}}Turn it on{{else}}Turn it off{{end}}</button></noscript>
+    </form>
+    <details class="rule-edit"{{if $d.IsOpen .ID}} open{{end}}>
+      <summary class="button quiet small">Change</summary>
+      {{- template "rule-form" (dict "R" ($d.FormRule .ID .Rule) "ID" .ID "Pre" (printf "r%d" .ID) "D" $d "CSRF" $csrf)}}
+      <form method="post" action="/admin/lineup/rules/{{.ID}}/remove" hx-post="/admin/lineup/rules/{{.ID}}/remove" hx-confirm="Remove rule {{.Position}}? What it does to channels is undone.">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$d.View.Back}}">
+        <button type="submit" class="danger">Remove the rule</button>
+      </form>
+    </details>
+  </li>
   {{- end}}
+</ol>
+{{- else}}
+<p class="empty">No rules yet. One can hide every channel whose name holds <em>Backup</em>, say, or number a category's channels from 100.</p>
+{{- end}}
+<section class="card new-rule" id="new-rule" aria-labelledby="new-rule-title">
+  <h2 id="new-rule-title">A new rule</h2>
+  {{- template "rule-form" (dict "R" $d.NewRule "ID" 0 "Pre" "new" "D" $d "CSRF" $csrf)}}
 </section>
-<section class="card" id="new-rule" aria-labelledby="new-rule-title">
-  <h2 id="new-rule-title">Add a rule</h2>
-  {{- template "rule-form" (dict "R" .Data.NewRule "ID" 0 "Pre" "new" "D" .Data "CSRF" .Session.CSRFToken)}}
-</section>
-</div>
+{{end}}
+
+{{/* The button that moves the rule .R up or down, as .Way says. */}}
+{{define "rule-move"}}
+<form method="post" action="/admin/lineup/rules/{{.R.ID}}/{{.Way}}" hx-post="/admin/lineup/rules/{{.R.ID}}/{{.Way}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="back" value="{{.D.View.Back}}">
+  <button type="submit" class="quiet icon" aria-label="Move rule {{.R.Position}} {{.Way}}" title="Move {{.Way}}">{{if eq .Way "up"}}{{template "i-chevron-up"}}{{else}}{{template "i-chevron-down"}}{{end}}</button>
+</form>
 {{end}}
 
 {{/* A rule's form: .R is the rule, .ID its ID (0 for a new one), .Pre what
      its fields' IDs start with, .D the page's data. */}}
 {{define "rule-form"}}
 {{- $r := .R}}{{$p := .Pre}}
-<form method="post" action="/admin/lineup/rules{{if .ID}}/{{.ID}}{{end}}" hx-post="/admin/lineup/rules{{if .ID}}/{{.ID}}{{end}}" hx-target="#rules-main" hx-select="#rules-main" hx-swap="outerHTML" class="rule-form">
+<form method="post" action="/admin/lineup/rules{{if .ID}}/{{.ID}}{{end}}" hx-post="/admin/lineup/rules{{if .ID}}/{{.ID}}{{end}}" class="rule-form">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="back" value="{{.D.View.Back}}">
   {{- if $r.Off}}<input type="hidden" name="off" value="1">{{end}}
   <fieldset class="rule-part">
-    <legend>The channels it acts on</legend>
+    <legend>For the channels</legend>
     <div class="form-grid">
       <div class="field">
         <label for="{{$p}}-source">Source</label>
@@ -114,7 +97,7 @@
     <p class="hint">It acts on the channels that match everything filled in. In a pattern, <code>*</code> stands for any characters and <code>?</code> for one, so <code>Sport*</code> matches names that start with Sport; case does not count. Between slashes, such as <code>/\+1$/</code> for names that end in +1, a pattern is a regular expression, which can match anywhere.</p>
   </fieldset>
   <fieldset class="rule-part">
-    <legend>What it does</legend>
+    <legend>Do this</legend>
     <div class="form-grid">
       <div class="field">
         <label for="{{$p}}-action">Action</label>
@@ -173,7 +156,7 @@
         </div>
       </div>
       <div class="field if-regroup">
-        <label for="{{$p}}-to-group">Group</label>
+        <label for="{{$p}}-to-group">Category</label>
         <input id="{{$p}}-to-group" name="to_group" maxlength="100" value="{{$r.Group}}" list="{{$p}}-groups">
         <datalist id="{{$p}}-groups">{{range .D.Groups}}<option value="{{.Name}}">{{end}}</datalist>
       </div>
@@ -204,7 +187,7 @@
       <div class="field if-merge">
         <label for="{{$p}}-prefer">Show first</label>
         <select id="{{$p}}-prefer" name="prefer">
-          <option value="">The first in the lineup</option>
+          <option value="">The first in the playlist</option>
           <option value="best"{{if and $merge (eq $r.Prefer "best")}} selected{{end}}>The best picture seen</option>
           {{- range .D.Qualities}}<option value="{{.}}"{{if and $merge (eq . $r.Prefer)}} selected{{end}}>The first in {{.}}</option>{{end}}
         </select>
@@ -224,12 +207,12 @@
       {{- end}}
     </div>
     <p class="hint if-rename">A new name replaces the whole name. <em>Replace text</em> changes part of the name, as the rules before it left it; in what replaces a regular expression, <code>$1</code> is its first group.</p>
-    <p class="hint if-regroup">A group of that name, made if the lineup has none.</p>
-    <p class="hint if-renumber">The channels it matches are numbered in a row from this number, in their order, and keep their numbers as others come. Numbers you pinned yourself are skipped, and channels that held the others get new numbers after the highest.</p>
-    <p class="hint if-logo">Devices load the logo from this address, so it must be one that they can reach.</p>
-    <p class="hint if-guide">The channel is one of the lineup's, by the name that its source gives it, from the same source if it can be. A channel that shows another's programmes an hour late, such as <em>Harbour News +1</em>, takes the guide of <em>Harbour News</em> with <em>Its name, changed</em>: replace <code>+1</code> with nothing. Another rule then moves its times.</p>
+    <p class="hint if-regroup">A category of that name, made if the playlist has none.</p>
+    <p class="hint if-renumber">The channels it matches are numbered in a row from this number, in their order, and keep their numbers as others come. Numbers that you keep are skipped, and channels that held the others get new numbers after the highest.</p>
+    <p class="hint if-logo">TVs load the logo from this address, so it must be one that they can reach.</p>
+    <p class="hint if-guide">The channel is one of the playlist's, by the name that its source gives it, from the same source if it can be. A channel that shows another's programmes an hour late, such as <em>Harbour News +1</em>, takes the guide of <em>Harbour News</em> with <em>Its name, changed</em>: replace <code>+1</code> with nothing. Another rule then moves its times.</p>
     <p class="hint if-timeshift">The programmes that the channels show in the guide move by this much: 60 minutes later for a channel that shows them an hour late.</p>
-    <p class="hint if-merge">Channels that a source lists more than once, in another quality or as a second feed, become one. Of the channels it acts on, those with the same guide ID, or the same name once words such as HD, FHD and 4K are left out, as you choose, are copies of one channel: the first that devices see shows, from the sources put first if you choose some, then in the quality chosen, and the others are hidden and play in its place, in turn, when its stream cannot start, after the backups you pick yourself. Copies that sources add later join by themselves.</p>
+    <p class="hint if-merge">Channels that a source lists more than once, in another quality or as a second feed, become one. Of the channels it acts on, those with the same guide ID, or the same name once words such as HD, FHD and 4K are left out, as you choose, are copies of one channel: the first that TVs see shows, from the sources put first if you choose some, then in the quality chosen, and the others are hidden and play in its place, in turn, when its stream cannot start, after the backups you pick yourself. Copies that sources add later join by themselves.</p>
   </fieldset>
   <div class="form-buttons">
     <button type="submit" class="primary">{{if .ID}}Save the rule{{else}}Add the rule{{end}}</button>

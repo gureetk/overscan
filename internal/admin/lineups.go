@@ -8,13 +8,12 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"overscan.gureet.ca/internal/store"
 )
 
-// Several lineups (D106): the Live TV page edits one lineup at a time, the
+// Several lineups (D106): the Channels pages edit one lineup at a time, the
 // household account's unless a request names another, and makes new ones
 // as copies of the one it shows. Each account sees one, which its card on
 // the Accounts page chooses.
@@ -110,13 +109,13 @@ func (a *Admin) apiLineupRoute(fn signedInFn) signedInFn {
 func lineupError(err error) error {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return badEdit(http.StatusNotFound, "not_found", "There is no such lineup.")
+		return badEdit(http.StatusNotFound, "not_found", "There is no such playlist.")
 	case errors.Is(err, store.ErrLineupExists):
-		return badEdit(http.StatusConflict, "name_taken", "Another lineup has that name.")
+		return badEdit(http.StatusConflict, "name_taken", "Another playlist has that name.")
 	case errors.Is(err, store.ErrLineupInUse):
-		return badEdit(http.StatusConflict, "lineup_in_use", "An account sees this lineup. Give it another one on the Accounts page first.")
+		return badEdit(http.StatusConflict, "lineup_in_use", "Someone has this playlist. Give them another one first.")
 	case errors.Is(err, store.ErrTooManyLineups):
-		return badEdit(http.StatusConflict, "too_many_lineups", "A server has at most %d lineups.", store.MaxLineups)
+		return badEdit(http.StatusConflict, "too_many_lineups", "A server has at most %d playlists.", store.MaxLineups)
 	}
 	return err
 }
@@ -131,7 +130,7 @@ func (a *Admin) lineupName(ctx context.Context, id int64) string {
 
 // copyLineup makes a lineup as a copy of another.
 func (a *Admin) copyLineup(ctx context.Context, from int64, name string) (int64, error) {
-	name, err := checkName(name, "lineup", maxLineupName)
+	name, err := checkName(name, "playlist", maxLineupName)
 	if err != nil {
 		return 0, err
 	}
@@ -145,7 +144,7 @@ func (a *Admin) copyLineup(ctx context.Context, from int64, name string) (int64,
 
 // renameLineup gives a lineup another name.
 func (a *Admin) renameLineup(ctx context.Context, id int64, name string) error {
-	name, err := checkName(name, "lineup", maxLineupName)
+	name, err := checkName(name, "playlist", maxLineupName)
 	if err != nil {
 		return err
 	}
@@ -186,51 +185,26 @@ func (a *Admin) setAccountLineup(ctx context.Context, id, lineupID int64) (store
 	return acct, nil
 }
 
-// lineupsAction serves the Live TV page's forms about lineups: a copy of
-// the lineup shown, and renaming or removing it.
-func (a *Admin) lineupsAction(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
+// removeLineupForm removes the lineup shown, from the page of its settings.
+func (a *Admin) removeLineupForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx := r.Context()
-	lv := parseLineupView(backValues(r)).In()
 	shown, err := a.lineupID(ctx)
-	if err != nil {
-		a.lineupDoneAt(w, r, s, lv, err, "", 0)
-		return
-	}
-	var done string
-	switch r.PathValue("action") {
-	case "new":
-		var id int64
-		name := strings.TrimSpace(r.PostFormValue("name"))
-		if id, err = a.newLineup(ctx, name, r.PostFormValue("merge")); err == nil {
-			lv = lineupView{Lineup: id, Page: 1}
-			r = r.WithContext(inLineup(ctx, id))
-			done = "Made the lineup " + name + ". Add a group, then choose the categories it takes. No account sees it yet: choose it for one on the Accounts page."
-		}
-	case "copy":
-		var id int64
-		if id, err = a.copyLineup(ctx, shown, r.PostFormValue("name")); err == nil {
-			lv = lineupView{Lineup: id, Page: 1}
-			r = r.WithContext(inLineup(ctx, id))
-			done = "Made the lineup " + strings.TrimSpace(r.PostFormValue("name")) +
-				", a copy of the one before. No account sees it yet: choose it for one on the Accounts page."
-		}
-	case "rename":
-		name := strings.TrimSpace(r.PostFormValue("name"))
-		if err = a.renameLineup(ctx, shown, name); err == nil {
-			done = "Renamed the lineup " + name + "."
-		}
-	case "remove":
+	if err == nil {
 		name := a.lineupName(ctx, shown)
 		if err = a.removeLineup(ctx, shown); err == nil {
-			lv = lineupView{Page: 1}
 			r = r.WithContext(inLineup(ctx, 0))
-			done = "Removed the lineup " + name + "."
+			a.lineupDoneAt(w, r, s, lineupView{Page: 1}, nil, "Deleted the playlist "+name+".", panelOpen{})
+			return
 		}
-	default:
-		a.notFound(w, r)
-		return
 	}
-	a.lineupDoneAt(w, r, s, lv, err, done, 0)
+	var bad *editError
+	switch {
+	case errors.As(err, &bad):
+		a.showNamesOf(w, r, s, bad.status, parseLineupView(backValues(r)), 0, nil, view{Error: bad.text})
+	default:
+		a.log.Error("cannot remove a lineup", "error", err)
+		a.showNamesOf(w, r, s, http.StatusInternalServerError, parseLineupView(backValues(r)), 0, nil, view{Error: "Something went wrong; the server's log says what."})
+	}
 }
 
 // apiLineup is a lineup as the API shows it.

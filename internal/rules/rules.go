@@ -146,7 +146,7 @@ func Check(r Rule) (Rule, error) {
 	if r.Match.Source < 0 {
 		return Rule{}, bad("Choose a source, or any.")
 	}
-	for _, p := range []struct{ what, text string }{{"group", r.Match.Group}, {"name", r.Match.Name}, {"guide ID", r.Match.Guide}} {
+	for _, p := range []struct{ what, text string }{{"category", r.Match.Group}, {"name", r.Match.Name}, {"guide ID", r.Match.Guide}} {
 		if err := checkText(p.what+" pattern", p.text, maxPattern); err != nil {
 			return Rule{}, err
 		}
@@ -189,9 +189,9 @@ func Check(r Rule) (Rule, error) {
 		}
 	case Regroup:
 		if r.Group == "" {
-			return Rule{}, bad("Name the group to move the channels to.")
+			return Rule{}, bad("Name the category to move the channels to.")
 		}
-		if err := checkText("group's name", r.Group, 100); err != nil {
+		if err := checkText("category's name", r.Group, 100); err != nil {
 			return Rule{}, err
 		}
 		keep.Group = r.Group

@@ -50,6 +50,19 @@ type LogoPictures interface {
 // what shows the packs' logos.
 func (a *Admin) UseLogoPacks(p LogoPacks, pictures LogoPictures) { a.packs, a.pictures = p, pictures }
 
+// UseChannelLogos gives the admin what serves the channels' logos, for its
+// pages; what artwork.ChannelLogos does.
+func (a *Admin) UseChannelLogos(serve http.HandlerFunc) { a.channelLogos = serve }
+
+// channelLogo serves a channel's logo, whether or not devices see it.
+func (a *Admin) channelLogo(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {
+	if a.channelLogos == nil {
+		http.NotFound(w, r)
+		return
+	}
+	a.channelLogos(w, r)
+}
+
 // packPath returns the path of a pack's file, which the store keeps as its
 // place in the folder of packs.
 func (a *Admin) packPath(file string) string {
@@ -600,9 +613,9 @@ func (d logosData) UseLine() string {
 			parts = append(parts, count(p.n)+" "+p.what)
 		}
 	}
-	in := "your lineups"
+	in := "your playlists"
 	if d.Lineups > 1 {
-		in = fmt.Sprintf("your %d lineups together", d.Lineups)
+		in = fmt.Sprintf("your %d playlists together", d.Lineups)
 	}
 	return fmt.Sprintf("%s %s in %s: %s.", count(total), plural(total, "channel"), in, andList(parts))
 }

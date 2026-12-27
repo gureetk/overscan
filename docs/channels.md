@@ -11,7 +11,7 @@ This is M12 as far as v1.5.0-alpha.4: channels, their guide, orders and blocks b
 
 ## Make one
 
-*Own channels* → *Make a channel*, with:
+*Channels* → *Made here* → *Make a channel*, with:
 
 - a **name**;
 - the **number** it would like in each lineup; where another channel has it, it goes after the highest;
@@ -19,17 +19,17 @@ This is M12 as far as v1.5.0-alpha.4: channels, their guide, orders and blocks b
 - the **pictures a second**: 23.976, which suits most films and series, or 25 or 29.97, which suit programmes made for television. Every programme is made at that rate;
 - a **logo**, if you like: an address, or one of your logo packs with *Choose from a pack*, shown with the channel in the lineups and on its card. The card draws PNG, JPEG and GIF logos. A WebP logo (a small one) can show in the lineups, but not on the card, which then has its plain ground.
 
-Its page opens once it is made. Search there for a film or a series, and add it; open a series' *Seasons and episodes* to add one season or one episode; or add a whole shelf. The channel plays what is listed, in order, and a series' or a season's episodes in their order, then from the top again. Move things up and down, or take them away; a change lays the schedule out again from the end of what plays now.
+Its page opens once it is made. Search there, under *Pick from the library*, for a film or a series, and add it; open a series' *Seasons and episodes* to add one season or one episode; or add a whole shelf. The channel plays what is listed, in order, and a series' or a season's episodes in their order, then from the top again. Move things up and down, or take them away; a change lays the schedule out again from the end of what plays now.
 
 ## Orders and blocks
 
-**The order.** Under *What it plays*, choose how the list plays:
+**The order.** Under *How it plays*, choose how the list plays:
 
 - **In the order listed**, and then from the top again.
 - **Shuffled**: every film and episode once before any comes again, in an order of its own each round, which a restart keeps. A round never starts with what the one before ended with.
 - **Shows mixed**: every film and episode once a round, with each series' episodes in their order and the shows spread through the round, so that they take turns. A film counts as a show of its own.
 
-**Blocks.** A block plays a list of its own at a time of day, such as cartoons on weekday mornings or films on Saturday nights. Outside its blocks, the channel plays its main list. Add one under *Blocks*, with:
+**Blocks.** A block plays a list of its own at a time of day, such as cartoons on weekday mornings or films on Saturday nights. Outside its blocks, the channel plays its main list. Add one under *Times of day*, with:
 
 - a **name**;
 - its **days**, and the time it **starts** and **ends**. An end before the start is the next day's: a block from 23:00 to 01:00 on Saturdays runs into Sunday. Two blocks of a channel cannot play at the same time, and a channel has at most 20;
@@ -42,7 +42,7 @@ Its page then picks what it plays, as the channel's page does, and changes its s
 
 Any change to the order or the blocks lays the schedule out again from the end of what plays now. A new channel's first programme starts at once, even across a block's time.
 
-The channel joins every lineup in a group of its own, as a channel of a new source does. Arrange it on the *Lineup* page as any channel. Its source, *overscan*, belongs to Overscan, and the *Sources* page does not list it.
+The channel joins every lineup in a group of its own, as a channel of a new source does. Arrange it in *Channels* as any channel. Its source, *overscan*, belongs to Overscan, and the *Sources* page does not list it.
 
 ## How it plays
 

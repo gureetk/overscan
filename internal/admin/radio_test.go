@@ -5,6 +5,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -45,7 +46,8 @@ func TestRadio(t *testing.T) {
 			t.Errorf("%s: radio %v", name, e.Radio)
 		}
 	}
-	mustContain(t, "the Live TV page", ta.do("GET", "/admin/lineup", nil, c).Body.String(), "Radio</span>")
+	mustContain(t, "Bravo's panel", ta.do("GET", fmt.Sprintf("/admin/lineup/channels/%d/edit", entries["Bravo"].ID), nil, c, hx...).Body.String(),
+		"A radio station: TVs play it on their Radio screen.")
 
 	rec := ta.do("POST", "/admin/settings/radio", lineupForm(csrf, "", "apart", "1"), c, hx...)
 	mustContain(t, "apart", rec.Body.String(), "Boxes show radio stations on their Radio screen alone.",

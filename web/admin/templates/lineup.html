@@ -1,609 +1,557 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 {{define "content"}}
-<div class="page-head">
-  <div>
-    <h1>Live TV</h1>
-    <p class="lead">What devices see of the live channels: their groups, names and numbers. Edits here stay when sources refresh.</p>
-  </div>
-  <p class="hint"><strong>{{count .Data.Shown}}</strong> of {{count .Data.All}} {{plural .Data.All "channel"}} shown</p>
-</div>
-<div id="lineup-main">
-<div class="lineup-bar">
-  {{- template "lineup-nav" (dict "D" .Data "Tab" "channels")}}
-  <details class="popover lineups-menu">
-    <summary class="button small quiet">Lineups</summary>
-    <div class="menu form-menu">
-      <form method="post" action="/admin/lineups/copy" hx-post="/admin/lineups/copy" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <input type="hidden" name="back" value="{{.Data.View.Back}}">
-        <input name="name" maxlength="50" placeholder="Name of the copy" aria-label="Name of a copy of {{.Data.Current.Name}}" required>
-        <button type="submit">Copy this lineup</button>
-      </form>
-      <form method="post" action="/admin/lineups/new" hx-post="/admin/lineups/new" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="new-lineup">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <input type="hidden" name="back" value="{{.Data.View.Back}}">
-        <div class="row-form">
-          <input name="name" maxlength="50" placeholder="Name of the new lineup" aria-label="Name of a new lineup of your own groups" required>
-          <button type="submit">New lineup of your own groups</button>
-        </div>
-        <label class="merge-choice">Copies of a channel
-          <select name="merge">
-            <option value="">Stay apart</option>
-            <option value="guide">Merge, by their guide</option>
-            <option value="name">Merge, by their names</option>
-          </select>
-        </label>
-      </form>
-      <a class="button small" href="{{.Data.View.NamesURL 0}}" title="What every group without its own does with names and with the same channel of several sources">Names and failover of every group…</a>
-      {{- if gt (len .Data.Lineups) 1}}
-      <form method="post" action="/admin/lineups/rename" hx-post="/admin/lineups/rename" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <input type="hidden" name="back" value="{{.Data.View.Back}}">
-        <input name="name" maxlength="50" value="{{.Data.Current.Name}}" aria-label="New name of {{.Data.Current.Name}}" required>
-        <button type="submit">Rename</button>
-      </form>
-      {{- if not .Data.Current.Accounts}}
-      <form method="post" action="/admin/lineups/remove" hx-post="/admin/lineups/remove" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" hx-confirm="Remove the lineup {{.Data.Current.Name}}, with its edits?">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <input type="hidden" name="back" value="{{.Data.View.Back}}">
-        <button type="submit" class="danger">Remove this lineup</button>
-      </form>
-      {{- end}}
-      {{- end}}
-      <p class="hint">A lineup is what an account's devices and players see of live TV. A copy starts with this lineup's channels, groups, numbers and edits, and then has its own. A new lineup of your own groups starts empty, and holds only the categories that its groups take, from any source; merged copies of a channel play as one, the others as its backups, and a rule on its Rules tab can be changed or removed. Each account chooses its lineup on the Accounts page.</p>
-      <div class="lineup-file">
-        <a class="button small" href="/admin/lineups/export" download>{{template "i-download"}}Export every lineup</a>
-        <form method="post" action="/admin/lineups/import" enctype="multipart/form-data" hx-post="/admin/lineups/import" hx-encoding="multipart/form-data" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
-          <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-          <input type="hidden" name="back" value="{{.Data.View.Back}}">
-          <input type="file" name="file" accept=".yaml,.yml,application/yaml,text/yaml" aria-label="Lineup file" required>
-          <button type="submit">Import</button>
-        </form>
-      </div>
-      <p class="hint">The file keeps what was changed in each lineup, and its rules, to keep or to take to another server. Importing one adds its lineups as new ones, and changes none that are here.</p>
-    </div>
-  </details>
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{template "side-choice" $d.Side}}
+<div class="page-top">
+  <h1 id="channels-title">{{$d.Heading}}</h1>
+  {{template "ways" $d.Side}}
 </div>
 {{template "alerts" .}}
-{{- if and .Data.Locks (not .Data.PINSet)}}
-<p class="alert error locks-notice">The lineup's {{if eq .Data.Locks 1}}lock does{{else}}{{.Data.Locks}} locks do{{end}} nothing until there is a parental PIN. <a href="/admin/settings/parental">Set one in Settings</a>.</p>
+{{- if and $d.Locks (not $d.PINSet)}}
+<p class="alert error locks-notice">{{if eq $d.Locks 1}}One lock does{{else}}{{count $d.Locks}} locks do{{end}} nothing until there is a PIN. <a href="/admin/settings/parental">Set one in Settings</a>.</p>
 {{- end}}
-<div class="lineup">
-  <aside class="card groups-panel" aria-labelledby="groups-title">
-    <div class="groups-head">
-      <h2 id="groups-title">Groups</h2>
-      <details class="popover">
-        <summary class="button quiet icon" aria-label="Find and replace in the groups' names" title="Find and replace in the groups' names">{{template "i-pencil"}}</summary>
-        <div class="menu form-menu">
-          {{template "replace-form" (dict "Action" "/admin/lineup/groups/replace" "Target" "#lineup-main" "Back" .Data.View.Back "CSRF" .Session.CSRFToken "What" "groups")}}
-        </div>
-      </details>
-      <details class="popover">
-        <summary class="button quiet icon" aria-label="New group" title="New group">{{template "i-plus"}}</summary>
-        <div class="menu form-menu">
-          <form method="post" action="/admin/lineup/groups" hx-post="/admin/lineup/groups" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
-            <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-            <input type="hidden" name="back" value="{{.Data.View.Back}}">
-            <input name="name" maxlength="100" placeholder="New group" aria-label="Name of a new group" required>
-            <button type="submit" class="primary">Add</button>
-          </form>
-        </div>
-      </details>
+{{- if $d.InList "failing"}}{{template "failing-list" .}}
+{{- else if or ($d.InList "no_guide") ($d.InList "no_logo")}}{{template "match-list" .}}
+{{- else}}
+<div class="list-tools">
+  <form method="get" action="/admin/lineup" class="search" role="search" hx-get="/admin/lineup" hx-trigger="input changed delay:400ms, submit" hx-sync="this:replace" hx-target="#lineup-results" hx-select="#lineup-results" hx-swap="outerHTML" hx-push-url="true">
+    {{- with $d.View.Lineup}}<input type="hidden" name="lineup" value="{{.}}">{{end}}
+    {{- with $d.View.Group}}<input type="hidden" name="group" value="{{.}}">{{end}}
+    {{- with $d.View.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
+    {{- with $d.View.Add}}<input type="hidden" name="add" value="{{.}}">{{end}}
+    {{template "i-search"}}
+    <input type="search" name="q" value="{{$d.View.Query}}" placeholder="Name or number" aria-label="Find a channel by its name or number">
+    <button type="submit" class="small js-hide">Find</button>
+  </form>
+  <button type="button" class="select-rows" data-select-rows aria-pressed="false" data-js-only hidden>Select</button>
+  {{- if and $d.Selected $d.Selected.ID}}
+  <a class="button" href="{{$d.View.SettingsURL}}" hx-get="{{$d.View.SettingsPanelURL $d.Selected.ID}}" hx-target="#channel-panel" hx-select="unset" hx-push-url="{{$d.View.SettingsURL}}">Category settings</a>
+  {{template "add-channels" (dict "G" $d.Selected "D" $d "CSRF" $csrf)}}
+  {{- else if not (or $d.View.Group $d.Current.OwnGroups)}}
+  <a class="button make" href="/admin/channels#add-own">{{template "i-plus"}}Make a channel</a>
+  {{- end}}
+</div>
+{{- if $d.View.IsGroup 0}}
+<p class="lead">Channels whose source gives them no category. TVs list them only among all channels. Tick them to move them into a category.</p>
+{{- else if $d.InList "copies"}}
+<p class="lead">The same channel from another source, or in another quality. Each shows as one, and plays from these when its own stream does not start.</p>
+{{- else if and $d.Selected $d.Selected.Hidden (not $d.View.Show)}}
+<p class="lead">This category is hidden from TVs, with its channels.</p>
+{{- end}}
+<div id="lineup-results">
+{{- if $d.Entries}}
+<table class="list channels">
+  <thead><tr>
+    <th class="tick"><input type="checkbox" data-tick-all data-js-only hidden aria-label="Tick every channel on this page"></th>
+    <th class="num">No.</th>
+    <th>Channel</th>
+    <th class="on-now">On now</th>
+    <th class="state"><span class="sr">What to know</span></th>
+  </tr></thead>
+  <tbody>
+  {{- range $d.Entries}}{{template "entry-row" ($d.Row .)}}{{end}}
+  </tbody>
+</table>
+{{template "pages" $d}}
+{{template "bulk" .}}
+{{- else}}
+<p class="empty">{{if $d.View.Query}}No channel here has “{{$d.View.Query}}” in its name{{if $d.View.Show}} or number{{end}}.{{else if $d.InList "hidden"}}Nothing is hidden here.{{else if $d.InList "copies"}}No copies here.{{else if and $d.Current.OwnGroups $d.Selected (not $d.Selected.Categories)}}No channels here yet. <a href="{{$d.View.NamesURL $d.Selected.ID}}">Choose what {{$d.Selected.Name}} brings in</a>, or add channels one by one.{{else if and $d.All (or $d.Counts.Hidden $d.Counts.Copies)}}TVs show no channel here: they are all hidden.{{else if $d.All}}No channels here.{{else if $d.Current.OwnGroups}}This playlist holds only what its categories bring in, and that is nothing yet. <a href="{{$d.View.GroupsURL}}">Make a category</a>, then choose what it brings in.{{else}}No channels yet. They show here once Overscan has read a source.{{end}}</p>
+{{- end}}
+{{- if and (not $d.View.Show) (not $d.View.Query) (or $d.Counts.Hidden $d.Counts.Copies) (not (and $d.Selected $d.Selected.Hidden))}}
+<p class="also">{{if $d.Counts.Hidden}}<a href="{{$d.View.ShowURL "hidden"}}">{{count $d.Counts.Hidden}} hidden</a>{{end}}{{if and $d.Counts.Hidden $d.Counts.Copies}} and {{end}}{{if $d.Counts.Copies}}<a href="{{$d.View.ShowURL "copies"}}">{{count $d.Counts.Copies}} {{if eq $d.Counts.Copies 1}}copy{{else}}copies{{end}}</a>{{end}} {{if and $d.Counts.Hidden $d.Counts.Copies}}are{{else if $d.Counts.Hidden}}{{if eq $d.Counts.Hidden 1}}is{{else}}are{{end}}{{else if eq $d.Counts.Copies 1}}is{{else}}are{{end}} not listed here.</p>
+{{- end}}
+</div>
+{{- end}}
+{{end}}
+
+{{define "panel"}}
+{{- if .Data.Open}}{{template "entry-panel" .Data.Open}}{{else if .Data.Settings}}{{template "group-panel" .Data.Settings}}{{else}}<div id="channel-panel"></div>{{end}}
+{{end}}
+
+{{define "pages"}}
+<nav class="pages" aria-label="Pages">
+  <span>{{.First}}–{{.Last}} of {{count .Total}}</span>
+  {{- with .Prev}}<a href="{{$.View.URL .}}">Previous</a>{{end}}
+  {{- with .Next}}<a href="{{$.View.URL .}}">Next</a>{{end}}
+</nav>
+{{end}}
+
+{{/* What can be done with the ticked channels, over the end of the list. */}}
+{{define "bulk"}}
+{{- $d := .Data}}
+<form id="bulk" method="post" action="/admin/lineup/channels" hx-post="/admin/lineup/channels" class="bulk" role="toolbar" aria-label="Ticked channels">
+  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+  <input type="hidden" name="back" value="{{$d.View.Back}}">
+  <span class="bulk-count"></span>
+  <button type="submit" name="action" value="hide">Hide</button>
+  <button type="submit" name="action" value="show" class="phone-hide" title="Shown even if their category is hidden">Show</button>
+  <span class="bulk-move">
+    <select name="group" aria-label="Move the ticked channels to a category" data-autosubmit="move">
+      <option value="" selected disabled>Move to…</option>
+      <option value="0">Where their sources have them</option>
+      {{- range $d.ByName}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+    </select>
+    <button type="submit" name="action" value="move" class="js-hide">Move</button>
+  </span>
+  <button type="submit" name="action" value="lock" class="phone-hide" title="They need the PIN to play">Lock</button>
+  <details class="popover up">
+    <summary class="button">More{{template "i-chevron-up"}}</summary>
+    <div class="menu">
+      <button type="submit" name="action" value="show" class="phone-only" title="Shown even if their category is hidden">Show</button>
+      <button type="submit" name="action" value="lock" class="phone-only" title="They need the PIN to play">Lock</button>
+      <button type="submit" name="action" value="group" title="Shown unless their category is hidden">Show as their category does</button>
+      <button type="submit" name="action" value="unlock" title="Unless their category is locked">Unlock</button>
+      <hr>
+      <p class="menu-label">Repair</p>
+      <button type="submit" name="action" value="repair" title="Their streams go through ffmpeg, which rebuilds their timestamps">Repair their streams</button>
+      <button type="submit" name="action" value="norepair" title="Their streams play as the source sends them, whatever the default">Do not repair them</button>
+      <button type="submit" name="action" value="repairdefault" title="Their streams are repaired if the default says so">As the default says</button>
+      <hr>
+      <p class="menu-label">Converting</p>
+      <button type="submit" name="action" value="notranscode" title="Their streams go as their sources send them, whatever a device's profile">Never convert them</button>
+      <button type="submit" name="action" value="transcodegroup" title="Their streams are converted as their category says">As their category says</button>
     </div>
-    <input type="search" class="group-filter" placeholder="Filter the groups" aria-label="Filter the groups" data-filter="#group-list" data-js-only hidden>
-    <nav id="group-list" class="group-list" aria-label="Groups">
-      <a href="{{.Data.View.GroupURL -1}}"{{if not .Data.View.Group}} aria-current="page"{{end}} class="all"><span class="g-name">All channels</span><span class="g-count">{{count .Data.All}}</span></a>
-      {{- range .Data.Groups}}
-      <a href="{{$.Data.View.GroupURL .ID}}"{{if $.Data.View.IsGroup .ID}} aria-current="page"{{end}}{{if .Hidden}} class="is-hidden"{{end}} data-name="{{if .ID}}{{.Name}}{{else}}In no group{{end}}">
-        <span class="g-name">{{if .ID}}{{.Name}}{{else}}<em>In no group</em>{{end}}</span>
-        {{- if .Locked}}<span class="g-mark locked" title="Its channels need the parental PIN">{{template "i-lock"}}<span class="sr">locked</span></span>{{end}}
-        {{- if .Hidden}}<span class="g-mark" title="Hidden from devices">{{template "i-eye-off"}}<span class="sr">hidden</span></span>{{else}}<span class="g-count" title="{{.Shown}} of {{.Channels}} shown">{{.Shown}}{{if ne .Shown .Channels}}/{{.Channels}}{{end}}</span>{{end}}
-      </a>
+  </details>
+  <button type="reset" class="icon untick" aria-label="Untick all" title="Untick all">{{template "i-close"}}</button>
+</form>
+{{end}}
+
+{{define "entry-row"}}
+{{- $state := .State}}
+<tr id="entry-{{.E.ID}}" class="{{if .Open}}open{{end}}{{if .E.Hidden}} is-hidden{{end}}">
+  <td class="tick"><input type="checkbox" name="ids" value="{{.E.ID}}" form="bulk" aria-label="Tick {{.E.Name}}"></td>
+  <td class="num">{{if .E.Number}}{{.E.Number}}{{else}}–{{end}}</td>
+  <td class="name"><div>{{template "ch-logo" (dict "Path" .LogoPath "Name" .E.Name)}}
+    <a class="entry-link" href="{{.View.EditURL .E.ID}}" hx-get="{{.View.PanelURL .E.ID}}" hx-target="#channel-panel" hx-select="unset" hx-push-url="{{.View.EditURL .E.ID}}">{{.E.Name}}</a></div></td>
+  <td class="on-now">{{if .OnNow.Title}}<span class="title">{{.OnNow.Title}}</span><progress max="100" value="{{.Played}}" aria-label="Until {{.Until}}" title="Until {{.Until}}"></progress><span class="until">{{.Until}}</span>{{end}}</td>
+  <td class="state">{{with $state.Text}}<span{{if $state.Bad}} class="bad"{{end}}{{with $state.Why}} title="{{.}}"{{end}}>{{.}}</span>{{end}}</td>
+</tr>
+{{end}}
+
+{{/* The channels that do not start, with what happened. */}}
+{{define "failing-list"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+<div class="lead-row">
+  <p class="lead">Their streams did not start the last time that someone played them. Overscan notes this as people watch, and never opens a channel to test it.</p>
+  <div class="row-buttons">
+  {{- if $d.Holdable}}
+  <form method="post" action="/admin/lineup/failing" hx-post="/admin/lineup/failing">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$d.View.Back}}">
+    <input type="hidden" name="held" value="1">
+    <button type="submit" class="primary">Hide {{if eq $d.Holdable 1}}it until it plays{{else}}all {{count $d.Holdable}} until they play{{end}} again</button>
+  </form>
+  {{- end}}
+  {{- if $d.Counts.Held}}
+  <form method="post" action="/admin/lineup/failing" hx-post="/admin/lineup/failing">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$d.View.Back}}">
+    <input type="hidden" name="held" value="0">
+    <button type="submit">Show the {{if gt $d.Counts.Held 1}}{{count $d.Counts.Held}} {{end}}hidden again</button>
+  </form>
+  {{- end}}
+  </div>
+</div>
+<div id="lineup-results">
+{{- if $d.Entries}}
+<table class="list matches">
+  <thead><tr><th>Channel</th><th>What happened</th><th>Before that</th><th><span class="sr">Hide or show</span></th></tr></thead>
+  <tbody>
+  {{- range $d.Entries}}{{$r := $d.Row .}}
+  <tr id="entry-{{.ID}}"{{if .Health.Held}} class="is-hidden"{{end}}>
+    <td class="who">{{template "match-channel" $r}}</td>
+    <td>{{if .Health.Failing}}<span class="bad">{{$r.FailedText}}</span>{{else}}Hidden until it plays again{{end}}{{if and .Health.Held .Health.Failing}}<div class="note">Hidden until it plays again</div>{{end}}</td>
+    <td>{{$r.PlayedText}}{{with .Health.Details.Summary}}<div class="note">{{.}}</div>{{end}}</td>
+    <td class="right">
+      <form method="post" action="/admin/lineup/channels/{{.ID}}/health" hx-post="/admin/lineup/channels/{{.ID}}/health">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$d.View.Back}}">
+        <input type="hidden" name="from" value="list">
+        <input type="hidden" name="held" value="{{if .Health.Held}}0{{else}}1{{end}}">
+        <button type="submit">{{if .Health.Held}}Show it again{{else}}Hide until it plays{{end}}</button>
+      </form>
+    </td>
+  </tr>
+  {{- end}}
+  </tbody>
+</table>
+{{template "pages" $d}}
+<p class="hint">TVs do not show a channel that is hidden until it plays again, in any playlist. It comes back by itself once its stream plays, as the fallback of another channel, or once you show it again. A channel that starts once leaves this list.</p>
+{{- else}}
+<p class="empty">Every channel played the last time that someone watched it.</p>
+{{- end}}
+</div>
+{{end}}
+
+{{/* The channels with no guide, or no logo, with what their names come close
+     to. */}}
+{{define "match-list"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{- $guide := $d.InList "no_guide"}}
+{{- $n := $d.MatchCount}}
+<div class="lead-row">
+  <p class="lead">{{if $guide}}These show no programmes on the TV. {{if gt $n 1}}Untick a match that is wrong. {{end}}A match stays with the channel, whatever its source calls it later.{{else}}TVs show the names of these in place of a logo. {{if gt $n 1}}Untick a match that is wrong. {{end}}A match stays with the channel, whatever its source sends later.{{end}}</p>
+  {{- if gt $n 1}}
+  <form id="use-matches" method="post" action="/admin/lineup/matches" hx-post="/admin/lineup/matches">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$d.View.Back}}">
+    <button type="submit" class="primary">Use the ticked matches</button>
+  </form>
+  {{- end}}
+</div>
+<div id="lineup-results">
+{{- if $d.Matches}}
+<table class="list matches">
+  <thead><tr><th>Channel</th><th>Likely match</th>{{if $guide}}<th>What it would show</th>{{end}}<th><span class="sr">Use it</span></th></tr></thead>
+  <tbody>
+  {{- range $m := $d.Matches}}
+  <tr id="entry-{{.Row.E.ID}}">
+    <td class="who">{{template "match-channel" .Row}}</td>
+    <td>{{if .Pick}}<label class="match">{{if gt $n 1}}<input type="checkbox" name="pick" value="{{.Pick}}" checked form="use-matches">{{end}}{{with .Logo}}<img class="ch-logo" src="{{.}}" alt="" width="42" height="27" loading="lazy">{{end}}<span><strong>{{.Name}}</strong><span class="note">{{.Where}}</span></span></label>{{else}}<span class="muted">Nothing close enough</span>{{end}}</td>
+    {{- if $guide}}<td>{{.Shows}}</td>{{end}}
+    <td class="right"><div class="row-buttons">
+      {{- if .Pick}}
+      <form method="post" action="/admin/lineup/matches" hx-post="/admin/lineup/matches">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$d.View.Back}}">
+        <input type="hidden" name="pick" value="{{.Pick}}">
+        <button type="submit">Use it</button>
+      </form>
       {{- end}}
-    </nav>
-  </aside>
-
-  <section class="card channels-panel" id="lineup-channels" aria-labelledby="channels-title">
-    <form method="get" action="/admin/lineup" class="group-pick">
-      {{- with .Data.View.Lineup}}<input type="hidden" name="lineup" value="{{.}}">{{end}}
-      <label for="group-pick" class="sr">Group</label>
-      <select id="group-pick" name="group" data-autosubmit>
-        <option value=""{{if not .Data.View.Group}} selected{{end}}>All channels</option>
-        {{- range .Data.Groups}}<option value="{{.ID}}"{{if $.Data.View.IsGroup .ID}} selected{{end}}>{{if .ID}}{{.Name}}{{else}}In no group{{end}}</option>{{end}}
-      </select>
-      <button type="submit" class="small js-hide">Show</button>
-    </form>
-    {{- with .Data.Selected}}{{if .ID}}{{template "group-head" (dict "G" . "D" $.Data "CSRF" $.Session.CSRFToken)}}{{end}}{{end}}
-    {{- if .Data.View.IsGroup 0}}
-    <div class="group-head"><h2 id="channels-title">In no group</h2>
-    <p class="hint">Channels whose source gives them no category. Devices list them only among all channels; tick them to move them into a group.</p></div>
-    {{- else if not .Data.Selected}}
-    <div class="group-head"><h2 id="channels-title">{{if .Data.View.Group}}No such group{{else}}All channels{{end}}</h2></div>
-    {{- end}}
-
-    {{- if or .Data.Total .Data.View.Query}}
-    <form method="get" action="/admin/lineup" class="search" hx-get="/admin/lineup" hx-trigger="input changed delay:400ms, submit" hx-sync="this:replace" hx-target="#lineup-results" hx-select="#lineup-results" hx-swap="outerHTML" hx-push-url="true">
-      {{- with .Data.View.Lineup}}<input type="hidden" name="lineup" value="{{.}}">{{end}}
-      {{- with .Data.View.Group}}<input type="hidden" name="group" value="{{.}}">{{end}}
-      {{- with .Data.View.Add}}<input type="hidden" name="add" value="{{.}}">{{end}}
-      {{template "i-search"}}
-      <input type="search" name="q" value="{{.Data.View.Query}}" placeholder="Find a channel by name" aria-label="Find a channel by name">
-      <button type="submit" class="small js-hide">Find</button>
-    </form>
-    {{- end}}
-
-    <div id="lineup-results">
-    {{- if .Data.Entries}}
-    <div class="table-wrap">
-    <table class="list channels">
-      <thead><tr>
-        <th class="tick"><input type="checkbox" data-tick-all data-js-only hidden aria-label="Tick every channel on this page"></th>
-        <th class="num">No.</th>
-        <th>Name</th>
-        {{- if not .Data.View.Group}}<th class="group">Group</th>{{end}}
-        <th class="state"><span class="sr">What is set</span></th>
-      </tr></thead>
-      <tbody>
-      {{- range .Data.Entries}}{{template "entry-row" ($.Data.Row .)}}{{end}}
-      </tbody>
-    </table>
-    </div>
-    <nav class="pages" aria-label="Pages">
-      <span>{{.Data.First}}–{{.Data.Last}} of {{.Data.Total}}</span>
-      {{- with .Data.Prev}}<a href="{{$.Data.View.URL .}}">Previous</a>{{end}}
-      {{- with .Data.Next}}<a href="{{$.Data.View.URL .}}">Next</a>{{end}}
-      <span class="tick-hint">Tick channels to change several at once.</span>
-    </nav>
-    <form id="bulk" method="post" action="/admin/lineup/channels" hx-post="/admin/lineup/channels" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="bulk" role="toolbar" aria-label="Ticked channels">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input type="hidden" name="back" value="{{.Data.View.Back}}">
-      <span class="bulk-count"></span>
-      <button type="submit" name="action" value="hide">Hide</button>
-      <button type="submit" name="action" value="show" class="phone-hide" title="Shown even when their group is hidden">Show</button>
-      <span class="bulk-move">
-        <select name="group" aria-label="Move the ticked channels to a group" data-autosubmit="move">
-          <option value="" selected disabled>Move to…</option>
-          <option value="0">Their categories' groups</option>
-          {{- range .Data.ByName}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
-        </select>
-        <button type="submit" name="action" value="move" class="js-hide">Move</button>
-      </span>
-      <button type="submit" name="action" value="lock" class="phone-hide" title="They need the parental PIN to play">Lock</button>
-      <details class="popover up">
-        <summary class="button">More{{template "i-chevron-up"}}</summary>
-        <div class="menu">
-          <button type="submit" name="action" value="show" class="phone-only" title="Shown even when their group is hidden">Show</button>
-          <button type="submit" name="action" value="lock" class="phone-only" title="They need the parental PIN to play">Lock</button>
-          <button type="submit" name="action" value="group" title="Shown unless their group is hidden">Follow their group</button>
-          <button type="submit" name="action" value="unlock" title="Unless their group is locked">Unlock</button>
-          <hr>
-          <p class="menu-label">Stream repair</p>
-          <button type="submit" name="action" value="repair" title="Their streams go through ffmpeg, which rebuilds their timestamps">Repair</button>
-          <button type="submit" name="action" value="norepair" title="Their streams play as the source sends them, whatever the default">Don't repair</button>
-          <button type="submit" name="action" value="repairdefault" title="Their streams are repaired if the default says so">Repair as the default</button>
-          <hr>
-          <p class="menu-label">Transcoding</p>
-          <button type="submit" name="action" value="notranscode" title="Their streams go as their sources send them, whatever a device's profile">Never transcode</button>
-          <button type="submit" name="action" value="transcodegroup" title="Their streams are transcoded as their group says">Transcode as their group says</button>
-        </div>
-      </details>
-      <button type="reset" class="icon untick" aria-label="Untick all" title="Untick all">{{template "i-close"}}</button>
-    </form>
-    {{- else}}
-    <p class="empty">{{if .Data.View.Query}}No channel here has “{{.Data.View.Query}}” in its name.{{else if and .Data.Current.OwnGroups .Data.Selected (not .Data.Selected.Categories)}}No channels here yet: choose the categories it takes with Categories…, or add channels one by one.{{else if .Data.All}}No channels here.{{else if .Data.Current.OwnGroups}}This lineup holds only what its groups take, and they take nothing yet. Add a group with the + beside Groups, then choose the categories it takes with its Categories… button.{{else}}No channels yet. They appear here when a source has been read.{{end}}</p>
-    {{- end}}
-    </div>
-  </section>
-
-  {{- if .Data.Open}}{{template "entry-panel" .Data.Open}}{{else}}<div id="channel-panel"></div>{{end}}
+      {{- with .ChooseURL}}<a class="button{{if $m.Pick}} quiet{{end}}" href="{{.}}">Choose</a>{{end}}
+    </div></td>
+  </tr>
+  {{- end}}
+  </tbody>
+</table>
+{{template "pages" $d}}
+{{- else}}
+<p class="empty">{{if $guide}}Every channel that TVs show has a guide.{{else}}Every channel that TVs show has a logo.{{end}}</p>
+{{- end}}
 </div>
-</div>
+<section class="more-ways" aria-labelledby="more-ways-title">
+  <h2 id="more-ways-title">If a channel still has nothing</h2>
+  {{- if $guide}}
+  <div class="switch-row with-buttons"><div><p>Fill the gaps with the channel's own name, so that the TV has something to show and to record.</p></div><a class="button" href="/admin/guides#placeholders-title">Fill the gaps</a></div>
+  <div class="switch-row with-buttons"><div><p>Add another guide. Its channels are matched with yours by themselves.</p></div><a class="button" href="/admin/guides#add-guide">{{template "i-plus"}}Add a guide</a></div>
+  {{- else}}
+  <div class="switch-row with-buttons"><div><p>{{if $d.CanMatch}}Add another pack of logos. They are matched with your channels by themselves.{{else}}Add a pack of logos. They are matched with your channels by themselves.{{end}}</p></div><a class="button" href="/admin/logos">{{template "i-plus"}}Add a logo pack</a></div>
+  {{- end}}
+</section>
 {{end}}
 
-{{define "group-head"}}
-<div class="group-head">
-  <div class="group-title">
-    <div class="group-name">
-      <h2 id="channels-title">{{.G.Name}}</h2>
-      {{- if .G.Hidden}}<span class="badge">{{template "i-eye-off"}}Hidden</span>{{end}}
-      {{- if .G.Locked}}<span class="badge locked">{{template "i-lock"}}Locked</span>{{end}}
-      <details class="popover">
-        <summary class="button quiet icon" aria-label="Rename the group" title="Rename the group">{{template "i-pencil"}}</summary>
-        <div class="menu form-menu">
-          <form method="post" action="/admin/lineup/groups/{{.G.ID}}/rename" hx-post="/admin/lineup/groups/{{.G.ID}}/rename" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <input type="hidden" name="back" value="{{.D.View.Back}}">
-            <input name="name" maxlength="100" value="{{.G.Name}}" aria-label="Name of the group" required>
-            <button type="submit" class="primary">Rename</button>
-          </form>
-        </div>
-      </details>
-    </div>
-    <p class="hint">{{if .G.Channels}}{{.G.Shown}} of {{.G.Channels}} {{if eq .G.Channels 1}}channel{{else}}channels{{end}} shown{{if .G.Backed}}, {{count .G.Backed}} with a copy as its backup{{end}}.{{else}}No channels in it.{{end}}
-      {{- if .G.Categories}} From {{range $i, $c := .G.Categories}}{{if $i}}, {{end}}{{$c.Source}}: {{if $c.Name}}{{$c.Name}}{{else}}without a category{{end}}{{if $c.Gone}} (gone){{end}}{{end}}.{{else if .D.Current.OwnGroups}} It takes no category yet.{{end}}</p>
-  </div>
-  <div class="group-actions">
-    <details class="popover">
-      <summary class="button small{{if .G.NumbersFrom}} accent{{end}}" title="Numbers the group's channels from a first number, and those that join it after them">{{template "i-hash"}}{{if .G.NumbersFrom}}Numbers from {{.G.NumbersFrom}}{{else}}Numbers from…{{end}}</summary>
-      <div class="menu form-menu">
-        <form method="post" action="/admin/lineup/groups/{{.G.ID}}/numbers-from" hx-post="/admin/lineup/groups/{{.G.ID}}/numbers-from" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <input type="hidden" name="back" value="{{.D.View.Back}}">
-          <input class="num-input" name="from" type="number" min="1" max="999999" placeholder="From" value="{{with .G.NumbersFrom}}{{.}}{{end}}" aria-label="The group's first number" required>
-          <button type="submit" class="primary">Number</button>
-        </form>
-        <p class="hint">Numbers the group's channels from this number, in their order, and gives a channel that joins it later the next free number after its last. Numbers you set yourself, and those of other groups' channels, stay where they are; a channel hidden on its own gives its number up.</p>
-        {{- if .G.NumbersFrom}}
-        <form method="post" action="/admin/lineup/groups/{{.G.ID}}/numbers-from" hx-post="/admin/lineup/groups/{{.G.ID}}/numbers-from" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <input type="hidden" name="back" value="{{.D.View.Back}}">
-          <input type="hidden" name="stop" value="1">
-          <button type="submit" class="small">No first number</button>
-        </form>
-        {{- end}}
-      </div>
-    </details>
-    <form method="post" action="/admin/lineup/groups/{{.G.ID}}/{{if .G.Hidden}}show{{else}}hide{{end}}" hx-post="/admin/lineup/groups/{{.G.ID}}/{{if .G.Hidden}}show{{else}}hide{{end}}" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="back" value="{{.D.View.Back}}">
-      <button type="submit" class="small{{if .G.Hidden}} primary{{end}}">{{if .G.Hidden}}{{template "i-eye"}}Show the group{{else}}{{template "i-eye-off"}}Hide the group{{end}}</button>
-    </form>
-    <form method="post" action="/admin/lineup/groups/{{.G.ID}}/{{if .G.Locked}}unlock{{else}}lock{{end}}" hx-post="/admin/lineup/groups/{{.G.ID}}/{{if .G.Locked}}unlock{{else}}lock{{end}}" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="back" value="{{.D.View.Back}}">
-      <button type="submit" class="small"{{if not .G.Locked}} title="Its channels need the parental PIN to play"{{end}}>{{template "i-lock"}}{{if .G.Locked}}Unlock the group{{else}}Lock the group{{end}}</button>
-    </form>
-    {{- $tt := .D.GroupTranscodeText .G}}
-    <details class="popover">
-      <summary class="button small{{if $tt}} accent{{end}}" title="Whether the group's channels are transcoded">{{if $tt}}{{$tt}}{{else}}Transcoding…{{end}}</summary>
-      <div class="menu form-menu wide">
-        <form method="post" action="/admin/lineup/groups/{{.G.ID}}/transcode" hx-post="/admin/lineup/groups/{{.G.ID}}/transcode" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <input type="hidden" name="back" value="{{.D.View.Back}}">
-          {{- $v := .D.GroupTranscodeValue .G}}
-          <select name="transcode" aria-label="Whether the group's channels are transcoded">
-            {{- range .D.GroupTranscodeOptions}}
-            <option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Label}}</option>
-            {{- end}}
-          </select>
-          <button type="submit" class="primary">Save</button>
-        </form>
-        <p class="hint">For the group's channels that say nothing of their own. Never sends them as their sources send them to every device; always transcodes them with the profile for devices that would get them as they are. <a href="/admin/settings/converting">Converting</a> has the profiles.</p>
-      </div>
-    </details>
-    <a class="button small{{if and .D.Current.OwnGroups (not .G.Categories)}} primary{{end}}" href="{{.D.View.CategoriesURL .G.ID}}">{{template "i-lineup"}}Categories…</a>
-    {{- $st := .D.SettingsText .G}}
-    <a class="button small{{if $st}} accent{{end}}" href="{{.D.View.NamesURL .G.ID}}" title="{{if $st}}{{$st}}{{else}}What is taken out of the channels' names or put before them, and which source plays first{{end}}">{{template "i-pencil"}}Names and failover…</a>
-    {{template "add-channels" .}}
-    <details class="popover">
-      <summary class="button small icon" aria-label="More for the group: merge it, move a category, sort it, delete it" title="Merge, move a category, sort, delete">{{template "i-more"}}</summary>
-      <div class="menu form-menu wide">
-        <form method="post" action="/admin/lineup/groups/{{.G.ID}}/merge" hx-post="/admin/lineup/groups/{{.G.ID}}/merge" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form" hx-confirm="Merge {{.G.Name}} into the group you chose? Its categories and channels go there, and {{.G.Name}} goes.">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <input type="hidden" name="back" value="{{.D.View.Back}}">
-          <select name="into" aria-label="Group to merge into" required>
-            <option value="">Merge into…</option>
-            {{- range .D.ByName}}{{if ne .ID $.G.ID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
-          </select>
-          <button type="submit">Merge</button>
-        </form>
-        {{- if .G.Categories}}
-        <form method="post" action="/admin/lineup/categories" hx-post="/admin/lineup/categories" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form move-category">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <input type="hidden" name="back" value="{{.D.View.Back}}">
-          <select name="category" aria-label="Category to move" required>
-            <option value="">Move a category…</option>
-            {{- range .G.Categories}}{{if .ID}}<option value="{{.ID}}">{{.Source}}: {{.Name}}</option>{{end}}{{end}}
-          </select>
-          <select name="group" aria-label="Group to move it to" required>
-            <option value="">…to the group</option>
-            {{- range .D.ByName}}{{if ne .ID $.G.ID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
-          </select>
-          <button type="submit">Move</button>
-        </form>
-        {{- end}}
-        <form method="post" action="/admin/lineup/groups/{{.G.ID}}/sort" hx-post="/admin/lineup/groups/{{.G.ID}}/sort" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" hx-confirm="Number {{.G.Name}}'s channels again, in the order of their names?">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <input type="hidden" name="back" value="{{.D.View.Back}}">
-          <button type="submit" title="Its channels take the numbers they hold between them, in the order of their names, so that 2 comes before 10">Sort by name</button>
-        </form>
-        {{- if .D.Deletable .G}}
-        <form method="post" action="/admin/lineup/groups/{{.G.ID}}/delete" hx-post="/admin/lineup/groups/{{.G.ID}}/delete" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <input type="hidden" name="back" value="{{.D.View.Back}}">
-          <button type="submit" class="danger">Delete the group</button>
-        </form>
-        {{- else}}
-        <p class="hint">A group can be deleted once nothing is in it.</p>
-        {{- end}}
-      </div>
-    </details>
-  </div>
-</div>
-{{end}}
+{{define "match-channel"}}<div>{{template "ch-logo" (dict "Path" .LogoPath "Name" .E.Name)}}<div><span class="num">{{with .E.Number}}{{.}}{{end}}</span> <a class="entry-link" href="{{.View.EditURL .E.ID}}" hx-get="{{.View.PanelURL .E.ID}}" hx-target="#channel-panel" hx-select="unset" hx-push-url="{{.View.EditURL .E.ID}}">{{.E.Name}}</a><div class="note">{{.E.ChannelName}} on {{.E.Source}}</div></div></div>{{end}}
 
-{{/* Finding channels in the other groups, to add them to this one. */}}
+{{/* Finding channels in the other categories, to add them to this one. */}}
 {{define "add-channels"}}
-<details class="popover add-channels"{{if .D.View.Add}} open{{end}}>
-  <summary class="button small">{{template "i-plus"}}Add channels</summary>
+<details class="popover add-channels right"{{if .D.View.Add}} open{{end}}>
+  <summary class="button">{{template "i-plus"}}Add channels</summary>
   <section class="menu form-menu wide" aria-labelledby="add-channels-title">
-  <h3 id="add-channels-title" class="sr">Add channels</h3>
+  <h3 id="add-channels-title" class="sr">Add channels to {{.G.Name}}</h3>
   <form method="get" action="/admin/lineup" class="row-form" hx-get="/admin/lineup" hx-trigger="input changed delay:400ms, submit" hx-sync="this:replace" hx-target="#add-results" hx-select="#add-results" hx-swap="outerHTML" hx-push-url="true">
     {{- with .D.View.Lineup}}<input type="hidden" name="lineup" value="{{.}}">{{end}}
     <input type="hidden" name="group" value="{{.G.ID}}">
     {{- with .D.View.Query}}<input type="hidden" name="q" value="{{.}}">{{end}}
-    <input type="search" name="add" value="{{.D.View.Add}}" placeholder="Find channels in other groups by name" aria-label="Find channels in other groups by name">
+    <input type="search" name="add" value="{{.D.View.Add}}" placeholder="Name or number of a channel" aria-label="Find channels that are not in {{.G.Name}}">
     <button type="submit" class="small js-hide">Find</button>
   </form>
   <div id="add-results">
   {{- if not .D.View.Add}}
-    <p class="hint">Type part of a channel's name to find it in the other groups{{if .D.Current.OwnGroups}}, or among the channels that the lineup does not hold{{end}}, then tick it to add it here.</p>
+    <p class="hint">Type part of a channel's name to find it in the other categories{{if .D.Current.OwnGroups}}, or among the channels that the playlist does not hold{{end}}. To bring in a whole category of a source, use <a href="{{.D.View.CategoriesURL .G.ID}}">Add from your sources</a>.</p>
   {{- else if .D.Candidates}}
-    <form method="post" action="/admin/lineup/channels" hx-post="/admin/lineup/channels" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML">
+    <form method="post" action="/admin/lineup/channels" hx-post="/admin/lineup/channels" hx-target="#app" hx-select="#app">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="back" value="{{.D.View.Back}}">
       <input type="hidden" name="action" value="move">
       <input type="hidden" name="group" value="{{.G.ID}}">
       <ul class="plain candidates">
         {{- range .D.Candidates}}
-        <li><label{{if .Hidden}} class="is-hidden"{{end}}><input type="checkbox" name="ids" value="{{.ID}}"> <span class="num">{{if .Number}}{{.Number}}{{else}}–{{end}}</span> <span class="c-name">{{.Name}}</span> <span class="muted">{{if .Untaken}}not in this lineup{{else if .Group}}in {{.Group}}{{else}}in no group{{end}}{{if .LeftOut}}, left out{{else if .Missing}}, missing{{else if .Hidden}}, hidden{{end}}</span></label></li>
+        <li><label{{if .Hidden}} class="is-hidden"{{end}}><input type="checkbox" name="ids" value="{{.ID}}"> <span class="num">{{if .Number}}{{.Number}}{{else}}–{{end}}</span> <span class="c-name">{{.Name}}</span> <span class="muted">{{if .Untaken}}not in this playlist{{else if .Group}}in {{.Group}}{{else}}in no category{{end}}{{if .LeftOut}}, left out{{else if .Missing}}, gone{{else if .Hidden}}, hidden{{end}}</span></label></li>
         {{- end}}
       </ul>
       {{- if gt .D.Found (len .D.Candidates)}}
-      <p class="hint">The first {{len .D.Candidates}} of {{.D.Found}}. Type more of the name to find the others.</p>
+      <p class="hint">The first {{len .D.Candidates}} of {{count .D.Found}}. Type more of the name to find the others.</p>
       {{- end}}
-      <button type="submit" class="small primary">Add the ticked channels to {{.G.Name}}</button>
+      <button type="submit" class="primary">Add the ticked channels to {{.G.Name}}</button>
     </form>
   {{- else}}
-    <p class="empty">No channel in another group has “{{.D.View.Add}}” in its name.</p>
+    <p class="empty">No channel in another category has “{{.D.View.Add}}” in its name.</p>
   {{- end}}
   </div>
   </section>
 </details>
 {{end}}
 
-{{define "entry-row"}}
-<tr id="entry-{{.E.ID}}" class="{{if .Open}}open{{end}}{{if .E.Hidden}} is-hidden{{end}}">
-  <td class="tick"><input type="checkbox" name="ids" value="{{.E.ID}}" form="bulk" aria-label="Tick {{.E.Name}}"></td>
-  <td class="num">{{if .E.Number}}{{.E.Number}}{{else}}–{{end}}{{if .E.Pinned}}<span class="pin" title="Pinned: renumbering never moves it">{{template "i-pin"}}<span class="sr">pinned</span></span>{{end}}</td>
-  <td class="name">
-    <a class="entry-link" href="{{.View.EditURL .E.ID}}" hx-get="{{.View.PanelURL .E.ID}}" hx-target="#channel-panel" hx-swap="outerHTML" hx-push-url="{{.View.EditURL .E.ID}}">{{.E.Name}}</a>
-    {{- if or .E.Renamed .E.RuleRenamed}}<div class="note">From its source: {{.E.ChannelName}}</div>{{else if and (or .E.Moved .E.RuleMoved) .InGroup}}<div class="note">Moved here{{if not .E.Moved}} by a rule{{end}}</div>{{end}}
-  </td>
-  {{- if not .InGroup}}
-  <td class="group">{{if .E.Group}}{{.E.Group}}{{else}}<span class="muted">None</span>{{end}}{{if or .E.Moved .E.RuleMoved}}<div class="note">Moved here{{if not .E.Moved}} by a rule{{end}}</div>{{end}}</td>
-  {{- end}}
-  <td class="state"><div class="chips">
-    {{- if .E.Radio}}<span class="badge" title="Its source lists it as a radio station: boxes play it on their Radio screen">{{template "i-radio"}}Radio</span>{{end}}
-    {{- if .E.LeftOut}}<span class="badge" title="Its source no longer brings its category. Overscan keeps it, with its edits, for a week in case you tick the category again.">{{template "i-eye-off"}}Left out</span>
-    {{- else if .E.Missing}}<span class="badge bad" title="Its source no longer lists it. Overscan keeps it, with its edits, for a week in case it comes back.">{{template "i-alert"}}Missing</span>
-    {{- else if .E.Health.Held}}<span class="badge warn" title="Its stream failed to start. Devices do not see it until it plays again.">{{template "i-eye-off"}}Hidden until it plays</span>
-    {{- else if .E.Hidden}}<span class="badge">{{template "i-eye-off"}}{{if or (eq .Visibility "hidden") .E.RuleHidden}}Hidden{{else}}Hidden with its group{{end}}</span>
-    {{- else if not .E.Number}}<span class="badge">No number</span>{{end}}
-    {{- if and (eq .Visibility "shown") (not .E.Missing)}}<span class="badge" title="Shown even if its group is hidden">{{template "i-eye"}}Always shown</span>{{end}}
-    {{- if and .E.Health.Failing (not .E.Health.Held) (not .E.Missing)}}<span class="badge warn" title="{{.FailedText}}">{{template "i-alert"}}Failed to start</span>{{end}}
-    {{- with .E.Health.Details.Label}}<span class="badge" title="{{$.StreamText}}">{{.}}</span>{{end}}
-    {{- with .RuleText}}<span class="badge accent" title="{{.}}">{{template "i-rule"}}Rule</span>{{end}}
-    {{- with .CopyText}}<span class="badge" title="{{.}}">Copy</span>{{end}}
-    {{- with .AllBackups}}<span class="badge" title="When its stream cannot start, {{if eq . 1}}its backup plays{{else}}one of its {{.}} backups plays{{end}}">{{.}} {{plural . "backup"}}</span>{{end}}
-    {{- if .E.Locked}}<span class="badge locked" title="It needs the parental PIN to play">{{template "i-lock"}}Locked</span>
-    {{- else if and .E.GroupLocked (not .InGroup)}}<span class="badge locked" title="Its group is locked: it needs the parental PIN to play">{{template "i-lock"}}Locked</span>{{end}}
-    {{- if .E.Adult}}<span class="badge{{if .E.AdultLocked}} locked{{end}}" title="Its source marks it for adults{{if .E.AdultLocked}}, which Settings locks{{else if .E.AdultHidden}}, which Settings hides from devices{{else}}; Settings can lock or hide such channels{{end}}">{{if .E.AdultLocked}}{{template "i-lock"}}{{else if .E.AdultHidden}}{{template "i-eye-off"}}{{end}}For adults</span>{{end}}
-    {{- $repair := .RepairChoice}}
-    {{- if eq $repair "on"}}<span class="badge accent" title="{{if .CanRepair}}Its stream goes through ffmpeg{{else}}Set to be repaired, but there is no ffmpeg to run{{end}}">{{template "i-repair"}}Repair</span>
-    {{- else if eq $repair "off"}}<span class="badge" title="Its stream plays as the source sends it, whatever the default">{{template "i-repair"}}No repair</span>{{end}}
-    {{- with .TranscodeBadge}}<span class="badge{{if ne . "Not transcoded"}} accent{{end}}" title="Whether its stream is transcoded, whatever its group says">{{.}}</span>{{end}}
-  </div></td>
-</tr>
-{{- end}}
-
-{{/* The panel alone, for htmx to put beside the list. */}}
+{{/* The panels alone, for htmx to put beside the list. */}}
 {{define "entry-panel-fragment"}}{{template "entry-panel" .Data}}{{end}}
+{{define "group-panel-fragment"}}{{template "group-panel" .Data}}{{end}}
 
-{{/* A channel open beside the list, to change. */}}
+{{define "panel-close"}}<a class="panel-close" href="{{.View.URL 0}}" hx-get="{{.View.URL 0}}" hx-target="#app" hx-select="#app" hx-push-url="true" aria-label="Close" title="Close">{{template "i-close"}}</a>{{end}}
+
+{{/* A channel open beside the list, to change. Its fields belong to the form
+     of its head, so that the forms of its fallbacks can stand between them. */}}
 {{define "entry-panel"}}
-<aside id="channel-panel" class="card channel-panel" aria-labelledby="panel-title">
-  <div class="panel-head">
-    <div>
-      <p class="eyebrow">Channel{{if .E.Number}} {{.E.Number}}{{end}}</p>
-      <h2 id="panel-title">{{.E.Name}}</h2>
-      <p class="note">From {{.E.Source}}, as {{.E.ChannelName}}{{if .E.Category}}, in its category {{.E.Category}}{{end}}</p>
-      {{- with .RuleText}}<p class="note">{{.}} What you set here wins over the rules.</p>{{end}}
-      {{- with .CopyText}}<p class="note">{{.}}</p>{{end}}
-    </div>
-    <a class="button quiet icon" href="{{.View.URL 0}}" hx-get="{{.View.URL 0}}" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" hx-push-url="true" aria-label="Close" title="Close">{{template "i-close"}}</a>
-  </div>
-  <form method="post" action="/admin/lineup/channels/{{.E.ID}}" hx-post="/admin/lineup/channels/{{.E.ID}}" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="entry-form">
+{{- $h := .E.Health}}
+{{- $logo := .LogoChoice}}
+<aside id="channel-panel" class="drawer channel-panel" aria-labelledby="panel-title">
+  <form id="entry-form" method="post" action="/admin/lineup/channels/{{.E.ID}}" hx-post="/admin/lineup/channels/{{.E.ID}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="back" value="{{.View.Back}}">
-    <div class="field">
+  </form>
+  <div class="drawer-head">
+    {{- if .LogoPath}}<img src="{{.LogoPath}}" alt="" width="84" height="54">{{else}}<span class="no-logo" aria-hidden="true">{{initial .E.Name}}</span>{{end}}
+    {{template "panel-close" .}}
+  </div>
+  <div class="drawer-part">
+    <h2 id="panel-title">{{.E.Name}}</h2>
+    {{- with .NowText}}<p class="now">{{.}}</p>{{end}}
+    {{- with .NextText}}<p class="next">{{if $.NowText}}Then {{.}}{{else}}{{.}}{{end}}</p>{{end}}
+    {{- if .E.LeftOut}}<p class="next">Its source no longer brings its category. Overscan keeps it, with what you changed, for a week in case you tick the category again.</p>
+    {{- else if .E.Missing}}<p class="next">Its source no longer lists it. Overscan keeps it, with what you changed, for a week in case it comes back.</p>{{end}}
+    {{- if or $h.Failing $h.Held}}
+    <form method="post" action="/admin/lineup/channels/{{.E.ID}}/health" hx-post="/admin/lineup/channels/{{.E.ID}}/health" class="trouble">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="back" value="{{.View.Back}}">
+      <input type="hidden" name="held" value="{{if $h.Held}}0{{else}}1{{end}}">
+      <p class="bad">{{if $h.Failing}}{{.FailedText}}.{{end}}{{if $h.Held}} TVs do not show it until it plays again.{{end}}</p>
+      <button type="submit" class="small">{{if $h.Held}}Show it again{{else}}Hide until it plays again{{end}}</button>
+    </form>
+    {{- end}}
+    {{- with .RuleText}}<p class="next">{{.}} What you set here wins over the rules.</p>{{end}}
+    {{- with .CopyText}}<p class="next">{{.}}</p>{{end}}
+    {{- if .E.Radio}}<p class="next">A radio station: TVs play it on their Radio screen.</p>{{end}}
+    {{- if .E.Adult}}<p class="next">Its source marks it for adults{{if .E.AdultLocked}}, so it needs the PIN{{else if .E.AdultHidden}}, so it is hidden{{end}}. <a href="/admin/settings/parental">Parental lock</a> says what that does.</p>{{end}}
+  </div>
+  <div class="drawer-part rows">
+    <div class="line">
       <label for="f-number">Number</label>
-      <div class="row-form">
-        <input id="f-number" class="num-input" name="number" type="number" min="1" max="999999" value="{{if .E.Number}}{{.E.Number}}{{end}}" placeholder="Automatic">
-        <label class="check"><input type="checkbox" name="pinned" value="1"{{if .E.Pinned}} checked{{end}}> Pinned</label>
+      <div class="line-form">
+        <input id="f-number" class="num-input" name="number" type="number" min="1" max="999999" value="{{if .E.Number}}{{.E.Number}}{{end}}" placeholder="Any" form="entry-form">
+        <label class="check"><input type="checkbox" name="pinned" value="1"{{if .E.Pinned}} checked{{end}} form="entry-form"> Keep this number</label>
       </div>
-      <p class="hint">A number you set is pinned: renumbering never moves it, and a channel that held it takes this one's old number. Empty, its source numbers it.</p>
     </div>
-    <div class="field">
+    <div class="line">
       <label for="f-name">Name</label>
-      <input id="f-name" name="name" maxlength="200" value="{{if .E.Renamed}}{{.E.Name}}{{end}}" placeholder="{{.E.ChannelName}}">
-      <p class="hint">Empty, it takes its source's name{{if .Settings.ChangesNames}}, changed as <em>Names and failover…</em> says{{end}}.</p>
+      <div>
+        <input id="f-name" name="name" maxlength="200" value="{{.E.Name}}" placeholder="{{.E.ChannelName}}" form="entry-form">
+        <p class="note">{{.E.ChannelName}} on {{.E.Source}}{{with .E.Category}}, in {{.}}{{end}}</p>
+      </div>
     </div>
-    {{- $logo := .LogoChoice}}
-    <fieldset class="field logo-field">
-      <legend>Logo</legend>
-      {{- with .LogoText}}
-      <div class="logo-now">
-        {{- with $.LogoPath}}<img src="{{.}}" alt="" class="logo-preview" width="120" height="48">{{end}}
-        <span class="note">{{.}}</span>
-      </div>
-      {{- end}}
-      <div class="segmented">
-        <label><input type="radio" name="logo_choice" value="auto"{{if eq $logo "auto"}} checked{{end}}><span>Automatic</span></label>
-        {{- if eq $logo "pack"}}
-        <label><input type="radio" name="logo_choice" value="pack" checked><span>A pack's</span></label>
-        {{- end}}
-        <label><input type="radio" name="logo_choice" value="address"{{if eq $logo "address"}} checked{{end}}><span>An address</span></label>
-        <label><input type="radio" name="logo_choice" value="none"{{if eq $logo "none"}} checked{{end}}><span>None</span></label>
-      </div>
-      <input name="logo" maxlength="2048" value="{{.LogoAddress}}" placeholder="https://logos.example/channel.png" aria-label="The logo's address" spellcheck="false" autocomplete="off">
-      <p class="hint">Automatic: a rule's, else its source's, its guide's or a logo pack's, in the order chosen on <a href="/admin/logos">Logos</a>. An address is used only with <em>An address</em> chosen.</p>
-      {{- with .ChooseLogoURL}}
-      <a class="button small" href="{{.}}">Choose from a pack</a>
-      {{- end}}
-    </fieldset>
-    <div class="field">
-      <label for="f-group">Group</label>
-      <select id="f-group" name="group">
-        <option value="0"{{if not .E.Moved}} selected{{end}}>{{if .Home}}Its category's group: {{.Home}}{{else}}None: its source gives no category{{end}}</option>
+    <div class="line">
+      <label for="f-group">Category</label>
+      <select id="f-group" name="group" form="entry-form">
+        <option value="0"{{if not .E.Moved}} selected{{end}}>{{if .Home}}{{.Home}}, from its source{{else}}None, as its source has none{{end}}</option>
         {{- range .Groups}}<option value="{{.ID}}"{{if and $.E.Moved (eq .ID $.E.GroupID)}} selected{{end}}>{{.Name}}</option>{{end}}
       </select>
     </div>
-    <fieldset class="field">
-      <legend>Shown</legend>
-      <div class="segmented">
-        <label><input type="radio" name="visibility" value="group"{{if eq .Visibility "group"}} checked{{end}}><span>With its group</span></label>
-        <label title="Shown, even if its group is hidden"><input type="radio" name="visibility" value="shown"{{if eq .Visibility "shown"}} checked{{end}}><span>Always</span></label>
-        <label><input type="radio" name="visibility" value="hidden"{{if eq .Visibility "hidden"}} checked{{end}}><span>Hidden</span></label>
-      </div>
-    </fieldset>
-    <div class="field">
-      <span class="label">Parental lock</span>
-      <label class="check"><input type="checkbox" name="locked" value="1"{{if .E.Locked}} checked{{end}}> It needs the PIN to play{{if .E.GroupLocked}}; its group is locked too{{end}}</label>
+    <details class="line-more">
+      <summary class="line"><span class="line-name">Logo</span><span class="line-text">{{template "ch-logo" (dict "Path" .LogoPath "Name" .E.Name)}}{{.LogoShort}}</span><span class="change">Change</span></summary>
+      <fieldset class="line-body">
+        <legend class="sr">Logo</legend>
+        {{- with .LogoText}}<p class="note">{{.}}</p>{{end}}
+        <div class="segmented">
+          <label><input type="radio" name="logo_choice" value="auto"{{if eq $logo "auto"}} checked{{end}} form="entry-form"><span>Automatic</span></label>
+          {{- if eq $logo "pack"}}
+          <label><input type="radio" name="logo_choice" value="pack" checked form="entry-form"><span>A pack's</span></label>
+          {{- end}}
+          <label><input type="radio" name="logo_choice" value="address"{{if eq $logo "address"}} checked{{end}} form="entry-form"><span>An address</span></label>
+          <label><input type="radio" name="logo_choice" value="none"{{if eq $logo "none"}} checked{{end}} form="entry-form"><span>None</span></label>
+        </div>
+        <input name="logo" class="logo-address" maxlength="2048" value="{{.LogoAddress}}" placeholder="https://logos.example/channel.png" aria-label="The logo's address" spellcheck="false" autocomplete="off" form="entry-form">
+        {{- with .ChooseLogoURL}}
+        <a class="button small" href="{{.}}">Choose from a pack</a>
+        {{- end}}
+      </fieldset>
+    </details>
+    <div class="line">
+      <span class="line-name">Guide</span>
+      <span class="line-text">{{.GuideShort}}</span>
+      <a class="change" href="{{.GuideURL}}" title="{{.GuideText}}">Change</a>
     </div>
+    <details class="line-more"{{if .BackupsOpen}} open{{end}}>
+      <summary class="line"><span class="line-name">If it fails</span><span class="line-text">{{.BackupText}}</span><span class="change">Change</span></summary>
+      <div class="line-body">
+        {{- if .Backups}}
+        <ol class="backup-list">
+          {{- $last := sub (len .Backups) 1}}
+          {{- range $i, $b := .Backups}}
+          <li>
+            <div class="backup-text">{{.Name}}<span class="muted"> on {{.Source}}{{if .Missing}}, which no longer lists it{{end}}</span></div>
+            {{- if gt $i 0}}{{template "backup-button" (dict "R" $ "B" . "Op" "up" "Label" "Move up")}}{{end}}
+            {{- if lt $i $last}}{{template "backup-button" (dict "R" $ "B" . "Op" "down" "Label" "Move down")}}{{end}}
+            {{- template "backup-button" (dict "R" $ "B" . "Op" "remove" "Label" "Take away")}}
+          </li>
+          {{- end}}
+        </ol>
+        {{- end}}
+        {{- if lt (len .Backups) .MaxBackups}}
+        <form method="post" action="/admin/lineup/channels/{{.E.ID}}/backups" hx-post="/admin/lineup/channels/{{.E.ID}}/backups" class="row-form">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <input type="hidden" name="back" value="{{.View.Back}}">
+          <input type="hidden" name="op" value="add">
+          <input name="backup" maxlength="200" placeholder="Another channel's number or name" aria-label="What to play when {{.E.Name}} does not start: a channel's number or name" required>
+          <button type="submit">Add</button>
+        </form>
+        {{- end}}
+        {{- if .RuleBackups}}
+        <p class="note">{{if .FailsOver}}Its copies play{{else}}A rule has its copies play{{end}} after any above:</p>
+        <ol class="backup-list rule-backups">
+          {{- range .RuleBackups}}
+          <li><div class="backup-text">{{.Name}}<span class="muted"> on {{.Source}}</span></div></li>
+          {{- end}}
+        </ol>
+        {{- end}}
+        <p class="note">When its stream does not start, the first of these that does plays in its place. They can be on any source, and can be hidden.</p>
+      </div>
+    </details>
+    <div class="line">
+      <label class="line-name" for="f-locked">Lock</label>
+      <span class="line-text">{{if .E.GroupLocked}}Its category needs the PIN{{else if .E.Locked}}It needs the PIN{{else}}No PIN needed{{end}}</span>
+      <input id="f-locked" type="checkbox" name="locked" value="1"{{if .E.Locked}} checked{{end}} form="entry-form" title="Tick it to have TVs ask for the PIN">
+    </div>
+  </div>
+  <details class="drawer-part picture">
+    <summary><strong>Picture and sound</strong> <span class="muted">{{.PictureShort}}</span></summary>
     {{- $repair := .RepairChoice}}
     <fieldset class="field">
-      <legend>Stream repair</legend>
+      <legend>Repair</legend>
       <div class="segmented">
-        <label><input type="radio" name="repair" value=""{{if eq $repair ""}} checked{{end}}><span>As the default</span></label>
-        <label><input type="radio" name="repair" value="on"{{if eq $repair "on"}} checked{{end}}><span>Repair</span></label>
-        <label><input type="radio" name="repair" value="off"{{if eq $repair "off"}} checked{{end}}><span>Don't repair</span></label>
+        <label><input type="radio" name="repair" value=""{{if eq $repair ""}} checked{{end}} form="entry-form"><span>As the default</span></label>
+        <label><input type="radio" name="repair" value="on"{{if eq $repair "on"}} checked{{end}} form="entry-form"><span>Always</span></label>
+        <label><input type="radio" name="repair" value="off"{{if eq $repair "off"}} checked{{end}} form="entry-form"><span>Never</span></label>
       </div>
-      <p class="hint">The default is {{if .RepairDefault}}to repair every channel{{else}}not to repair{{end}}. ffmpeg rebuilds the timestamps of a channel that stutters, skips or jumps back, without re-encoding it.</p>
+      <p class="note">For a channel that stutters, skips or jumps back. The default {{if .RepairDefault}}repairs every channel{{else}}repairs none{{end}}.</p>
       {{- if not .CanRepair}}
-      <p class="hint warn">There is no ffmpeg to run, so a channel set to be repaired plays as it is. Install ffmpeg on the server, or set its path in the configuration file, then restart Overscan.</p>
+      <p class="note bad">There is no ffmpeg to run, so a channel set to be repaired plays as it is.</p>
       {{- end}}
     </fieldset>
     <div class="field">
-      <label for="entry-transcode">Transcoding</label>
+      <label for="entry-transcode">Convert</label>
       {{- $tv := .TranscodeValue}}
-      <select id="entry-transcode" name="transcode" aria-describedby="entry-transcode-text">
+      <select id="entry-transcode" name="transcode" form="entry-form">
         {{- range .TranscodeOptions}}
         <option value="{{.Value}}"{{if eq .Value $tv}} selected{{end}}>{{.Label}}</option>
         {{- end}}
       </select>
-      <p class="hint" id="entry-transcode-text">Never sends it as its source sends it to every device, whatever their profiles; always transcodes it with the profile for devices that would get it as it is. It belongs to the channel at its source, so it holds in every lineup. <a href="/admin/settings/converting">Converting</a> has the profiles.</p>
+      <p class="note">This holds in every playlist. <a href="/admin/settings/converting">Converting</a> has the profiles.</p>
     </div>
-    <div class="form-buttons">
-      <button type="submit" class="primary">Save</button>
-      <a class="button" href="{{.View.URL 0}}" hx-get="{{.View.URL 0}}" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" hx-push-url="true">Cancel</a>
-    </div>
-  </form>
-  <section class="stream-health" aria-labelledby="stream-title">
-    <h3 id="stream-title">Its stream</h3>
-    {{- $h := .E.Health}}
-    <dl class="facts">
-      <div><dt>Last played</dt><dd>{{if $h.PlayedAt.IsZero}}Not seen playing{{else}}{{ago $h.PlayedAt .Now}}{{end}}</dd></div>
-      {{- if $h.Failing}}
-      <div><dt>Failed to start</dt><dd>{{ago $h.FailedAt .Now}}{{if gt $h.Failures 1}}, {{$h.Failures}} times in a row{{end}}</dd></div>
-      {{- end}}
-      {{- with $h.Details.Summary}}
-      <div class="wide"><dt>Holds</dt><dd>{{$.StreamText}}</dd></div>
-      {{- end}}
-    </dl>
-    {{- if or $h.Failing $h.Held}}
-    <form method="post" action="/admin/lineup/channels/{{.E.ID}}/health" hx-post="/admin/lineup/channels/{{.E.ID}}/health" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
+    <p class="note">{{.PlayedText}}.{{with $h.Details.Summary}} {{$.StreamText}}.{{end}}</p>
+  </details>
+  <div class="drawer-part drawer-end">
+    <button type="submit" class="primary" form="entry-form">Save</button>
+    <form method="post" action="/admin/lineup/channels" hx-post="/admin/lineup/channels">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="back" value="{{.View.Back}}">
-      {{- if $h.Held}}
-      <input type="hidden" name="held" value="0">
-      <button type="submit">Show it again</button>
+      <input type="hidden" name="ids" value="{{.E.ID}}">
+      {{- if .ShowAction}}
+      <button type="submit" name="action" value="{{.ShowAction}}" class="quiet">Show the channel</button>
       {{- else}}
-      <input type="hidden" name="held" value="1">
-      <button type="submit">Hide until it plays again</button>
+      <button type="submit" name="action" value="hide" class="quiet">Hide the channel</button>
       {{- end}}
     </form>
-    <p class="hint">{{if $h.Held}}Devices do not see it in any lineup until its stream plays again: as another channel's backup or a merged copy, or once you show it again.{{else}}Hidden this way, devices do not see it in any lineup until its stream plays again: as another channel's backup or a merged copy, or once you show it again.{{end}}</p>
-    {{- else}}
-    <p class="hint">Overscan notes what happens as people watch, and never opens a channel to test it.</p>
+    {{- if ne .Visibility "group"}}
+    <details class="popover up right">
+      <summary class="button quiet icon" aria-label="More" title="More">{{template "i-more"}}</summary>
+      <div class="menu">
+        <form method="post" action="/admin/lineup/channels" hx-post="/admin/lineup/channels">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <input type="hidden" name="back" value="{{.View.Back}}">
+          <input type="hidden" name="ids" value="{{.E.ID}}">
+          <button type="submit" name="action" value="group">Show as its category does</button>
+        </form>
+      </div>
+    </details>
     {{- end}}
-  </section>
-  {{- with .GuideText}}
-  <section class="its-guide" aria-labelledby="guide-title">
-    <h3 id="guide-title">Its guide</h3>
-    <p class="note">{{.}}</p>
-    {{- if $.Programmes}}
-    <ul class="now-next">
-      {{- range $i, $p := $.Programmes}}
-      <li><span class="when">{{if and (eq $i 0) (not ($p.Start.After $.Now))}}Now{{else}}{{$p.Start.UTC.Format "15:04"}} UTC{{end}}</span> {{$p.Title}}</li>
-      {{- end}}
-    </ul>
-    {{- end}}
-    <a class="button small" href="{{$.GuideURL}}">Choose its guide</a>
-  </section>
-  {{- end}}
-  <section class="backups" aria-labelledby="backups-title">
-    <h3 id="backups-title">Backups</h3>
-    {{- if .Backups}}
-    <ol class="backup-list">
-      {{- $last := sub (len .Backups) 1}}
-      {{- range $i, $b := .Backups}}
-      <li>
-        <div class="backup-text">
-          <strong>{{if .Number}}{{.Number}} · {{end}}{{.Name}}</strong>
-          <span class="muted">{{.Source}}{{if .Missing}} · its source no longer lists it{{end}}</span>
-        </div>
-        {{- if gt $i 0}}{{template "backup-button" (dict "R" $ "B" . "Op" "up" "Label" "Move up")}}{{end}}
-        {{- if lt $i $last}}{{template "backup-button" (dict "R" $ "B" . "Op" "down" "Label" "Move down")}}{{end}}
-        {{- template "backup-button" (dict "R" $ "B" . "Op" "remove" "Label" "Remove")}}
-      </li>
-      {{- end}}
-    </ol>
-    {{- end}}
-    {{- if lt (len .Backups) .MaxBackups}}
-    <form method="post" action="/admin/lineup/channels/{{.E.ID}}/backups" hx-post="/admin/lineup/channels/{{.E.ID}}/backups" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML" class="row-form">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="back" value="{{.View.Back}}">
-      <input type="hidden" name="op" value="add">
-      <input name="backup" maxlength="200" placeholder="A channel's number or name" aria-label="A backup for {{.E.Name}}: a channel's number or name" required>
-      <button type="submit">Add</button>
-    </form>
-    {{- end}}
-    <p class="hint">When this channel's stream cannot start, because its source is at its limit or does not send it, its backups play in their place, the first that can. A backup can be a channel of another source, hidden or not.</p>
-    {{- if .RuleBackups}}
-    {{- if .FailsOver}}
-    <h4>From its group's failover</h4>
-    <p class="hint">{{if eq (len .RuleBackups) 1}}A copy of this channel plays{{else}}{{len .RuleBackups}} copies of this channel play in turn{{end}} after any backups picked above:</p>
-    {{- else}}
-    <h4>From a rule</h4>
-    <p class="hint">A rule merges {{if eq (len .RuleBackups) 1}}a copy{{else}}{{len .RuleBackups}} copies{{end}} of this channel into it, which {{if eq (len .RuleBackups) 1}}plays{{else}}play in turn{{end}} after any backups picked above:</p>
-    {{- end}}
-    <ol class="backup-list rule-backups">
-      {{- range .RuleBackups}}
-      <li>
-        <div class="backup-text">
-          <strong>{{if .Number}}{{.Number}} · {{end}}{{.Name}}</strong>
-          <span class="muted">{{.Source}}</span>
-        </div>
-      </li>
-      {{- end}}
-    </ol>
-    {{- end}}
-  </section>
+  </div>
 </aside>
 {{end}}
 
-{{/* A button that changes one of a channel's backups: .R is the channel's row, .B the backup. */}}
+{{/* A button that changes one of a channel's fallbacks: .R is the channel's row, .B the fallback. */}}
 {{define "backup-button"}}
-<form method="post" action="/admin/lineup/channels/{{.R.E.ID}}/backups" hx-post="/admin/lineup/channels/{{.R.E.ID}}/backups" hx-target="#lineup-main" hx-select="#lineup-main" hx-swap="outerHTML">
+<form method="post" action="/admin/lineup/channels/{{.R.E.ID}}/backups" hx-post="/admin/lineup/channels/{{.R.E.ID}}/backups">
   <input type="hidden" name="csrf" value="{{.R.CSRF}}">
   <input type="hidden" name="back" value="{{.R.View.Back}}">
   <input type="hidden" name="op" value="{{.Op}}">
   <input type="hidden" name="backup" value="{{.B.EntryID}}">
-  {{- if eq .Op "remove"}}
-  <button type="submit" class="quiet small danger">{{.Label}}</button>
-  {{- else}}
-  <button type="submit" class="quiet icon" aria-label="{{.Label}}: {{.B.Name}}" title="{{.Label}}">{{if eq .Op "up"}}{{template "i-chevron-up"}}{{else}}{{template "i-chevron-down"}}{{end}}</button>
-  {{- end}}
+  <button type="submit" class="quiet icon" aria-label="{{.Label}}: {{.B.Name}}" title="{{.Label}}">{{if eq .Op "up"}}{{template "i-chevron-up"}}{{else if eq .Op "down"}}{{template "i-chevron-down"}}{{else}}{{template "i-close"}}{{end}}</button>
 </form>
+{{end}}
+
+{{/* A category's settings, open beside its channels. */}}
+{{define "group-panel"}}
+{{- $g := .G}}
+<aside id="channel-panel" class="drawer group-panel" aria-labelledby="panel-title">
+  <div class="drawer-part drawer-title">
+    <h2 id="panel-title">Settings of {{$g.Name}}</h2>
+    {{template "panel-close" .}}
+    <p class="next">{{.CountText}}</p>
+  </div>
+  <form class="drawer-part rows" method="post" action="/admin/lineup/groups/{{$g.ID}}/settings" hx-post="/admin/lineup/groups/{{$g.ID}}/settings">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="back" value="{{.View.Back}}">
+    <div class="line">
+      <label for="g-name">Name</label>
+      <input id="g-name" name="name" maxlength="100" value="{{$g.Name}}" required>
+    </div>
+    <div class="line">
+      <label for="g-from">Numbers</label>
+      <div>
+        <div class="line-form">from <input id="g-from" class="num-input" name="from" type="number" min="1" max="999999" value="{{with $g.NumbersFrom}}{{.}}{{end}}" placeholder="Any" aria-describedby="g-from-text"></div>
+        <p class="note" id="g-from-text">Its channels are numbered in a row from this one, and those that join it later come after them. Numbers that you keep stay.</p>
+      </div>
+    </div>
+    <div class="line">
+      <label for="g-transcode">Convert</label>
+      {{- $v := .Transcode}}
+      <select id="g-transcode" name="transcode">
+        {{- range .TranscodeOptions}}<option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    <div class="line">
+      <label class="line-name" for="g-shown">Show</label>
+      <span class="line-text">TVs show it</span>
+      <input id="g-shown" class="switch" role="switch" type="checkbox" name="shown" value="1"{{if not $g.Hidden}} checked{{end}}>
+    </div>
+    <div class="line">
+      <label class="line-name" for="g-locked">Lock</label>
+      <span class="line-text">Its channels need the PIN</span>
+      <input id="g-locked" class="switch" role="switch" type="checkbox" name="locked" value="1"{{if $g.Locked}} checked{{end}}>
+    </div>
+    <div class="line-buttons"><button type="submit" class="primary">Save</button></div>
+  </form>
+  <div class="drawer-part">
+    <p>{{if .Names}}{{.Names}}.{{else}}Its channels have the names that their sources give them.{{end}}</p>
+    <a class="button" href="{{.View.NamesURL $g.ID}}">What it brings in, and names</a>
+  </div>
+  <div class="drawer-part group-more">
+    <form method="post" action="/admin/lineup/groups/{{$g.ID}}/sort" hx-post="/admin/lineup/groups/{{$g.ID}}/sort" hx-confirm="Number the channels of {{$g.Name}} again, in the order of their names?">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="back" value="{{.View.Back}}">
+      <button type="submit" title="Its channels take the numbers that they hold between them, in the order of their names">Sort by name</button>
+    </form>
+    {{- if .Others}}
+    <form method="post" action="/admin/lineup/groups/{{$g.ID}}/merge" hx-post="/admin/lineup/groups/{{$g.ID}}/merge" class="row-form" hx-confirm="Merge {{$g.Name}} into the category that you chose? What it brings in goes there with its channels, and {{$g.Name}} goes.">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="back" value="{{.View.Back}}">
+      <select name="into" aria-label="Category to merge it into" required>
+        <option value="">Merge it into…</option>
+        {{- range .Others}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+      </select>
+      <button type="submit">Merge</button>
+    </form>
+    {{- end}}
+    {{- if .Deletable}}
+    <form method="post" action="/admin/lineup/groups/{{$g.ID}}/delete" hx-post="/admin/lineup/groups/{{$g.ID}}/delete">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="back" value="{{.View.Back}}">
+      <button type="submit" class="danger">Delete the category</button>
+    </form>
+    {{- else}}
+    <p class="note">You can delete a category once it brings in nothing and is empty.</p>
+    {{- end}}
+  </div>
+</aside>
 {{end}}

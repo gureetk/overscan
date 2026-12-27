@@ -42,7 +42,7 @@
     </details>
   </div>
 </header>
-<div class="app{{if .Index}} at-index{{else}} at-page{{end}}">
+<div id="app" class="app{{if .Index}} at-index{{else}} at-page{{end}}"{{if .InTab "channels"}} hx-target="#app" hx-select="#app" hx-swap="outerHTML"{{end}}>
 {{- block "side" .}}{{end}}
 <main class="page" id="main">
 <div class="page-inner">
@@ -50,6 +50,7 @@
 {{template "content" .}}
 </div>
 </main>
+{{- block "panel" .}}{{end}}
 </div>
 <nav class="tabs" aria-label="Main, at the bottom">
   <a href="/admin/"{{if .InTab "home"}} aria-current="page"{{end}}>{{template "i-home"}}Home</a>

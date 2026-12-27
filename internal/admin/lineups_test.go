@@ -31,10 +31,10 @@ func (ta *testAdmin) lineupsByName(c *http.Cookie) map[string]apiLineup {
 	return out
 }
 
-// The Live TV page copies the lineup it shows, shows and edits another one
-// at its address, renames it, and removes it once no account sees it; the
-// Accounts page gives an account a lineup (D106).
-func TestLineupsOnTheLiveTVPage(t *testing.T) {
+// The Channels pages make a copy of a playlist, show and edit another one at
+// its address, rename it, and delete it once no account has it; the Accounts
+// page gives an account a playlist (D106, D188).
+func TestPlaylistsOnTheChannelsPages(t *testing.T) {
 	ta := newTestAdmin(t)
 	var logs bytes.Buffer
 	ta.log = slog.New(slog.NewTextHandler(&logs, nil))
@@ -43,25 +43,28 @@ func TestLineupsOnTheLiveTVPage(t *testing.T) {
 	ctx := context.Background()
 	hx := []string{"HX-Request", "true"}
 
-	rec := ta.do("GET", "/admin/lineup", nil, c)
-	if !strings.Contains(rec.Body.String(), "Copy this lineup") || strings.Contains(rec.Body.String(), `id="lineup-pick"`) {
-		t.Errorf("with one lineup, the page has no picker but a copy:\n%s", rec.Body)
-	}
-	rec = ta.do("POST", "/admin/lineups/copy", lineupForm(csrf, "", "name", "Kids"), c, hx...)
+	mustContain(t, "the settings of the first", ta.do("GET", "/admin/lineup/names", nil, c).Body.String(), `href="/admin/lineups/new?copy=1">Make a copy</a>`)
+	mustNotContain(t, "the settings of the only one", ta.do("GET", "/admin/lineup/names", nil, c).Body.String(), "Delete the playlist")
+	first := fmt.Sprint(store.DefaultLineupID)
+	mustContain(t, "the form of a copy", ta.do("GET", "/admin/lineups/new?copy=1", nil, c).Body.String(), "<h1>New playlist</h1>",
+		`name="start" value="copy" checked`, `<option value="`+first+`" selected>Default</option>`)
+	copyForm := []string{"name", "Kids", "start", "copy", "copy_of", first}
+	rec := ta.do("POST", "/admin/lineups/new", lineupForm(csrf, "", copyForm...), c, hx...)
 	kids := ta.lineupsByName(c)["Kids"]
-	if rec.Code != http.StatusOK || kids.ID == 0 || !strings.Contains(rec.Body.String(), "Made the lineup Kids") ||
-		!strings.Contains(rec.Body.String(), fmt.Sprintf(`<option value="%d" selected>Kids</option>`, kids.ID)) ||
-		!strings.Contains(rec.Body.String(), "No account sees it yet") {
+	if rec.Code != http.StatusOK || kids.ID == 0 {
 		t.Fatalf("copy: status %d, %+v\n%s", rec.Code, kids, rec.Body)
 	}
+	mustContain(t, "the copy", rec.Body.String(), "Made the playlist Kids, a copy of Default.", fmt.Sprintf(`<option value="%d" selected>Kids</option>`, kids.ID),
+		"Nobody has this one yet.")
 	if rec.Header().Get("HX-Replace-Url") != fmt.Sprintf("/admin/lineup?lineup=%d", kids.ID) {
 		t.Errorf("the address after a copy: %q", rec.Header().Get("HX-Replace-Url"))
 	}
 	if !strings.Contains(logs.String(), `msg="a lineup made in the admin" lineup=Kids copy_of=Default`) {
 		t.Errorf("the log:\n%s", logs.String())
 	}
-	rec = ta.do("POST", "/admin/lineups/copy", lineupForm(csrf, "", "name", "Kids"), c, hx...)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another lineup has that name") {
+	rec = ta.do("POST", "/admin/lineups/new", lineupForm(csrf, "", copyForm...), c, hx...)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another playlist has that name") ||
+		!strings.Contains(rec.Body.String(), `name="name" maxlength="50" value="Kids"`) {
 		t.Errorf("a second Kids: status %d", rec.Code)
 	}
 
@@ -101,10 +104,14 @@ func TestLineupsOnTheLiveTVPage(t *testing.T) {
 		t.Errorf("the API, a lineup that does not exist: status %d", rec.Code)
 	}
 
-	// Rename it.
-	rec = ta.do("POST", "/admin/lineups/rename", lineupForm(csrf, back, "name", "Children"), c, hx...)
-	if rec.Code != http.StatusOK || ta.lineupsByName(c)["Children"].ID != kids.ID {
+	// Rename it, on the page of its settings.
+	rec = ta.do("POST", "/admin/lineup/names", lineupForm(csrf, back, "name", "Children", "remove", "", "once", "0", "copies", "name"), c, hx...)
+	if rec.Code != http.StatusOK || ta.lineupsByName(c)["Children"].ID != kids.ID || !strings.Contains(rec.Body.String(), "Settings of Children") {
 		t.Errorf("rename: status %d", rec.Code)
+	}
+	rec = ta.do("POST", "/admin/lineup/names", lineupForm(csrf, back, "name", "Default", "remove", "", "once", "0", "copies", "name"), c, hx...)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another playlist has that name") {
+		t.Errorf("another's name: status %d", rec.Code)
 	}
 
 	// Sam sees it, from the Accounts page: it cannot be removed then.
@@ -114,16 +121,15 @@ func TestLineupsOnTheLiveTVPage(t *testing.T) {
 	}
 	rec = ta.do("POST", fmt.Sprintf("/admin/accounts/%d/lineup", sam.ID), url.Values{"csrf": {csrf}, "lineup": {fmt.Sprint(kids.ID)}}, c, hx...)
 	if a, _ := ta.st.Account(ctx, sam.ID); rec.Code != http.StatusOK || a.LineupID != kids.ID ||
-		!strings.Contains(rec.Body.String(), "Sam sees the lineup Children now") || !strings.Contains(rec.Body.String(), "· sees Children") {
+		!strings.Contains(rec.Body.String(), "Sam has the playlist Children now") || !strings.Contains(rec.Body.String(), "· sees Children") {
 		t.Errorf("Sam's lineup: status %d, %+v", rec.Code, a)
 	}
-	page = ta.do("GET", "/admin/lineup"+in, nil, c).Body.String()
-	if !strings.Contains(page, fmt.Sprintf(`Seen by <a href="/admin/accounts/%d">Sam</a>, through nothing yet.`, sam.ID)) ||
-		strings.Contains(page, "Remove this lineup") {
-		t.Errorf("Kids' page while Sam sees it:\n%s", page)
-	}
+	page = ta.do("GET", "/admin/lineup/names"+in, nil, c).Body.String()
+	mustContain(t, "the settings while Sam has it", page, "Sam sees this one.", `<strong>Sam</strong> <span class="muted">has this one</span>`,
+		`<strong>Household</strong> <span class="muted">has Default now</span>`, "Somebody has this playlist.")
+	mustNotContain(t, "the settings while Sam has it", page, `action="/admin/lineups/remove"`)
 	rec = ta.do("POST", "/admin/lineups/remove", lineupForm(csrf, back), c, hx...)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "An account sees this lineup") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Someone has this playlist") {
 		t.Errorf("removing a lineup that Sam sees: status %d", rec.Code)
 	}
 	// Back to the first, then it goes.
@@ -132,7 +138,7 @@ func TestLineupsOnTheLiveTVPage(t *testing.T) {
 		t.Fatalf("the API, Sam's lineup: status %d, %s", rec.Code, rec.Body)
 	}
 	rec = ta.do("POST", "/admin/lineups/remove", lineupForm(csrf, back), c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Removed the lineup Children") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Deleted the playlist Children") {
 		t.Errorf("remove: status %d", rec.Code)
 	}
 	if _, ok := ta.lineupsByName(c)["Children"]; ok {

@@ -4,8 +4,8 @@ Overscan writes every lineup to one YAML file, and adds the lineups of such a fi
 
 ## Exporting and importing
 
-- *Live TV* → *Lineups* → *Export every lineup* saves `overscan-lineups-<date>.yaml`.
-- *Live TV* → *Lineups* → choose a file → *Import* adds each lineup of the file as a new lineup, and shows the first. It changes no lineup that is there. A lineup whose name another has gets a number after it, such as *Kids (2)*. No account sees the new lineups until one is chosen for it on the *Accounts* page.
+- *Channels* → a playlist's *Settings* → *Save as a file* saves `overscan-lineups-<date>.yaml`, with every lineup: the admin's pages call a lineup a playlist, and its groups categories.
+- *Channels* → a playlist's *Settings* → *Bring in a file* adds each lineup of the file as a new lineup, and shows the first. It changes no lineup that is there. A lineup whose name another has gets a number after it, such as *Kids (2)*. No account sees the new lineups until one is chosen for it on the *Accounts* page.
 - The admin API does both: `GET /api/admin/v1/lineups/file` answers with the file, and `POST /api/admin/v1/lineups/file` imports the file that it is sent ([api/admin.yaml](api/admin.yaml)).
 
 An import is all or nothing: a file with a mistake adds nothing, and the page says what is wrong and where. A server has at most 20 lineups, so a file cannot take it past 20.

@@ -43,13 +43,12 @@ type tabPage struct {
 	Path string
 }
 
-// tabPages are the pages of the tabs that hold several, by tab. Settings
-// lists its own at the side of its pages.
+// tabPages are the pages of the tabs that hold several, by tab. Channels
+// and Settings list theirs at the side of their pages.
 var tabPages = map[string][]tabPage{
-	"channels": {{"lineup", "Live TV", "/admin/lineup"}, {"own", "Made here", "/admin/channels"}},
-	"library":  {{"movies", "Films", "/admin/movies"}, {"series", "Series", "/admin/series"}},
-	"people":   {{"devices", "Devices", "/admin/devices"}, {"accounts", "Accounts", "/admin/accounts"}},
-	"sources":  {{"sources", "Sources", "/admin/sources"}, {"guides", "Guides", "/admin/guides"}, {"logos", "Logos", "/admin/logos"}},
+	"library": {{"movies", "Films", "/admin/movies"}, {"series", "Series", "/admin/series"}},
+	"people":  {{"devices", "Devices", "/admin/devices"}, {"accounts", "Accounts", "/admin/accounts"}},
+	"sources": {{"sources", "Sources", "/admin/sources"}, {"guides", "Guides", "/admin/guides"}, {"logos", "Logos", "/admin/logos"}},
 }
 
 // Tab returns the tab that the view's page belongs to, or nil for a page

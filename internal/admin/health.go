@@ -138,7 +138,7 @@ func (a *Admin) entryHealthForm(w http.ResponseWriter, r *http.Request, s store.
 	}
 	lineup, err := a.lineupID(ctx)
 	if err != nil {
-		a.backupsDone(w, r, s, lv, id, err, "")
+		a.panelDone(w, r, s, lv, panelOpen{entry: id}, err, "")
 		return
 	}
 	e, err := a.store.LineupEntry(ctx, lineup, id)
@@ -147,16 +147,20 @@ func (a *Admin) entryHealthForm(w http.ResponseWriter, r *http.Request, s store.
 		return
 	}
 	if err != nil {
-		a.backupsDone(w, r, s, lv, id, err, "")
+		a.panelDone(w, r, s, lv, panelOpen{entry: id}, err, "")
 		return
 	}
 	held := r.PostFormValue("held") == "1"
 	_, err = a.holdChannel(ctx, e.ChannelID, held)
-	notice := "Hid it until it plays again."
+	notice := "Hid " + e.Name + " until it plays again."
 	if !held {
-		notice = "Showed it again."
+		notice = "Showed " + e.Name + " again."
 	}
-	a.backupsDone(w, r, s, lv, id, err, notice)
+	if r.PostFormValue("from") == "list" {
+		a.lineupDone(w, r, s, err, notice, 0)
+		return
+	}
+	a.panelDone(w, r, s, lv, panelOpen{entry: id}, err, notice)
 }
 
 // stopStream ends a stream from the overview.

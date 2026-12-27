@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"overscan.gureet.ca/internal/rules"
 	"overscan.gureet.ca/internal/store"
 )
 
@@ -44,18 +45,32 @@ func TestLineupOfOwnGroupsInTheAdmin(t *testing.T) {
 	}
 	main := sources[0].ID
 
-	rec := ta.do("POST", "/admin/lineups/new", lineupForm(csrf, "", "name", "Ours", "merge", "guide"), c, hx...)
+	page := ta.do("GET", "/admin/lineups/new", nil, c).Body.String()
+	mustContain(t, "the form", page, `name="start" value="own" checked`, `name="once" value="1" checked`, `name="prefix" value="1" aria`,
+		`<strong>Household</strong> <span class="muted">has Default now</span>`)
+	rec := ta.do("POST", "/admin/lineups/new", lineupForm(csrf, "", "name", "Ours", "start", "own", "once", "1", "prefix", "1"), c, hx...)
 	ours := ta.lineupsByName(c)["Ours"]
-	if rec.Code != http.StatusOK || ours.ID == 0 || !ours.OwnGroups || len(ours.Viewers) != 0 {
+	if rec.Code != http.StatusOK || ours.ID == 0 || !ours.OwnGroups || len(ours.Viewers) != 0 || ours.Rules != 0 {
 		t.Fatalf("new: status %d, %+v\n%s", rec.Code, ours, rec.Body)
 	}
-	mustContain(t, "the new lineup's page", rec.Body.String(), "Made the lineup Ours",
-		"they take nothing yet", "No account sees it yet")
-	if !strings.Contains(logs.String(), `msg="a lineup made in the admin" lineup=Ours own_groups=true merge=guide`) {
+	if ours.Names == nil || !ours.Names.Prefix || ours.Failover == nil || ours.Failover.Copies != rules.ByName {
+		t.Errorf("what it starts with: %+v, %+v", ours.Names, ours.Failover)
+	}
+	mustContain(t, "the new playlist's page", rec.Body.String(), "Made the playlist Ours", "<h1>Categories</h1>", "No categories yet.", "Nobody has this one yet.")
+	if rec.Header().Get("HX-Replace-Url") != fmt.Sprintf("/admin/lineup/groups?lineup=%d", ours.ID) {
+		t.Errorf("the address after making it: %q", rec.Header().Get("HX-Replace-Url"))
+	}
+	if !strings.Contains(logs.String(), `msg="a lineup made in the admin" lineup=Ours own_groups=true merge=none`) {
 		t.Errorf("the log:\n%s", logs.String())
 	}
-	if ours.Rules != 1 {
-		t.Errorf("its merge rule: %d rules", ours.Rules)
+	// Without either, it says nothing of names or copies; and it can take
+	// the place of the one that an account has.
+	ta.do("POST", "/admin/lineups/new", lineupForm(csrf, "", "name", "Plain", "start", "own", "account", fmt.Sprint(store.HouseholdAccount)), c, hx...)
+	if plain := ta.lineupsByName(c)["Plain"]; plain.Names != nil || plain.Failover != nil || len(plain.Viewers) != 1 {
+		t.Errorf("a plain one: %+v", plain)
+	}
+	if err := ta.st.SetAccountLineup(ctx, store.HouseholdAccount, store.DefaultLineupID); err != nil {
+		t.Fatal(err)
 	}
 	in := fmt.Sprintf("?lineup=%d", ours.ID)
 	back := url.Values{"lineup": {fmt.Sprint(ours.ID)}}.Encode()
@@ -75,19 +90,23 @@ func TestLineupOfOwnGroupsInTheAdmin(t *testing.T) {
 	if g.Name != "Picked" {
 		t.Fatalf("the group %+v", g)
 	}
-	page := ta.do("GET", fmt.Sprintf("/admin/lineup/groups/%d/categories%s", g.ID, in), nil, c).Body.String()
+	mustContain(t, "the category's page", rec.Body.String(), "Made the category.", "<h1>Picked</h1>", "This category is empty.", "Add from your sources")
+	page = ta.do("GET", fmt.Sprintf("/admin/lineup/groups/%d/categories%s", g.ID, in), nil, c).Body.String()
 	news, sports := fmt.Sprintf("%d/News", main), fmt.Sprintf("%d/Sports", main)
-	mustContain(t, "the categories' page", page, "What Picked takes", `name="listed" value="`+news+`"`,
-		`name="tick" value="`+sports+`"> <span class="c-source">main</span> <span class="c-name">Sports</span>`, "2 channels")
-	// Saving comes back with the lineup's page, which has none of this
-	// page's parts: htmx must take the whole of it.
-	mustContain(t, "the categories' form", page, `hx-target="main" hx-select="main" hx-swap="outerHTML" class="bring-form"`)
+	mustContain(t, "the categories' page", page, "<h1>Add to Picked</h1>", `name="listed" value="`+news+`"`,
+		`name="tick" value="`+sports+`"> <span><strong>Sports</strong> <span class="muted">from main</span></span>`, "2 channels")
+	// Saving comes back with another page: the page's own target, which
+	// takes the whole of it, must hold for the form.
+	mustContain(t, "the categories' form", page, `<div id="app" class="app at-page" hx-target="#app" hx-select="#app" hx-swap="outerHTML">`,
+		fmt.Sprintf(`hx-post="/admin/lineup/groups/%d/categories" class="bring-form"`, g.ID))
 	gback := url.Values{"lineup": {fmt.Sprint(ours.ID)}, "group": {fmt.Sprint(g.ID)}}.Encode()
 	rec = ta.do("POST", fmt.Sprintf("/admin/lineup/groups/%d/categories", g.ID),
 		lineupForm(csrf, gback, "listed", news, "listed", sports, "tick", news), c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Picked takes 1 category.") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Picked brings in 1 category from your sources.") {
 		t.Fatalf("saving the categories: status %d\n%s", rec.Code, rec.Body)
 	}
+	mustContain(t, "the category's page", rec.Body.String(), `<strong>News</strong> <span class="muted">from main</span>`, "Picked has 2 channels")
+	mustContain(t, "every category", ta.do("GET", "/admin/lineup/groups"+in, nil, c).Body.String(), "News from main", ">Picked</a>")
 	if got := []string{plural(1, "category"), plural(2, "category"), plural(2, "day"), plural(0, "channel")}; !slices.Equal(got,
 		[]string{"category", "categories", "days", "channels"}) {
 		t.Errorf("plurals: %q", got)
@@ -176,13 +195,15 @@ func (ta *testAdmin) groupsIn(c *http.Cookie, query string) map[string]apiGroup 
 	return out
 }
 
-// A lineup's pages say which accounts see it, and through what.
+// A playlist's pages say who has it, and on what.
 func TestLineupSeenBy(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, _ := ta.withLineup()
 	ctx := context.Background()
 	page := ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "the lineup page", page, `Seen by <a href="/admin/accounts/1">Household</a>, through nothing yet.`)
+	mustContain(t, "the side", page, "Household sees this one.")
+	page = ta.do("GET", "/admin/lineup/names", nil, c).Body.String()
+	mustContain(t, "the settings", page, `<strong>Household</strong> <span class="muted">has this one</span>`)
 	for _, mac := range []string{"00:1A:79:00:00:01", "00:1A:79:00:00:02", "00:1A:79:00:00:03"} {
 		if _, err := ta.st.ApproveDevice(ctx, mac, store.HouseholdAccount, ""); err != nil {
 			t.Fatal(err)
@@ -206,14 +227,13 @@ func TestLineupSeenBy(t *testing.T) {
 	if err := ta.st.SetAccountLogin(ctx, store.HouseholdAccount, "family", "x"); err != nil {
 		t.Fatal(err)
 	}
-	page = ta.do("GET", "/admin/lineup/rules", nil, c).Body.String()
-	mustContain(t, "the rules page, outputs off", page, `Household</a>, through 1 box and 2 Stalker clients.`)
+	page = ta.do("GET", "/admin/lineup/names", nil, c).Body.String()
+	mustContain(t, "the settings, outputs off", page, "has this one, with 1 box and 2 TV apps</span>")
 	if err := ta.st.SetOutputs(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	page = ta.do("GET", "/admin/lineup", nil, c).Body.String()
-	mustContain(t, "the lineup page, outputs on", page,
-		`Household</a>, through 1 box, 2 Stalker clients, its playlist and guide and its Xtream login.`)
+	page = ta.do("GET", "/admin/lineup/names", nil, c).Body.String()
+	mustContain(t, "the settings, outputs on", page, "has this one, with 1 box, 2 TV apps, a playlist address and an Xtream login</span>")
 	l := ta.lineupsByName(c)["Default"]
 	if len(l.Viewers) != 1 || l.Viewers[0] != (apiViewer{AccountID: 1, Account: "Household", Boxes: 1, StalkerClients: 2,
 		Playlist: true, XtreamLogin: true}) {

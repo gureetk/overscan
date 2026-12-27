@@ -106,7 +106,7 @@
     <div class="wide"><dt>Short name</dt><dd>
       <form method="post" action="/admin/sources/{{.S.ID}}/short-name" hx-post="/admin/sources/{{.S.ID}}/short-name" hx-target="#sources-main" hx-select="#sources-main" hx-swap="outerHTML" class="inline-form">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <input name="short_name" maxlength="20" size="12" value="{{.S.ShortName}}" placeholder="{{.S.Name}}" aria-label="Short name of {{.S.Name}}" title="Live TV's groups can put it before the names of the source's channels">
+        <input name="short_name" maxlength="20" size="12" value="{{.S.ShortName}}" placeholder="{{.S.Name}}" aria-label="Short name of {{.S.Name}}" title="A playlist's categories can put it before the names of the source's channels">
         <button type="submit" class="small">Save</button>
       </form>
     </dd></div>
@@ -169,7 +169,7 @@
   </fieldset>
   {{- if and $f.ID (or (eq $f.SavedType "m3u") (eq $f.SavedType "xtream") (eq $f.SavedType "stalker"))}}
   <p class="hint for-channels">A change of type keeps the channels, and your changes to them, that both kinds list.</p>
-  <p class="hint for-library">A media server or a folder has no channels: this source's channels would leave the lineup.</p>
+  <p class="hint for-library">A media server or a folder has no channels: this source's channels would leave your playlists.</p>
   {{- end}}
 
   <div class="form-grid">
@@ -356,7 +356,7 @@
         <option value="playlist"{{if eq $f.Settings.Numbers "playlist"}} selected{{end}}>In the source's order: 1, 2, 3 and on</option>
         <option value="provider"{{if eq $f.Settings.Numbers "provider"}} selected{{end}}>The source's own numbers, where it gives any</option>
       </select>
-      {{- if $f.ID}}<p class="hint">Changing it numbers the source's channels again. Numbers that you set in the lineup stay.</p>{{end}}
+      {{- if $f.ID}}<p class="hint">Changing it numbers the source's channels again. Numbers that you set in a playlist stay.</p>{{end}}
     </div>
 
     <div class="field for-channels">

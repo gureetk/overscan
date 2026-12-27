@@ -417,7 +417,10 @@ type LineupEntry struct {
 type EntryQuery struct {
 	Group    *int64 // only the entries in this group (0: in none); nil for all
 	NotGroup *int64 // only the entries in other groups than this, or in none
-	Text     string // only the entries whose name holds this, whatever its case and accents
+	// Text is a part of the names of the entries, whatever its case and
+	// accents, or, if it is a number, what their own numbers start with.
+	Text string
+	List EntryList // only the entries of this list; "" for all
 	// Untaken adds the entries that a lineup of its own groups does not
 	// hold (D136).
 	Untaken bool
@@ -430,7 +433,11 @@ type EntryQuery struct {
 // of disabled sources are left out, and so are those that a lineup of its
 // own groups does not hold (D136), unless the query asks for them.
 func (s *Store) LineupEntries(ctx context.Context, lineupID int64, q EntryQuery) ([]LineupEntry, int, error) {
-	where := " WHERE e.lineup_id = ? AND s.enabled = 1"
+	from, cond, err := entryList(q.List)
+	if err != nil {
+		return nil, 0, fmt.Errorf("store: entries of lineup %d: %w", lineupID, err)
+	}
+	where := " WHERE e.lineup_id = ? AND s.enabled = 1 AND " + cond
 	if !q.Untaken {
 		where += " AND " + takenEntry
 	}
@@ -444,18 +451,23 @@ func (s *Store) LineupEntries(ctx context.Context, lineupID int64, q EntryQuery)
 		args = append(args, *q.NotGroup)
 	}
 	if q.Text != "" {
-		where += ` AND fold_name(` + entryName + `) LIKE ? ESCAPE '\'`
+		name := `fold_name(` + entryName + `) LIKE ? ESCAPE '\'`
 		args = append(args, likeText(q.Text))
+		if isNumber(q.Text) {
+			name = "(" + name + ` OR CAST(e.number AS TEXT) LIKE ? || '%')`
+			args = append(args, q.Text)
+		}
+		where += " AND " + name
 	}
 	var total int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*)"+lineupEntryJoins+where, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*)"+from+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("store: entries of lineup %d: %w", lineupID, err)
 	}
 	limit := q.Limit
 	if limit <= 0 {
 		limit = -1
 	}
-	rows, err := s.db.QueryContext(ctx, entrySelect+lineupEntryJoins+where+`
+	rows, err := s.db.QueryContext(ctx, entrySelect+from+where+`
 		ORDER BY e.number IS NULL, e.number, `+entryName+`, e.id
 		LIMIT ? OFFSET ?`, append(args, limit, max(q.Offset, 0))...)
 	if err != nil {
@@ -488,6 +500,9 @@ func (s *Store) LineupEntry(ctx context.Context, lineupID, entryID int64) (Lineu
 	return e, nil
 }
 
+// The joins that look for what an entry is a copy of are CROSS JOINs, which
+// SQLite takes in the order written: by the few rows of the channel's, not
+// by every entry of the lineup.
 const entrySelect = `
 		SELECT e.id, c.id, c.source_id, s.name, COALESCE(e.number, 0), e.pinned, ` + entryName + `, c.name,
 			e.name IS NOT NULL, COALESCE(g.id, 0), COALESCE(g.name, ''), e.group_id IS NOT NULL, COALESCE(k.name, ''),
@@ -501,7 +516,7 @@ const entrySelect = `
 			COALESCE(e.rule_guide_shift, 0), (SELECT count(*) FROM lineup_entry_backups WHERE entry_id = e.id),
 			(SELECT count(*) FROM lineup_entry_rule_backups WHERE entry_id = e.id),
 			COALESCE((SELECT COALESCE(m.name, m.rule_name, mc.name)
-				FROM lineup_entry_rule_backups rb JOIN lineup_entries m ON m.id = rb.entry_id JOIN channels mc ON mc.id = m.channel_id
+				FROM lineup_entry_rule_backups rb CROSS JOIN lineup_entries m ON m.id = rb.entry_id CROSS JOIN channels mc ON mc.id = m.channel_id
 				WHERE rb.channel_id = e.channel_id AND m.lineup_id = e.lineup_id LIMIT 1), ''),
 			` + leftOutSQL + `, NOT ` + takenEntry + `, c.transcode, g.transcode, ` + liveTranscodeSQL + `, ` + healthColumns
 

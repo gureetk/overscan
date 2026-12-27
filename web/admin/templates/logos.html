@@ -15,7 +15,7 @@
 {{- if .Places}}
 <section class="card" aria-labelledby="countries-title">
   <h2 id="countries-title">Countries</h2>
-  <p class="hint">Channels of the same name in two countries often have different logos. So where nothing says which country a channel is from, not its name, its group or its guide ID, it gets a logo by its name alone only from the countries that you tick here. Tick those that your channels come from.</p>
+  <p class="hint">Channels of the same name in two countries often have different logos. So where nothing says which country a channel is from, not its name, its category or its guide ID, it gets a logo by its name alone only from the countries that you tick here. Tick those that your channels come from.</p>
   <form method="post" action="/admin/logos/packs/{{.ID}}/countries" hx-post="/admin/logos/packs/{{.ID}}/countries" hx-target="#logos-main" hx-select="#logos-main" hx-swap="outerHTML" class="bring-form">
     <input type="hidden" name="csrf" value="{{$.Session.CSRFToken}}">
     <div class="bring-tools">
@@ -63,7 +63,7 @@
     </fieldset>
     <p class="hint">A channel that has no logo of the first kind, or one that does not load, takes the next.</p>
     <label class="check"><input type="checkbox" name="placeholders" value="1"{{if $d.Placeholders}} checked{{end}}> <span>Use a provider's logo last when 10 or more of its channels share it</span></label>
-    <p class="hint">Such a logo is often a placeholder, which any other logo should replace. Leave this off if groups of your channels really do share a logo. {{$d.SharedLine}}</p>
+    <p class="hint">Such a logo is often a placeholder, which any other logo should replace. Leave this off if several of your channels really do share a logo. {{$d.SharedLine}}</p>
     <div class="form-buttons"><button type="submit" class="primary">Save</button></div>
   </form>
   {{- if $d.Guides}}

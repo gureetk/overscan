@@ -2283,7 +2283,7 @@ paths:
             minimum: 0
         - name: q
           in: query
-          description: Only the channels whose name holds this, whatever its case and accents.
+          description: Only the channels whose name holds this, whatever its case and accents, or whose number starts with it.
           schema:
             type: string
         - name: offset

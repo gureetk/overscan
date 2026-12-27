@@ -291,7 +291,7 @@ func (a *Admin) setGroupTranscode(ctx context.Context, groupID int64, t store.Tr
 	}
 	if err := a.store.SetLineupGroupTranscode(ctx, lineup, groupID, t); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return lineupStoreError(err, "group")
+			return lineupStoreError(err, "category")
 		}
 		return transcodeError(err, t.Profile)
 	}
@@ -395,12 +395,12 @@ func (a *Admin) apiRemoveTranscodeProfile(w http.ResponseWriter, r *http.Request
 func liveTranscodeText(t store.Transcode, describe func(string) string) string {
 	switch {
 	case t.Never:
-		return "Never: every channel goes as its source sends it, whatever a device's profile, unless its group or the channel says otherwise."
+		return "Never: every channel goes as its source sends it, whatever a device's profile, unless its category or the channel says otherwise."
 	case t.Profile != "":
-		return fmt.Sprintf("Always: channels are transcoded with %s (%s) for devices that would get them as their sources send them, unless their group or the channel says otherwise. Devices whose own profile transcodes keep theirs.",
+		return fmt.Sprintf("Always: channels are transcoded with %s (%s) for devices that would get them as their sources send them, unless their category or the channel says otherwise. Devices whose own profile transcodes keep theirs.",
 			t.Profile, describe(t.Profile))
 	}
-	return "As needed: a channel is transcoded only when its device's or account's profile says so, as before, unless its group or the channel says otherwise."
+	return "As needed: a channel is transcoded only when its device's or account's profile says so, as before, unless its category or the channel says otherwise."
 }
 
 // vodTranscodeText says what films' and series' own setting does, for its

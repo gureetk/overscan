@@ -310,7 +310,7 @@ func (a *Admin) moveForm(w http.ResponseWriter, r *http.Request, s store.AdminSe
 
 // moveNotice says what a move did.
 func moveNotice(from string, res store.MoveResult) string {
-	return fmt.Sprintf("Moved %s %s of %s: their entries in every lineup play from the other sources now, with their numbers, names, groups and favourites. "+
+	return fmt.Sprintf("Moved %s %s of %s: their places in every playlist play from the other sources now, with their numbers, names, categories and favourites. "+
 		"%s's other channels stay on it until you delete it.", count(res.Channels), plural(res.Channels, "channel"), from, from)
 }
 

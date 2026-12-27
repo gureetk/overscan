@@ -39,8 +39,8 @@
   <form method="post" action="/admin/accounts/{{$a.ID}}/lineup" hx-post="/admin/accounts/{{$a.ID}}/lineup" hx-trigger="change" hx-target="#accounts-main" hx-select="#accounts-main" hx-swap="outerHTML" class="switch-row with-select">
     <input type="hidden" name="csrf" value="{{$csrf}}">
     <div>
-      <label for="lineup">Lineup</label>
-      <p id="lineup-text">What its devices and players see of live TV. Its favourites stay, for the channels that the lineup has. Lineups are made on the <a href="/admin/lineup">Live TV</a> page.</p>
+      <label for="lineup">Playlist</label>
+      <p id="lineup-text">What its devices and players see of live TV. Its favourites stay, for the channels that the playlist has. Playlists are made in <a href="/admin/lineup">Channels</a>.</p>
       <noscript><button class="small" type="submit">Save</button></noscript>
     </div>
     <select id="lineup" name="lineup" aria-describedby="lineup-text">

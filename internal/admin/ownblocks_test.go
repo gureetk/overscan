@@ -34,8 +34,8 @@ func TestOwnBlocksPages(t *testing.T) {
 		t.Errorf("an order that is none: %d", rec.Code)
 	}
 	body := ta.do("GET", page, nil, c).Body.String()
-	for _, want := range []string{`<option value="shuffled" selected>Shuffled</option>`, "shuffled, every item once before any comes again",
-		"Add a block"} {
+	for _, want := range []string{`<option value="shuffled" selected>Shuffled</option>`, "Shuffled plays everything once before any comes again.",
+		"Add a time of day", "It plays the list above all day."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the channel's page lacks %q", want)
 		}
@@ -65,11 +65,11 @@ func TestOwnBlocksPages(t *testing.T) {
 	}
 
 	body = ta.do("GET", page, nil, c).Body.String()
-	if !strings.Contains(body, "Mornings</a> <span class=\"muted\">· Monday to Friday, 07:00 to 09:00 · 0 picks") {
+	if !strings.Contains(body, `Mornings</a><span class="note">07:00 to 09:00, Monday to Friday</span>`) || !strings.Contains(body, "0 picks") {
 		t.Errorf("the channel's page does not list the block:\n%s", body)
 	}
 	body = ta.do("GET", blockPage+"?q=harb", nil, c).Body.String()
-	for _, want := range []string{"A block of Evening Films: Monday to Friday, from 07:00 to 09:00.",
+	for _, want := range []string{"<h1>Mornings</h1>", "07:00 to 09:00, Monday to Friday. It plays",
 		"with its shows mixed", "It starts once the programme that plays at 07:00 has ended.", "Quiet Harbour (2020)",
 		`action="` + blockPage + `/pick"`} {
 		if !strings.Contains(body, want) {
@@ -98,7 +98,7 @@ func TestOwnBlocksPages(t *testing.T) {
 		t.Fatalf("save: %d %s", rec.Code, rec.Body)
 	}
 	body = ta.do("GET", blockPage, nil, c).Body.String()
-	if !strings.Contains(body, "Saturday and Sunday, from 23:00 to 01:30 the next day") || !strings.Contains(body, "It starts on time.") {
+	if !strings.Contains(body, "23:00 to 01:30 the next day, Saturday and Sunday.") || !strings.Contains(body, "It starts on time.") {
 		t.Errorf("the block's page once saved:\n%s", body)
 	}
 	if rec := ta.do("GET", page+"/blocks/999", nil, c); rec.Code != http.StatusNotFound {

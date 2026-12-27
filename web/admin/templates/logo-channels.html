@@ -36,7 +36,7 @@
     <tbody>
     {{- range $row := $d.Rows}}
       <tr>
-        <td><span class="strong">{{.C.Name}}</span><div class="note">{{if .C.Number}}{{.C.Number}} · {{end}}{{.C.Source}}{{with .C.Match.Category}} · {{.}}{{end}}{{if gt .C.Listed 1}} · in {{.C.Listed}} lineups{{else if $d.Lineups}} · in {{.C.Lineup}}{{end}}</div>
+        <td><span class="strong">{{.C.Name}}</span><div class="note">{{if .C.Number}}{{.C.Number}} · {{end}}{{.C.Source}}{{with .C.Match.Category}} · {{.}}{{end}}{{if gt .C.Listed 1}} · in {{.C.Listed}} playlists{{else if $d.Lineups}} · in {{.C.Lineup}}{{end}}</div>
           {{- if .C.Placeholder}}<div class="note">Shows its provider's logo, which many of its channels share.</div>{{end}}</td>
         <td>
           {{- if eq $d.Show "without"}}
@@ -87,7 +87,7 @@
   {{- end}}
 </section>
 {{- if eq $d.Show "without"}}
-<p class="hint">{{if $d.Packs}}The logos offered have names that are alike. Overscan never uses one by itself, so look before you choose.{{else}}Add a logo pack on the <a href="/admin/logos">Logos</a> page to choose logos from it.{{end}}{{if $d.Lineups}} A choice here goes to every lineup that has the channel, but for those where you set another by hand.{{end}}</p>
+<p class="hint">{{if $d.Packs}}The logos offered have names that are alike. Overscan never uses one by itself, so look before you choose.{{else}}Add a logo pack on the <a href="/admin/logos">Logos</a> page to choose logos from it.{{end}}{{if $d.Lineups}} A choice here goes to every playlist that has the channel, but for those where you set another by hand.{{end}}</p>
 {{- else if eq $d.Show "by_name"}}
 <p class="hint">Nothing says which country these channels are from, so a pack found their logos by their names alone. Choose another logo where one is wrong.</p>
 {{- else}}
@@ -98,7 +98,7 @@
   {{- if $d.Find}}No channel of this list has a name with “{{$d.Find}}”.
   {{- else if eq $d.Show "without"}}Every channel that your devices see has a logo.
   {{- else if eq $d.Show "by_name"}}No logo pack found a channel's logo by its name alone.
-  {{- else}}You have not set a channel's logo by hand. Choose one here, or in a channel's panel on Live TV.{{end}}</p></section>
+  {{- else}}You have not set a channel's logo by hand. Choose one here, or in a channel's panel in Channels.{{end}}</p></section>
 {{- end}}
 </div>
 {{- end}}
@@ -154,8 +154,8 @@
     <input type="hidden" name="csrf" value="{{$d.CSRF}}">
     <input type="hidden" name="back" value="{{$d.Back}}">
     {{- if $d.Several}}
-    <label class="check"><input type="checkbox" name="every" value="1"{{if $d.Every}} checked{{end}}> <span>Change it in every lineup that has this channel</span></label>
-    <p class="hint">A lineup where you set another logo by hand keeps it.</p>
+    <label class="check"><input type="checkbox" name="every" value="1"{{if $d.Every}} checked{{end}}> <span>Change it in every playlist that has this channel</span></label>
+    <p class="hint">A playlist where you set another logo by hand keeps it.</p>
     {{- end}}
     {{- if or $d.Chosen (not $d.None)}}
     <div class="form-buttons">

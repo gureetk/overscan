@@ -241,7 +241,7 @@ For a household (M5):
 A checklist for releases that change the admin, the lineup or sources, with the box set up as above.
 
 - The admin's *Devices* page approves a new box by the code it shows, and the box lists the channels a few seconds later.
-- A group hidden, a channel renamed, a number set and a channel moved to another group on the *Live TV* page show on the box after *Restart Portal*; numbers that were not touched stay as they were.
+- A category hidden, a channel renamed, a number set and a channel moved to another category in *Channels* show on the box after *Restart Portal*; numbers that were not touched stay as they were.
 - After the source is read again (*Read now* on the *Sources* page), every lineup edit is still there.
 - A source's *Test* reports its channels without changing the lineup, and a source turned off takes its channels off the box after *Restart Portal*.
 - While the box plays a channel, *Home* lists it with the box's label, and the entry goes away about a minute after playback stops.

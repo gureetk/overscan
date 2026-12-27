@@ -59,7 +59,7 @@
 {{- if gt .Data.Total (len .Data.Channels)}}
 <p class="hint">The {{len .Data.Channels}} that failed last, of {{count .Data.Total}}.</p>
 {{- end}}
-<p class="hint">Devices do not see a channel hidden until it plays again, in any lineup. It shows again by itself once its stream plays, as another channel's backup or a merged copy; otherwise, until you show it again. A channel that starts once no longer counts as failing.</p>
+<p class="hint">Devices do not see a channel hidden until it plays again, in any playlist. It shows again by itself once its stream plays, as another channel's backup or a merged copy; otherwise, until you show it again. A channel that starts once no longer counts as failing.</p>
 {{- else}}
 <section class="card"><p class="empty">Every channel played the last time someone watched it.</p></section>
 {{- end}}

@@ -69,9 +69,9 @@ func lineupStoreError(err error, what string) error {
 	case errors.Is(err, store.ErrNotFound):
 		return badEdit(http.StatusNotFound, "not_found", "There is no such %s.", what)
 	case errors.Is(err, store.ErrGroupExists):
-		return badEdit(http.StatusConflict, "name_taken", "Another group has that name; to put their channels together, merge the groups.")
+		return badEdit(http.StatusConflict, "name_taken", "Another category has that name; to put their channels together, merge the two.")
 	case errors.Is(err, store.ErrGroupNotEmpty):
-		return badEdit(http.StatusConflict, "group_not_empty", "Only an empty group can be deleted; merge it into another instead.")
+		return badEdit(http.StatusConflict, "group_not_empty", "Only an empty category can be deleted; merge it into another instead.")
 	case errors.Is(err, store.ErrBadNumber):
 		return badEdit(http.StatusBadRequest, "bad_number", "A number runs from 1 to %d.", store.MaxNumber)
 	}
@@ -81,7 +81,7 @@ func lineupStoreError(err error, what string) error {
 // Groups.
 
 func (a *Admin) createGroup(ctx context.Context, name string) (int64, error) {
-	name, err := checkName(name, "group", maxGroupName)
+	name, err := checkName(name, "category", maxGroupName)
 	if err != nil {
 		return 0, err
 	}
@@ -91,14 +91,14 @@ func (a *Admin) createGroup(ctx context.Context, name string) (int64, error) {
 	}
 	id, err := a.store.CreateLineupGroup(ctx, lineup, name)
 	if err != nil {
-		return 0, lineupStoreError(err, "group")
+		return 0, lineupStoreError(err, "category")
 	}
 	a.log.Info("lineup group made", "group", id)
 	return id, nil
 }
 
 func (a *Admin) renameGroup(ctx context.Context, id int64, name string) error {
-	name, err := checkName(name, "group", maxGroupName)
+	name, err := checkName(name, "category", maxGroupName)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func (a *Admin) renameGroup(ctx context.Context, id int64, name string) error {
 	if err != nil {
 		return err
 	}
-	return lineupStoreError(a.store.RenameLineupGroup(ctx, lineup, id, name), "group")
+	return lineupStoreError(a.store.RenameLineupGroup(ctx, lineup, id, name), "category")
 }
 
 func (a *Admin) hideGroup(ctx context.Context, id int64, hidden bool) error {
@@ -114,7 +114,7 @@ func (a *Admin) hideGroup(ctx context.Context, id int64, hidden bool) error {
 	if err != nil {
 		return err
 	}
-	return lineupStoreError(a.store.SetLineupGroupHidden(ctx, lineup, id, hidden), "group")
+	return lineupStoreError(a.store.SetLineupGroupHidden(ctx, lineup, id, hidden), "category")
 }
 
 func (a *Admin) lockGroup(ctx context.Context, id int64, locked bool) error {
@@ -122,7 +122,7 @@ func (a *Admin) lockGroup(ctx context.Context, id int64, locked bool) error {
 	if err != nil {
 		return err
 	}
-	return lineupStoreError(a.store.SetLineupGroupLocked(ctx, lineup, id, locked), "group")
+	return lineupStoreError(a.store.SetLineupGroupLocked(ctx, lineup, id, locked), "category")
 }
 
 func (a *Admin) mergeGroup(ctx context.Context, from, into int64) error {
@@ -131,7 +131,7 @@ func (a *Admin) mergeGroup(ctx context.Context, from, into int64) error {
 		return err
 	}
 	if err := a.store.MergeLineupGroup(ctx, lineup, from, into); err != nil {
-		return lineupStoreError(err, "group")
+		return lineupStoreError(err, "category")
 	}
 	a.log.Info("lineup groups merged", "group", from, "into", into)
 	return nil
@@ -142,7 +142,7 @@ func (a *Admin) deleteGroup(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	return lineupStoreError(a.store.DeleteLineupGroup(ctx, lineup, id), "group")
+	return lineupStoreError(a.store.DeleteLineupGroup(ctx, lineup, id), "category")
 }
 
 func (a *Admin) numberGroup(ctx context.Context, id int64, from int) (int, error) {
@@ -152,7 +152,7 @@ func (a *Admin) numberGroup(ctx context.Context, id int64, from int) (int, error
 	}
 	n, err := a.store.NumberGroupFrom(ctx, lineup, id, from)
 	if err != nil {
-		return 0, lineupStoreError(err, "group")
+		return 0, lineupStoreError(err, "category")
 	}
 	a.log.Info("lineup group numbered", "group", id, "from", from, "channels", n)
 	return n, nil
@@ -163,7 +163,7 @@ func (a *Admin) moveCategory(ctx context.Context, category, group int64) error {
 	if err != nil {
 		return err
 	}
-	return lineupStoreError(a.store.MoveCategory(ctx, lineup, category, group), "category or group")
+	return lineupStoreError(a.store.MoveCategory(ctx, lineup, category, group), "category")
 }
 
 // Channels.
@@ -255,7 +255,7 @@ func (a *Admin) changeEntries(ctx context.Context, ids []int64, ch entryChange) 
 	}
 	if ch.Group != nil {
 		if err := a.store.SetEntriesGroup(ctx, lineup, ids, *ch.Group); err != nil {
-			return lineupStoreError(err, "group")
+			return lineupStoreError(err, "category")
 		}
 	}
 	if ch.Visibility != nil {
@@ -496,7 +496,7 @@ func (a *Admin) writeGroup(w http.ResponseWriter, r *http.Request, status int, i
 			return
 		}
 	}
-	a.editAnswer(w, badEdit(http.StatusNotFound, "not_found", "There is no such group."))
+	a.editAnswer(w, badEdit(http.StatusNotFound, "not_found", "There is no such category."))
 }
 
 func (a *Admin) apiCreateGroup(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {

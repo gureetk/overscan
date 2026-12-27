@@ -23,7 +23,7 @@ func TestCheck(t *testing.T) {
 		{Rule{Action: "rename", Name: "a", Replace: "b"}, "not both"},
 		{Rule{Action: "rename", Replace: "/(/"}, "regular expression"},
 		{Rule{Action: "regroup", Group: "Kids"}, ""},
-		{Rule{Action: "regroup"}, "Name the group"},
+		{Rule{Action: "regroup"}, "Name the category"},
 		{Rule{Action: "renumber", From: 100}, ""},
 		{Rule{Action: "renumber"}, "Number from 1"},
 		{Rule{Action: "renumber", From: MaxNumber + 1}, "Number from 1"},

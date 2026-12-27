@@ -89,7 +89,7 @@ func TestMovePage(t *testing.T) {
 	}
 	// As htmx sends it: the CSRF token in a header.
 	rec = ta.do("POST", path, url.Values{"to": {fmt.Sprint(two)}, "move": {alpha}}, c, append(hx, csrfHeader, csrf)...)
-	mustContain(t, "moved", rec.Body.String(), "Moved 1 channel of main: their entries in every lineup play from the other sources now")
+	mustContain(t, "moved", rec.Body.String(), "Moved 1 channel of main: their places in every playlist play from the other sources now")
 	if !strings.Contains(logs.String(), `msg="channels moved to other sources in the admin" source=main channels=1 entries=1 merged=1`) {
 		t.Errorf("the log: %s", logs.String())
 	}

@@ -859,10 +859,14 @@ const (
 // its own, by a rule (D107) or by its group, for a channel that its source
 // still lists, from an enabled source, not one that its source marks for
 // adults, which the setting says to hide (D86), held by its lineup (D136),
-// and not hidden until its channel plays again (D138).
-const shownEntry = `e.number IS NOT NULL AND COALESCE(e.hidden, e.rule_hidden, g.hidden, 0) = 0
+// and not hidden until its channel plays again (D138). seenEntry is the same
+// but for that last one.
+const (
+	seenEntry = `e.number IS NOT NULL AND COALESCE(e.hidden, e.rule_hidden, g.hidden, 0) = 0
 		AND c.missing_since IS NULL AND s.enabled = 1
-		AND NOT (c.adult = 1 AND ` + adultMarksSQL + ` = '` + AdultHide + `') AND ` + takenEntry + ` AND NOT ` + heldChannel
+		AND NOT (c.adult = 1 AND ` + adultMarksSQL + ` = '` + AdultHide + `') AND ` + takenEntry
+	shownEntry = seenEntry + ` AND NOT ` + heldChannel
+)
 
 // LineupChannels returns what a lineup shows, by number.
 func (s *Store) LineupChannels(ctx context.Context, lineupID int64) ([]LineupChannel, error) {

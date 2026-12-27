@@ -86,7 +86,7 @@ func TestLogosPage(t *testing.T) {
 
 	body := ta.do("GET", "/admin/logos", nil, c).Body.String()
 	mustContain(t, "the empty page", body, `<a href="/admin/logos" aria-current="page">Logos</a>`, "<h1>Logos</h1>",
-		"No logo packs yet.", `name="first" value="provider" checked`, `name="first" value="pack" checked`, "4 channels in your lineups: 4 without a logo, so that devices show the name.")
+		"No logo packs yet.", `name="first" value="provider" checked`, `name="first" value="pack" checked`, "4 channels in your playlists: 4 without a logo, so that devices show the name.")
 
 	// What is no pack is refused, and not kept.
 	for _, tc := range []struct {
@@ -126,7 +126,7 @@ func TestLogosPage(t *testing.T) {
 		t.Fatalf("add: status %d\n%s", code, body)
 	}
 	mustContain(t, "added", body, "Added My logos: it holds 3 logos, and has one for 1 of your channels.", `name="first" value="pack" checked`,
-		"1 channel, by name alone", "3 logos, 1 KB", "1 SVG", "None ticked", "4 channels in your lineups: 1 with a pack&#39;s logo and 3 without a logo",
+		"1 channel, by name alone", "3 logos, 1 KB", "1 SVG", "None ticked", "4 channels in your playlists: 1 with a pack&#39;s logo and 3 without a logo",
 		"1 more channel would find a logo if you ticked France: nothing says which country it is from.")
 	if got := ta.logoOf(c, "Bravo"); !store.IsPackPicture(got) || !strings.HasSuffix(got, "/bravo.png") {
 		t.Errorf("Bravo's logo %q", got)

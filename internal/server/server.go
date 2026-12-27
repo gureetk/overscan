@@ -197,6 +197,7 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 	if svc.Packs != nil {
 		a.UseLogoPacks(svc.Packs, art)
 	}
+	a.UseChannelLogos(artwork.ChannelLogos(svc.Store, art, log))
 	a.UseSupport(svc.Support)
 	adm := a.Handler()
 	amux := mux
