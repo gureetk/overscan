@@ -19,12 +19,14 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	_ "time/tzdata" // devices name their time zones, and a container may lack the system's
 
 	"overscan.gureet.ca/internal/adapters/stalker"
 	"overscan.gureet.ca/internal/admin"
 	"overscan.gureet.ca/internal/artwork"
+	"overscan.gureet.ca/internal/backups"
 	"overscan.gureet.ca/internal/catalog"
 	"overscan.gureet.ca/internal/config"
 	"overscan.gureet.ca/internal/gpu"
@@ -175,7 +177,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		if !readFile {
 			log.Info("no configuration file, using defaults and environment", "path", *configPath)
 		}
-		return serve(ctx, cfg, log, recent)
+		for {
+			code, again := serve(ctx, cfg, log, recent)
+			if !again || ctx.Err() != nil {
+				return code
+			}
+		}
 	}
 	switch command[0] {
 	case "devices":
@@ -206,9 +213,10 @@ func limitMemory(cfg config.Config, log *slog.Logger) {
 	}
 }
 
-// serve runs the server until ctx is done. recent keeps the log's last
-// lines, for the support bundle.
-func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *logging.Recent) int {
+// serve runs the server until ctx is done, or until it has to start again
+// for a backup to take the database's place (D198), which again says. recent
+// keeps the log's last lines, for the support bundle.
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *logging.Recent) (code int, again bool) {
 	log.Info("starting", "version", version)
 	limitMemory(cfg, log)
 
@@ -216,21 +224,21 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	// a new one is private to the service's user.
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		log.Error("cannot create the data directory", "error", err)
-		return 1
+		return 1, false
 	}
 	box, err := loadKey(cfg, log)
 	if err != nil {
 		log.Error("cannot use the key file", "path", cfg.KeyPath(), "error", err)
-		return 1
+		return 1, false
 	}
 	// Migrations run to completion even if a stop signal arrives meanwhile;
 	// the server then shuts straight down.
 	openCtx := context.WithoutCancel(ctx)
 	dbPath := filepath.Join(cfg.DataDir, store.FileName)
-	st, err := store.Open(openCtx, dbPath, log)
+	st, restored, err := store.OpenRestored(openCtx, dbPath, log)
 	if err != nil {
 		log.Error("cannot open the database", "path", dbPath, "error", err)
-		return 1
+		return 1, false
 	}
 	defer func() {
 		if err := st.Close(); err != nil {
@@ -242,7 +250,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	}
 	if err := sealSecrets(openCtx, st, box, log); err != nil {
 		log.Error("cannot seal the stream addresses", "error", err)
-		return 1
+		return 1, false
 	}
 
 	// Sources live in the database (D46); those in the configuration file
@@ -250,12 +258,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 	// now and then on its schedule, and again when its settings change.
 	if err := importSources(openCtx, st, cfg.Sources, log); err != nil {
 		log.Error("cannot import the configuration file's sources", "error", err)
-		return 1
+		return 1, false
 	}
 	sources, err := st.Sources(openCtx)
 	if err != nil {
 		log.Error("cannot read the sources", "error", err)
-		return 1
+		return 1, false
 	}
 	if len(sources) == 0 {
 		log.Info("no sources yet; add one in the admin")
@@ -346,18 +354,31 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, recent *log
 		checks = playcheck.New(bgCtx, filepath.Join(cfg.DataDir, "check"), ffmpegPath, log)
 	}
 
-	code := 0
+	// The database is backed up when the administrator asks and on the
+	// admin's schedule. To put a backup back, the server ends as it does
+	// for a signal, and starts again.
+	serveCtx, stopServing := context.WithCancel(ctx)
+	defer stopServing()
+	var restart atomic.Bool
+	copies := backups.New(st, log, cfg.DataDir, box)
+	copies.UseRestored(restored)
+	copies.UseRestart(func() {
+		restart.Store(true)
+		stopServing()
+	})
+	background.Go(func() { copies.Run(bgCtx) })
+
 	support := admin.Support{Log: recent.Lines, Facts: serverFacts(cfg, ffmpegPath, ffmpegVersion, ffprobePath, ffprobeVersion), Listen: cfg.Listen}
 	svc := server.Services{Store: st, Hub: streams, Sources: refresher, Guides: ownGuides,
-		Support: support, Library: lib, Checks: checks, Recorder: rec, Artwork: art, Packs: packs, Own: own}
-	if err := server.New(cfg, log, version, svc).Run(ctx); err != nil {
+		Support: support, Library: lib, Checks: checks, Recorder: rec, Artwork: art, Packs: packs, Own: own, Backups: copies}
+	if err := server.New(cfg, log, version, svc).Run(serveCtx); err != nil {
 		log.Error("server failed", "error", err)
 		code = 1
 	}
 	stopBackground()
 	background.Wait()
 	log.Info("stopped")
-	return code
+	return code, code == 0 && restart.Load()
 }
 
 // loadKey returns a box for the key in the key file, which it makes at the

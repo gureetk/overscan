@@ -675,6 +675,15 @@ table.list { width: 100%; border-collapse: collapse; }
 .facts-list dt { flex: 0 0 11rem; color: var(--text2); }
 .facts-list dd { flex: 1 1 14rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .facts-list dd.mono { font-family: inherit; }
+.facts-list dd.warn { color: var(--warn); }
+.facts-list + h2, form + .panel.backups { margin-top: 2rem; }
+.settings > .page-head > div:not(:only-child) { flex: 1 1 18rem; }
+.backup-rows { margin: 0; padding: 0; list-style: none; }
+.backup-rows > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+.backup-rows p { margin: 0.125rem 0 0; color: var(--text2); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.says { margin: 0 0 1.5rem; padding-left: 1.25rem; max-width: 44rem; }
+.says li { margin: 0 0 0.375rem; padding-left: 0.25rem; }
+.says li::marker { color: var(--text3); }
 .pin-forms { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.875rem; }
 .pin-forms form { margin: 0; }
 .pin-forms .row-form { flex-wrap: nowrap; }

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"overscan.gureet.ca/internal/backups"
 	"overscan.gureet.ca/internal/config"
 	"overscan.gureet.ca/internal/hub"
 	"overscan.gureet.ca/internal/secrets"
@@ -33,7 +34,8 @@ func newServerWithStore(t *testing.T, cfg config.Config, sources map[int64]hub.S
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := testStore(t)
-	return New(cfg, log, "test", Services{Store: st, Hub: hub.New(st, log, "test", sources)}), st
+	return New(cfg, log, "test", Services{Store: st, Hub: hub.New(st, log, "test", sources),
+		Backups: backups.New(st, log, cfg.DataDir, secrets.NewRandomBox())}), st
 }
 
 // testStore opens a database in a temporary directory.

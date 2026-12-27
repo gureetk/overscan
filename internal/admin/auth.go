@@ -196,10 +196,15 @@ func checkCSRF(r *http.Request, s store.AdminSession) error {
 		}
 		got = r.PostFormValue(csrfField)
 	}
-	if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.CSRFToken)) != 1 {
+	if !sameToken(got, s) {
 		return errNoCSRF
 	}
 	return nil
+}
+
+// sameToken reports whether got is the session's CSRF token.
+func sameToken(got string, s store.AdminSession) bool {
+	return got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.CSRFToken)) == 1
 }
 
 // signInData is what the sign-in page shows.

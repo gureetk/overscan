@@ -16,6 +16,7 @@ import (
 
 	"overscan.gureet.ca/internal/admin"
 	"overscan.gureet.ca/internal/artwork"
+	"overscan.gureet.ca/internal/backups"
 	"overscan.gureet.ca/internal/clientaddr"
 	"overscan.gureet.ca/internal/config"
 	"overscan.gureet.ca/internal/devices"
@@ -99,6 +100,9 @@ type Services struct {
 	// Own keeps the household's own channels laid out (D158); without it,
 	// the admin makes them, but nothing lays them out.
 	Own admin.OwnChannels
+	// Backups makes the database's backups and puts them back (D198);
+	// without it, the admin has none.
+	Backups *backups.Keeper
 }
 
 // stalkerPaths are where Stalker clients look for the portal API (protocol
@@ -196,6 +200,9 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 	}
 	if svc.Packs != nil {
 		a.UseLogoPacks(svc.Packs, art)
+	}
+	if svc.Backups != nil {
+		a.UseBackups(svc.Backups)
 	}
 	a.UseChannelLogos(artwork.ChannelLogos(svc.Store, art, log))
 	a.UseTitlePosters(artwork.TitlePosters(svc.Store, art, log))

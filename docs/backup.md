@@ -13,7 +13,7 @@ Overscan keeps everything it needs in a few files:
 | `/var/lib/overscan/playlists/` and `/var/lib/overscan/guides/` | The playlist files uploaded on *Sources* (D156) and the guides' files uploaded there (D159), each in a folder of its own. They are not in the database's backups: copy the folders apart, or upload the files again after a restore. |
 | `/var/lib/overscan/logo-packs/` | The logo packs uploaded on *Sources* (D184), each in a folder of its own. They are not in the database's backups: copy the folder apart, or after a restore put each pack's file in again on its page, which brings its logos back, those that you chose by hand too. |
 | `/var/lib/overscan/timeshift/` | The timeshift buffers of what boxes watch (D92), while timeshift is on. Nothing to keep: the server empties it as it starts. |
-| `/var/lib/overscan/backups/` | Copies of the database: those that `overscan backup` makes, and those that the server makes itself before an upgrade changes the database's schema, named `before-upgrade-…` (D117), of which it keeps the newest three. |
+| `/var/lib/overscan/backups/` | Copies of the database: those made in the admin and with `overscan backup`, those made on the admin's schedule, named `scheduled-…` (D198), and those that the server makes itself before an upgrade changes the database's schema, named `before-upgrade-…` (D117), or before another copy is put back, named `before-restore-…`. |
 
 The paths are those of an installation with `install.sh`; `data_dir`, `key_file` and `recordings_dir` in the configuration can move them. The commands below are run as root, as in [`install-lxc.md`](install-lxc.md): put `sudo` in front of each where it is installed.
 
@@ -25,7 +25,19 @@ Copy the key file once and keep the copy apart from the database's backups, for 
 
 A backup of the database is only as private as its key: whoever has both can read the sources' logins. Without the key, a restored database keeps everything else, and each source's page in *Sources* asks for its address and login again.
 
-## A copy of the database
+## In the admin
+
+*Settings* → *Backups* does all of it without a command (D198):
+
+- **Back up now** copies the database into the backups folder.
+- **Back up by itself** does so every night, or every Monday, at four by the server's clock, and keeps the last 7 of those, or as many as you choose. It is off until you turn it on. If the server was off at four, it makes the copy when it next runs. *Home* says when one failed.
+- **Download** a copy now and then, to keep it on another machine: the folder is on the same disk as the database.
+- **Go back to it** shows what a copy holds, and then puts it in the database's place: Overscan makes a copy of everything as it is, starts again, and asks you to sign in with the password that you had when the copy was made. What is playing stops. If the copy cannot be opened, the database that was there comes back.
+- **Go back to one from a file** takes a copy that you downloaded, from this server or from another.
+
+On another server, put the key file there first, as below, or each source asks for its address and login again.
+
+## With a command
 
     runuser -u overscan -- overscan backup
 
@@ -33,13 +45,15 @@ writes a copy to `/var/lib/overscan/backups/`, named with the date and time in U
 
     runuser -u overscan -- overscan backup /var/lib/overscan/backups/by-hand.db
 
-Copy the backups off the machine now and then. The server cleans up only its own copies, those it makes before an upgrade, named `before-upgrade-…`, of which it keeps the newest three ([upgrading.md](upgrading.md)); it never removes the others.
+Copy the backups off the machine now and then. The server cleans up only its own: the newest three of those made before an upgrade ([upgrading.md](upgrading.md)) and of those made before another was put back stay, and as many of the scheduled ones as you chose. It never removes the others.
 
 ## Proxmox
 
 A backup of the whole container (*Backup* in the container's menu, or a scheduled job under *Datacenter → Backup*) holds the database, the key and the configuration together, in snapshot mode too: the database survives a snapshot as it survives a power cut. Such a backup holds the key with the database, so keep it as private as the provider's login.
 
-## Restoring
+## Restoring by hand
+
+*Settings* → *Backups* puts a copy back while the server runs. Where the server does not start, or on a new machine:
 
 1. Stop the server:
 

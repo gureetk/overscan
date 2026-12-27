@@ -93,7 +93,7 @@ Run Overscan's commands as its user. Debian containers may not have `sudo`; `run
 
 ## Backups
 
-[`backup.md`](backup.md) says what to keep and how to restore it. In short, keep a copy of `/var/lib/overscan/secret.key` apart from everything else, and copy the database now and then:
+[`backup.md`](backup.md) says what to keep and how to restore it. In short, keep a copy of `/var/lib/overscan/secret.key` apart from everything else, and copy the database now and then, on *Settings* → *Backups* in the admin or with a command:
 
     runuser -u overscan -- overscan backup
 

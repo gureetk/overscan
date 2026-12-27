@@ -1,0 +1,13 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{define "content"}}
+<div id="backups-main" class="settings">
+<div class="page-head">
+  <div>
+    <h1>Overscan starts again</h1>
+    <p class="lead">It goes back to the backup of {{.Data.One.Moment}}.</p>
+  </div>
+</div>
+<p class="state-line" role="status" hx-get="/admin/settings/backups/restarted" hx-trigger="every 2s" hx-swap="none">This can take half a minute. Then you sign in again, with the password that you had then.</p>
+<p><a class="button" href="/admin/sign-in?next=/admin/settings/backups">Sign in</a></p>
+</div>
+{{end}}

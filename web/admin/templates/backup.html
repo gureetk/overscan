@@ -1,0 +1,50 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{define "content"}}
+{{- $csrf := .Session.CSRFToken}}{{$d := .Data}}{{$b := .Data.One}}
+<a class="side-back" href="/admin/settings/backups">{{template "i-chevron-left"}}Backups</a>
+<div id="backups-main" class="settings">
+<p class="crumbs"><a href="/admin/settings/backups">Backups</a></p>
+<div class="page-head">
+  <div>
+    <h1>Backup of {{$b.Moment}}</h1>
+    <p class="lead">{{$b.Why}}, {{size $b.Size}}</p>
+  </div>
+</div>
+{{template "alerts" .}}
+{{- if $d.Trouble}}
+<p class="state-line bad">{{$d.Trouble}}</p>
+<div class="row-buttons">
+  {{template "backup-buttons" .}}
+</div>
+{{- else}}
+<dl class="facts-list">
+  <div><dt>It holds</dt><dd>{{$d.Holds}}{{if $d.Older}}. An older version of Overscan made it, and it is brought up to date{{end}}</dd></div>
+  {{- if $d.Facts.Sealed}}
+  <div><dt>Its sources</dt><dd class="warn">{{if eq $d.Facts.Sealed $d.Facts.Sources}}{{if eq $d.Facts.Sources 1}}The source asks{{else}}They all ask{{end}}{{else}}{{$d.Facts.Sealed}} of them ask{{end}} for the address and login again, which were saved with another key file. With that file on this server first, {{if eq $d.Facts.Sealed 1}}it does{{else}}they do{{end}} not.</dd></div>
+  {{- end}}
+</dl>
+<h2>What happens when you go back to it</h2>
+<ul class="says">
+  <li>Everything that you changed since then is lost: channels, people, boxes and settings.</li>
+  <li>Overscan starts again, which stops what is playing. It can take half a minute.</li>
+  <li>You sign in again, with the password that you had then.</li>
+  <li>Everything as it is now goes into a backup of its own first, so you can come back.</li>
+</ul>
+<div class="row-buttons">
+  <form method="post" action="{{$b.URL}}/restore" hx-post="{{$b.URL}}/restore" hx-target="#backups-main" hx-select="#backups-main" hx-swap="outerHTML" hx-disabled-elt="find button">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <button type="submit" class="primary">Go back to this backup</button>
+  </form>
+  {{template "backup-buttons" .}}
+</div>
+{{- end}}
+</div>
+{{end}}
+
+{{define "backup-buttons"}}
+  <a class="button" href="{{.Data.One.URL}}/download" download>{{template "i-download"}}Download</a>
+  <form method="post" action="{{.Data.One.URL}}/delete" hx-post="{{.Data.One.URL}}/delete" hx-target="#backups-main" hx-select="#backups-main" hx-swap="outerHTML" hx-replace-url="/admin/settings/backups" hx-confirm="Delete this backup? Nothing brings it back.">
+    <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+    <button type="submit" class="quiet danger">Delete</button>
+  </form>
+{{end}}

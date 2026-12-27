@@ -10,7 +10,6 @@
 {{- else if eq .Page "tv"}}{{template "on-tv" .}}
 {{- else if eq .Page "details"}}{{template "details" .}}
 {{- else if eq .Page "server"}}{{template "server" .}}
-{{- else if eq .Page "backups"}}{{template "backups" .}}
 {{- else if eq .Page "sign-in"}}{{template "sign-in-page" .}}
 {{- else if eq .Page "help"}}{{template "help" .}}
 {{- end}}
@@ -241,17 +240,6 @@
   <div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>
   {{- end}}
 </dl>
-{{end}}
-
-{{define "backups"}}
-<div class="page-head"><div>
-  <h1>Backups</h1>
-  <p class="lead">A backup holds your sources, channels, people and settings. Recordings and films are not in it.</p>
-</div></div>
-{{template "alerts" .}}
-<p>Overscan keeps everything in one database. As the user that runs Overscan, this writes a copy of it to the backups folder in the data directory, even while the server runs:</p>
-<pre>overscan backup</pre>
-<p class="hint">On an installation from install.sh, that is <code>runuser -u overscan -- overscan backup</code>. Keep a copy of the key file apart from the backups: whoever has both can read the sources' logins. The backup guide in Overscan's docs says how to restore.</p>
 {{end}}
 
 {{define "sign-in-page"}}
