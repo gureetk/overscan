@@ -33,6 +33,7 @@ type channelsSide struct {
 // The pages that the side knows about.
 const (
 	sideList       = "list"
+	sideGuide      = "guide"      // the TV guide
 	sideCategories = "categories" // what a category brings in, and its names
 	sideRules      = "rules"
 	sideSettings   = "settings" // the playlist's settings
@@ -100,6 +101,9 @@ type sideLink struct {
 // linkTo returns the address of a group, or -1 for every channel, in the
 // view that is open: the list, or what a category brings in.
 func (d channelsSide) linkTo(group int64) template.URL {
+	if d.Page == sideGuide {
+		return d.View.GuideURL(group)
+	}
 	if d.Page == sideCategories {
 		if group == -1 {
 			return d.View.GroupsURL()
@@ -114,12 +118,12 @@ func (d channelsSide) linkTo(group int64) template.URL {
 // onGroups says that the page shows every channel or a group, and not a
 // list of what to sort out or a page of its own.
 func (d channelsSide) onGroups() bool {
-	return (d.Page == sideList || d.Page == sideCategories) && d.View.Show == ""
+	return (d.Page == sideList || d.Page == sideGuide || d.Page == sideCategories) && d.View.Show == ""
 }
 
 // AllLink leads to every channel.
 func (d channelsSide) AllLink() sideLink {
-	return sideLink{Name: "All channels", URL: d.linkTo(-1), Count: d.Counts.Shown, Current: d.Page == sideList && d.onGroups() && d.View.Group == nil}
+	return sideLink{Name: "All channels", URL: d.linkTo(-1), Count: d.Counts.Shown, Current: d.Page != sideCategories && d.onGroups() && d.View.Group == nil}
 }
 
 // GroupLinks lead to the categories.
@@ -178,6 +182,8 @@ func (d channelsSide) NewURL() template.URL { return d.View.inLineupURL("/admin/
 // PickURL is where the choice of a playlist goes: the page that is open.
 func (d channelsSide) PickURL() template.URL {
 	switch d.Page {
+	case sideGuide:
+		return "/admin/lineup/guide"
 	case sideCategories:
 		return "/admin/lineup/groups"
 	case sideRules:
@@ -191,15 +197,16 @@ func (d channelsSide) PickURL() template.URL {
 // Ways lists the views of what is open: the channels one below the other,
 // what the categories bring in, and the rules.
 func (d channelsSide) Ways() []sideLink {
-	list, cats := d.View.GroupURL(-1), d.View.GroupsURL()
+	list, guide, cats := d.View.GroupURL(-1), d.View.GuideURL(-1), d.View.GroupsURL()
 	if g := d.View.Group; g != nil {
-		list = d.View.GroupURL(*g)
+		list, guide = d.View.GroupURL(*g), d.View.GuideURL(*g)
 		if *g > 0 {
 			cats = d.View.NamesURL(*g)
 		}
 	}
 	return []sideLink{
 		{Name: "List", URL: list, Current: d.Page == sideList},
+		{Name: "TV guide", URL: guide, Current: d.Page == sideGuide},
 		{Name: "Categories", URL: cats, Current: d.Page == sideCategories},
 		{Name: "Rules", URL: d.View.RulesURL(), Count: d.Current.Rules, Current: d.Page == sideRules},
 	}
@@ -211,6 +218,16 @@ func (lv lineupView) inLineupURL(path string) template.URL {
 		path += "?lineup=" + strconv.FormatInt(lv.Lineup, 10)
 	}
 	return template.URL(path)
+}
+
+// GuideURL returns the address of the TV guide of a group's channels; -1 for
+// all.
+func (lv lineupView) GuideURL(id int64) template.URL {
+	to := lineupView{Lineup: lv.Lineup, Page: 1}
+	if id >= 0 {
+		to.Group = &id
+	}
+	return tvView{lineupView: to}.URL()
 }
 
 // GroupsURL returns the address of the page of what every category brings

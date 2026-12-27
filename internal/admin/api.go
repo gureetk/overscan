@@ -89,7 +89,7 @@ func (a *Admin) apiRoutes() []apiRoute {
 		{method: "GET", path: "settings", fn: a.apiSettings},
 		{method: "PATCH", path: "settings", fn: a.apiChangeSettings},
 		{method: "GET", path: "recordings", fn: a.apiRecordings},
-		{method: "POST", path: "recordings", fn: a.apiSchedule},
+		{method: "POST", path: "recordings", fn: a.apiLineupRoute(a.apiSchedule)},
 		{method: "POST", path: "recordings/{id}/cancel", fn: a.apiCancelRecording},
 		{method: "DELETE", path: "recordings/{id}", fn: a.apiDeleteRecording},
 		{method: "GET", path: "lineups", fn: a.apiLineups},

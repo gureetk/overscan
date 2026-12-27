@@ -718,6 +718,31 @@ func scanEntryProgramme(rows *sql.Rows) (int64, Programme, error) {
 	return entryID, p, nil
 }
 
+// GuideReach returns when the last programme starts of those that a lineup
+// shows on the entries given: the zero time if they have none.
+func (s *Store) GuideReach(ctx context.Context, lineupID int64, entryIDs ...int64) (time.Time, error) {
+	if len(entryIDs) == 0 {
+		return time.Time{}, nil
+	}
+	args := []any{lineupID}
+	for _, id := range entryIDs {
+		args = append(args, id)
+	}
+	var last int64
+	err := s.lineupProgrammes(ctx, `SELECT COALESCE(max(p.start + `+guideShiftSQL+`), 0)`+lineupEntryJoins+programmesMarker+`
+		WHERE e.lineup_id = ? AND `+shownEntry+` AND e.id IN (?`+strings.Repeat(", ?", len(entryIDs)-1)+`)`, args,
+		func(rows *sql.Rows) error {
+			var at int64
+			err := rows.Scan(&at)
+			last = max(last, at)
+			return err
+		})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: how far the guide of lineup %d goes: %w", lineupID, err)
+	}
+	return timeOrZero(last), nil
+}
+
 // LineupProgrammes returns, by lineup entry, the programmes of every channel
 // that a lineup shows, or of the entries given, that end after from and
 // start before to, by start time. Entries without any are left out.

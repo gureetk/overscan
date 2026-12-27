@@ -100,11 +100,27 @@ func (t timeline) place(start, stop time.Time, title string) (s show, ok bool) {
 	return s, true
 }
 
+// after puts a programme after the one before it, which ends at the slot
+// end, since a guide can have two that overlap, and then says where this
+// one ends; ok is false if nothing of it is left to show.
+func (s *show) after(end *int) (ok bool) {
+	if over := *end - s.At; over > 0 {
+		s.At += over
+		s.For -= over
+	}
+	if s.For <= 0 {
+		return false
+	}
+	*end = s.At + s.For
+	return true
+}
+
 // programmes puts a channel's programmes on the timeline.
 func (t timeline) programmes(ps []store.Programme) []show {
 	var out []show
+	end := 0
 	for _, p := range ps {
-		if s, ok := t.place(p.Start, p.Stop, p.Title); ok {
+		if s, ok := t.place(p.Start, p.Stop, p.Title); ok && s.after(&end) {
 			out = append(out, s)
 		}
 	}

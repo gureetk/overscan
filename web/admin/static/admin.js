@@ -4,7 +4,8 @@
 // category shown, marking the channel open in the panel, keeping the side
 // where it was scrolled to, copying an address, closing menus and keeping
 // them on the screen, keeping what is open while a page asks for itself
-// again, and choosing on a phone what a page shows.
+// again, choosing on a phone what a page shows, and putting what the TV
+// guide says of a programme by it.
 // Listeners sit on the document, so they keep working when htmx replaces
 // part of a page.
 "use strict";
@@ -151,7 +152,13 @@ keepScroll(true);
 // the focus, and what is open in it stays open.
 document.addEventListener("htmx:beforeRequest", (e) => {
   const at = document.activeElement;
-  if (e.detail.elt.hasAttribute("data-poll") && e.detail.elt.contains(at) && at.matches("select, input")) {
+  const part = e.detail.elt;
+  if (!part.hasAttribute("data-poll")) {
+    return;
+  }
+  // The TV guide waits while anything in it has the focus or is open.
+  const busy = part.id === "tv-guide" ? part.contains(at) || part.querySelector(".programme") : part.contains(at) && at.matches("select, input");
+  if (busy) {
     e.preventDefault();
   }
 });
@@ -385,3 +392,58 @@ window.addEventListener("resize", placeSoon);
 document.addEventListener("scroll", placeSoon, { capture: true, passive: true });
 document.addEventListener("htmx:afterSettle", placeSoon);
 placeOpenMenus();
+
+// What the TV guide says of a programme stands by it: under it, or over it
+// where the window ends, and within the guide's sides. It takes the focus as
+// it opens; Escape closes it and gives the focus back. On a phone the styles
+// keep it at the bottom.
+function placeProgramme() {
+  const card = document.querySelector(".programme");
+  const by = card && document.querySelector(card.dataset.by);
+  if (!by) {
+    return;
+  }
+  card.removeAttribute("style");
+  if (matchMedia("(max-width: 58rem)").matches) {
+    return;
+  }
+  const guide = card.closest(".tv-guide");
+  card.style.position = "absolute";
+  card.style.right = "auto";
+  card.style.bottom = "auto";
+  const g = guide.getBoundingClientRect();
+  const b = by.getBoundingClientRect();
+  const width = card.offsetWidth;
+  const height = card.offsetHeight;
+  const left = Math.max(0, Math.min(b.left - g.left, g.width - width));
+  const below = document.documentElement.clientHeight - b.bottom;
+  const over = below < height + menuEdge && b.top > below;
+  card.style.left = `${Math.round(left)}px`;
+  card.style.top = `${Math.round((over ? b.top - height - menuGap : b.bottom + menuGap) - g.top)}px`;
+}
+document.addEventListener("click", (e) => {
+  const show = e.target.closest(".tv-rows .show");
+  const closing = e.target.closest(".programme [data-close]");
+  if (show || closing) {
+    for (const el of document.querySelectorAll(".tv-rows .picked")) {
+      el.classList.remove("picked");
+    }
+  }
+  show?.classList.add("picked");
+});
+document.addEventListener("htmx:afterSwap", (e) => {
+  placeProgramme();
+  if (e.detail.target?.id === "programme") {
+    document.querySelector(".programme")?.focus({ preventScroll: true });
+  }
+});
+document.addEventListener("keydown", (e) => {
+  const close = e.key === "Escape" && document.querySelector(".programme [data-close]");
+  if (close) {
+    const show = document.querySelector(close.closest(".programme").dataset.by);
+    close.click();
+    show?.focus();
+  }
+});
+window.addEventListener("resize", placeProgramme);
+placeProgramme();
