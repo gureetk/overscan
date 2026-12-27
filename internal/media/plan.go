@@ -26,6 +26,9 @@ type Profile struct {
 	MaxWidth, MaxHeight int
 	// Audio are the sound codecs it plays, as ffmpeg names them.
 	Audio []string
+	// OneTrack says that it cannot choose between the sound tracks of a
+	// stream, which then carries the one that plays first alone.
+	OneTrack bool
 }
 
 // VideoCodec is a video codec that a player plays.
@@ -67,6 +70,24 @@ var Player = Profile{
 	Video: []VideoCodec{{Codec: "h264"}, {Codec: "hevc"}, {Codec: "mpeg1video"}, {Codec: "mpeg2video"}, {Codec: "mpeg4"},
 		{Codec: "vc1"}, {Codec: "wmv3"}, {Codec: "av1"}, {Codec: "vp9"}},
 	Audio: tsAudio,
+}
+
+// Browser returns what a web browser plays by itself, for watching a title
+// in the admin (D201): MP4 with H.264 at 8 bits, or AV1 or VP9 where the
+// file has them, which browsers play far more often than not, and AAC or
+// MP3; and, where the browser says that it plays Matroska, as Chrome and
+// Edge do, such files too, with Opus, Vorbis or FLAC. It plays HEVC on some
+// computers and not on others, and nobody can tell which from here, so HEVC
+// counts as not played. It does not choose between sound tracks.
+func Browser(matroska bool) Profile {
+	p := Profile{Name: "a web browser", Formats: []string{"mov"}, OneTrack: true,
+		Video: []VideoCodec{{Codec: "h264", MaxBitDepth: 8}, {Codec: "av1"}, {Codec: "vp9"}},
+		Audio: []string{"aac", "mp3"}}
+	if matroska {
+		p.Formats = append(p.Formats, "matroska")
+		p.Audio = append(p.Audio, "opus", "vorbis", "flac")
+	}
+	return p
 }
 
 // ProfileFor returns the profile that a device's model starts from, by the
@@ -141,6 +162,9 @@ type Plan struct {
 	// order: the one that plays first, then the others as the file has
 	// them.
 	Tracks []Track
+	// AAC says that the sound tracks that ffmpeg converts become AAC in
+	// stereo, for a player that does not play Dolby Digital.
+	AAC bool
 	// VideoNote, when not "", says that the player may not play the
 	// video, such as "hevc 3840x2160", which Overscan's ffmpeg does not
 	// convert.
@@ -186,7 +210,7 @@ type Track struct {
 	Channels int    // as the file has it, 0 if not known
 	Language string
 	Title    string
-	// Convert says that ffmpeg converts it to Dolby Digital (AC3);
+	// Convert says that ffmpeg converts it, to what SoundCodec names;
 	// otherwise it copies it.
 	Convert bool
 }
@@ -198,7 +222,7 @@ type Track struct {
 // track, converting those the player cannot play. Video that the player
 // cannot play is not converted: the file goes as it is, with a note.
 func Decide(info Info, p Profile) Plan {
-	plan := Plan{Video: -1}
+	plan := Plan{Video: -1, AAC: !p.PlaysAudio("ac3")}
 	video := info.First(Video)
 	if video != nil && !p.PlaysVideo(*video) {
 		plan.VideoNote = video.Describe()
@@ -247,11 +271,16 @@ func soundOrder(info Info) []Stream {
 }
 
 // streamTracks returns the sound tracks of a stream for a player that
-// plays p, at most maxTracks of them, each converted unless the player
+// plays p, at most maxTracks of them, or the first alone for one that
+// cannot choose, each converted unless the player
 // plays it from MPEG-TS.
 func streamTracks(order []Stream, p Profile) []Track {
+	most := maxTracks
+	if p.OneTrack {
+		most = 1
+	}
 	var out []Track
-	for _, t := range order[:min(len(order), maxTracks)] {
+	for _, t := range order[:min(len(order), most)] {
 		out = append(out, Track{
 			Index: t.Index, Codec: t.Codec, Channels: t.Channels, Language: t.Language, Title: t.Title,
 			Convert: !p.PlaysAudio(t.Codec) || !slices.Contains(tsAudio, t.Codec),
@@ -684,10 +713,10 @@ func (p Plan) SeekableTime(offset int64) float64 {
 const tsPacket = 188
 
 // SoundCodec names, as ffmpeg does, what the plan converts sound tracks
-// to: AAC for a transcode with a profile of AAC in stereo (D150), and else
-// Dolby Digital.
+// to: AAC for a transcode with a profile of AAC in stereo (D150) and for a
+// player that does not play Dolby Digital (D201), and else Dolby Digital.
 func (p Plan) SoundCodec() string {
-	if p.Profile.Made && p.Profile.Sound == streamprofile.SoundAAC {
+	if p.AAC || p.Profile.Made && p.Profile.Sound == streamprofile.SoundAAC {
 		return "aac"
 	}
 	return "ac3"
@@ -695,8 +724,8 @@ func (p Plan) SoundCodec() string {
 
 // soundArgs returns, after args, ffmpeg's arguments for a stream's sound
 // tracks and its MPEG-TS output. A track converted by a transcode with a
-// profile of AAC in stereo (D150) is AAC in stereo; others are Dolby
-// Digital.
+// profile of AAC in stereo (D150), or for a player that does not play Dolby
+// Digital (D201), is AAC in stereo; others are Dolby Digital.
 func (p Plan) soundArgs(args []string) []string {
 	aac := p.SoundCodec() == "aac"
 	for i, t := range p.Tracks {

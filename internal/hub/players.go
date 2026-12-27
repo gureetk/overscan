@@ -31,7 +31,7 @@ const PlayerBase int64 = 1 << 40
 type Player struct {
 	ID        int64
 	AccountID int64
-	Output    string // the output it came through, such as "m3u" or "xtream"
+	Output    string // the output it came through, such as "m3u" or "xtream", or WatchOutput
 	Address   string // its IP address
 	Agent     string // its user agent, cut short; "" if it sent none
 	Seen      time.Time
@@ -124,6 +124,9 @@ func cleanAgent(agent string) string {
 // Describe names a player for the admin: its user agent's first word, or
 // "A player", and its address.
 func (p Player) Describe() string {
+	if p.Output == WatchOutput {
+		return "The admin's page at " + p.Address
+	}
 	name := "A player"
 	if f := strings.Fields(p.Agent); len(f) > 0 {
 		name = f[0]

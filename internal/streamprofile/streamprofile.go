@@ -79,6 +79,11 @@ type Profile struct {
 	BufSize       string
 	Level         string
 
+	// KeepVideo is set for a profile that makes the first sound track AAC
+	// in stereo and leaves the picture as its source sends it: BrowserSound
+	// alone, which no one chooses.
+	KeepVideo bool
+
 	// Made is set for a profile that the administrator made (D147), whose
 	// settings follow.
 	Made bool
@@ -111,6 +116,17 @@ var Profiles = []Profile{
 	{Name: "h264-1080p", Label: "H.264, up to 1080p", Width: 1920, Height: 1080, CRF: 21, MaxRate: "6M", BufSize: "12M", Level: "4.1"},
 }
 
+// The profiles through which a web browser gets a channel in the admin
+// (D201), where it cannot play what the source sends. Every browser that
+// plays HLS by itself plays H.264 with AAC.
+var (
+	// BrowserSound keeps the picture, for a channel in H.264 whose sound is
+	// not AAC: it costs the server next to nothing.
+	BrowserSound = Profile{Name: "browser-sound", Label: "The picture as the source sends it, with AAC in stereo", KeepVideo: true}
+	// Browser makes both, at 720p, which is enough for a look at a channel.
+	Browser = Profiles[1]
+)
+
 // Find returns the fixed profile with a name.
 func Find(name string) (Profile, bool) {
 	for _, p := range Profiles {
@@ -122,12 +138,14 @@ func Find(name string) (Profile, bool) {
 }
 
 // Transcodes reports whether the profile makes the stream anew.
-func (p Profile) Transcodes() bool { return p.Width > 0 || p.Made }
+func (p Profile) Transcodes() bool { return p.Width > 0 || p.Made || p.KeepVideo }
 
 // VideoCodec returns the codec that the profile makes, "" for one that does
-// not transcode.
+// not transcode, or that keeps the picture.
 func (p Profile) VideoCodec() string {
 	switch {
+	case p.KeepVideo:
+		return ""
 	case p.Made:
 		return p.Codec
 	case p.Transcodes():
@@ -292,6 +310,19 @@ func (p Profile) crf() int {
 func (p Profile) Args(d streaminfo.Details) []string {
 	if p.Made {
 		return p.madeArgs(d.Progressive())
+	}
+	if p.KeepVideo {
+		return []string{
+			"-hide_banner", "-nostdin", "-nostats", "-loglevel", "warning",
+			"-protocol_whitelist", "pipe",
+			"-fflags", "+genpts",
+			"-analyzeduration", "2000000", "-probesize", "4000000",
+			"-f", "mpegts", "-i", "pipe:0",
+			"-map", "0:v:0?", "-map", "0:a:0?",
+			"-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+			"-max_interleave_delta", "2000000",
+			"-f", "mpegts", "pipe:1",
+		}
 	}
 	deinterlace := "bwdif=deint=interlaced" // a picture of each field
 	if d.Progressive() {

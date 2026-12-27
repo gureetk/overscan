@@ -319,13 +319,16 @@ func (d lineupData) Deletable(g store.LineupGroup) bool {
 
 // entryRow is what a channel's row, or its panel, shows.
 type entryRow struct {
-	E       store.LineupEntry
-	View    lineupView
-	CSRF    string
-	Groups  []store.LineupGroup // by name
-	Home    string              // the group of the entry's category, "" if none
-	Open    bool                // the entry is open in the panel
-	InGroup bool                // the view shows one group, or the channels in none
+	E      store.LineupEntry
+	View   lineupView
+	CSRF   string
+	Groups []store.LineupGroup // by name
+	Home   string              // the group of the entry's category, "" if none
+	Open   bool                // the entry is open in the panel
+	// Watchable is set, for the entry open in the panel, where the admin
+	// can play it in the page (D201).
+	Watchable bool
+	InGroup   bool // the view shows one group, or the channels in none
 
 	// Settings are what holds for the entry's group of names and failover:
 	// its own, or its lineup's (D186).
@@ -794,6 +797,7 @@ func (a *Admin) openEntry(ctx context.Context, d *lineupData) error {
 		!errors.Is(err, store.ErrNotFound) {
 		return err
 	}
+	row.Watchable = a.watchable()
 	d.Open = &row
 	return nil
 }

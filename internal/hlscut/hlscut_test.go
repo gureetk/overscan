@@ -350,6 +350,27 @@ func TestSoundAlone(t *testing.T) {
 }
 
 // TestNotTS gives the cutter bytes that are not MPEG-TS: it cuts nothing.
+// What is left at a stream's end is a segment too, of the pictures that came.
+func TestFlush(t *testing.T) {
+	s := newStream()
+	s.video(900_000, 5, 50, true)
+	b := s.b.Bytes()
+	var got []Segment
+	c := New(2*time.Second, 10*time.Second, func(s Segment) { got = append(got, s) })
+	c.Flush() // of nothing
+	c.Write(0, b)
+	before := len(got)
+	c.Flush()
+	c.Flush()
+	if before != 2 || len(got) != 3 {
+		t.Fatalf("%d segments, and %d at the end: %v", before, len(got), durations(got))
+	}
+	checkSegments(t, b, got)
+	if last := got[2]; last.Off+last.Len != int64(len(b)) || last.Duration != time.Second {
+		t.Errorf("the last segment ends at %d of %d and lasts %v", last.Off+last.Len, len(b), last.Duration)
+	}
+}
+
 func TestNotTS(t *testing.T) {
 	b := bytes.Repeat([]byte("not a transport stream "), 10000)
 	if segs := cutAll(b, 4*time.Second, 10*time.Second, 1000); len(segs) != 0 {

@@ -180,12 +180,14 @@ func (h *Hub) getFailed(w http.ResponseWriter, s *session, err error) {
 	}
 	var refused *statusError
 	if errors.As(err, &refused) {
+		s.refusal.Store(int32(refused.code))
 		h.log.Warn("a stream's source refused it", s.what(), s.channel, "source", src, "status", refused.status)
 		if w != nil {
 			http.Error(w, "the source answered "+refused.status, http.StatusBadGateway)
 		}
 		return
 	}
+	s.refusal.Store(0)
 	h.log.Warn("cannot reach a stream", s.what(), s.channel, "source", src, "error", err)
 	if w != nil {
 		http.Error(w, "the source cannot be reached", http.StatusBadGateway)

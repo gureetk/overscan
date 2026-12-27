@@ -538,6 +538,20 @@ func TestPlayableMovie(t *testing.T) {
 	if _, err := s.PlayableEpisode(ctx, byName["The Long Field"]); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a film as an episode: %v", err)
 	}
+
+	// The administrator may watch one that devices do not see (D201).
+	if _, err := s.SetTitlesHidden(ctx, []int64{byName["The Long Field"]}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PlayableMovie(ctx, byName["The Long Field"]); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a hidden film, for a device: %v", err)
+	}
+	if p, err := s.WatchableMovie(ctx, byName["The Long Field"]); err != nil || p.Container != "mkv" {
+		t.Errorf("a hidden film, for the administrator: %+v, %v", p, err)
+	}
+	if _, err := s.WatchableEpisode(ctx, byName["The Long Field"]); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a film as an episode, for the administrator: %v", err)
+	}
 }
 
 func TestContinueWatching(t *testing.T) {

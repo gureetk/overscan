@@ -1072,6 +1072,23 @@ const defaultContainer = "mp4"
 // PlayableMovie returns what plays the film with the given title ID, if
 // devices see it.
 func (s *Store) PlayableMovie(ctx context.Context, id int64) (PlayableItem, error) {
+	return s.playableMovie(ctx, id, libraryShown)
+}
+
+// WatchableMovie and WatchableEpisode return what plays a film and an
+// episode for the administrator to watch in the admin (D201), whether or not
+// devices see it, as long as the admin lists it. Otherwise they return
+// ErrNotFound.
+func (s *Store) WatchableMovie(ctx context.Context, id int64) (PlayableItem, error) {
+	return s.playableMovie(ctx, id, libraryListed)
+}
+
+// WatchableEpisode is WatchableMovie for an episode.
+func (s *Store) WatchableEpisode(ctx context.Context, id int64) (PlayableItem, error) {
+	return s.playableEpisode(ctx, id, libraryListed)
+}
+
+func (s *Store) playableMovie(ctx context.Context, id int64, where string) (PlayableItem, error) {
 	p := PlayableItem{Kind: KindMovie, ID: id, TitleID: id}
 	var key, file string
 	var sourceName, sourceType string
@@ -1080,7 +1097,7 @@ func (s *Store) PlayableMovie(ctx context.Context, id int64) (PlayableItem, erro
 		SELECT t.source_id, t.name, t.source_key, t.container, t.file, s.name, s.type,
 			(SELECT secret FROM source_secrets WHERE source_id = s.id), `+titleLocked+`
 		FROM titles t JOIN sources s ON s.id = t.source_id
-		WHERE t.id = ? AND t.kind = ? AND `+libraryShown, id, KindMovie).Scan(
+		WHERE t.id = ? AND t.kind = ? AND `+where, id, KindMovie).Scan(
 		&p.SourceID, &p.Name, &key, &p.Container, &file, &sourceName, &sourceType, &sealed, &p.Locked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PlayableItem{}, ErrNotFound
@@ -1098,6 +1115,10 @@ func (s *Store) PlayableMovie(ctx context.Context, id int64) (PlayableItem, erro
 // PlayableEpisode returns what plays the episode with the given ID, if
 // devices see it and its series.
 func (s *Store) PlayableEpisode(ctx context.Context, id int64) (PlayableItem, error) {
+	return s.playableEpisode(ctx, id, libraryShown)
+}
+
+func (s *Store) playableEpisode(ctx context.Context, id int64, where string) (PlayableItem, error) {
 	p := PlayableItem{Kind: KindEpisode, ID: id}
 	var key, file, series string
 	var season, number int
@@ -1107,7 +1128,7 @@ func (s *Store) PlayableEpisode(ctx context.Context, id int64) (PlayableItem, er
 		SELECT t.id, t.source_id, t.name, e.season, e.number, e.source_key, e.container, e.file, s.name, s.type,
 			(SELECT secret FROM source_secrets WHERE source_id = s.id), `+titleLocked+`
 		FROM episodes e JOIN titles t ON t.id = e.title_id JOIN sources s ON s.id = t.source_id
-		WHERE e.id = ? AND e.missing_since IS NULL AND `+libraryShown, id).Scan(
+		WHERE e.id = ? AND e.missing_since IS NULL AND `+where, id).Scan(
 		&p.TitleID, &p.SourceID, &series, &season, &number, &key, &p.Container, &file, &sourceName, &sourceType,
 		&sealed, &p.Locked)
 	if errors.Is(err, sql.ErrNoRows) {

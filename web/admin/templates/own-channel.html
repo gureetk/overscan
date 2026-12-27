@@ -16,6 +16,10 @@
 {{- else}}
 <p class="lead">Nothing is laid out yet: Overscan reads the lengths of its files first, a few at a time. Until then, the channel shows its card.</p>
 {{- end}}
+{{- if $d.Watch}}
+{{template "watch-place" dict "What" "channels" "ID" $d.Watch}}
+{{template "watch-button" dict "What" "channels" "ID" $d.Watch "Class" "" "CSRF" $csrf}}
+{{- end}}
 {{template "alerts" .}}
 {{- if not $d.CanTranscode}}
 <p class="state-line warn">This server converts nothing now, so the channel cannot start. Let it convert at least one stream at once under <a href="/admin/settings/converting">Converting</a>, or give Overscan its graphics card.</p>

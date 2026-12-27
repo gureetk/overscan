@@ -218,6 +218,14 @@ func (b *shift) refused(status int) {
 	b.cond.Broadcast()
 }
 
+// answer returns what the source answered the tuner's latest request, 0
+// until it has.
+func (b *shift) answer() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.status
+}
+
 // isTuning reports whether the tuner's request to the source runs now.
 func (b *shift) isTuning() bool { return b.tunes.Load() }
 

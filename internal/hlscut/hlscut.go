@@ -170,6 +170,17 @@ func (c *Cutter) breakOff() {
 	c.carry, c.aligned = nil, false
 }
 
+// Flush ends the open segment with the last whole packet that came, for a
+// stream that has ended: a film's last segment has no picture after it to
+// end it.
+func (c *Cutter) Flush() {
+	if !c.open {
+		return
+	}
+	c.open = false
+	c.end(c.next-int64(len(c.carry)), max64(c.topPTS-c.startPTS, c.lastDTS-c.startDTS)+c.lastStep)
+}
+
 // packet takes in one packet, at offset off.
 func (c *Cutter) packet(off int64, p mpegts.Packet) {
 	pid := p.PID()

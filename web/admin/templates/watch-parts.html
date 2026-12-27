@@ -1,0 +1,63 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Watch here (D201): the button that plays a channel or a title in the
+     page, the place that the player goes into, and the player. */}}
+
+{{/* The button. .What is "channels" or "titles", .ID the playlist's channel
+     or the title, and .Episodes the episodes of a series, to choose one. */}}
+{{define "watch-button"}}
+{{- $post := print "/admin/watch/" .What "/" .ID}}
+<form class="watch-ask" method="post" action="{{$post}}" hx-post="{{$post}}" hx-target="#watch-{{.What}}-{{.ID}}" hx-select="unset" hx-swap="innerHTML" hx-push-url="false" hx-disabled-elt="find button">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="can" value="">
+  {{- with .Episodes}}
+  <select name="episode" aria-label="Episode">
+    {{- range .}}
+    <optgroup label="{{.Name}}">
+      {{- range .Episodes}}<option value="{{.ID}}">S{{.Season}} E{{.Number}}{{with .Name}}, {{.}}{{end}}</option>{{end}}
+    </optgroup>
+    {{- end}}
+  </select>
+  {{- end}}
+  <button type="submit"{{with .Class}} class="{{.}}"{{end}}>{{template "i-play"}}<span class="idle">Watch here</span><span class="busy">Starting</span></button>
+</form>
+{{- end}}
+
+{{/* The place, which stays as it is while the rest of the page changes. */}}
+{{define "watch-place"}}<div class="watch-place" id="watch-{{.What}}-{{.ID}}" hx-preserve></div>{{end}}
+
+{{define "watch-fragment"}}{{template "watch" .Data}}{{end}}
+
+{{/* The player, or why there is none: . is a watchData. */}}
+{{define "watch"}}
+{{- if .Trouble}}
+<p class="watch-trouble" role="alert">{{.Trouble}}{{if .AtLimit}} <a href="/admin/">Home</a> shows what plays, and can stop it.{{end}}</p>
+{{- else}}
+<section class="watch" data-watch="{{.Key}}" aria-label="{{.Name}}">
+  <video src="{{.Src}}" controls autoplay playsinline></video>
+  <form class="watch-again" method="post" action="{{.Again}}" hx-post="{{.Again}}" hx-target="#{{.Place}}" hx-select="unset" hx-swap="innerHTML" hx-push-url="false">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="can" value="">
+    <input type="hidden" name="stop" value="{{.Key}}">
+    <input type="hidden" name="back" value="{{.Back}}">
+    {{- if .Episode}}<input type="hidden" name="episode" value="{{.Episode}}">{{end}}
+    {{- if .Moves}}
+    <div class="watch-moves">
+      <input type="range" name="from" min="0" max="{{.Duration}}" step="1" value="{{.From}}" data-from="{{.From}}" aria-label="Where it plays from">
+      <span><output>{{.FromText}}</output> of {{.LengthText}}</span>
+      <button type="submit" class="small js-hide">Go there</button>
+    </div>
+    {{- else}}<input type="hidden" name="from" value="{{.From}}" data-from="{{if .List}}{{.From}}{{else}}0{{end}}">{{end}}
+    <p class="watch-over" role="alert" hidden><span>It stopped.</span> <button type="submit" class="small">Play again</button></p>
+  </form>
+  <div class="watch-bar">
+    <form method="post" action="/admin/watch/stop" hx-post="/admin/watch/stop" hx-target="#{{.Place}}" hx-select="unset" hx-swap="innerHTML" hx-push-url="false">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="stop" value="{{.Key}}">
+      <input type="hidden" name="back" value="{{.Back}}">
+      <button type="submit">{{template "i-stop"}}Stop</button>
+    </form>
+    <p>{{.UsesText}}{{with .ConvertText}}<span class="note">{{.}}{{if $.Unconverted}} <a href="/admin/settings/converting">Converting</a> sets what this server converts.{{end}}</span>{{end}}</p>
+  </div>
+</section>
+{{- end}}
+{{end}}

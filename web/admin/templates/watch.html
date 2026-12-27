@@ -1,0 +1,9 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* What plays in the admin's page, for a browser without a script. */}}
+{{define "content"}}
+{{- with .Data}}
+{{- if .Back}}<p class="crumbs"><a href="{{.Back}}">Back</a></p>{{end}}
+<h1>{{or .Name "Watch here"}}</h1>
+<div class="watch-place" id="{{.Place}}">{{template "watch" .}}</div>
+{{- end}}
+{{end}}

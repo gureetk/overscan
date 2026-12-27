@@ -308,3 +308,42 @@ func TestPlayableEntry(t *testing.T) {
 		t.Errorf("unknown entry: %v", err)
 	}
 }
+
+// TestWatchableEntry finds what the administrator may watch in the admin's
+// page: channels that devices do not see too, unless their source is off
+// (D201).
+func TestWatchableEntry(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	ids := addSources(t, s, testSource("one", 1, NumbersProvider))
+	at := time.Date(2026, 11, 13, 3, 0, 0, 0, time.UTC)
+	if _, err := s.ApplyCatalog(ctx, ids["one"], []CatalogChannel{{IdentityKey: "a", Name: "Alpha", StreamURL: "http://streams.example/a"}}, at); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := s.LineupChannels(ctx, DefaultLineupID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha := cs[0].EntryID
+	if got, err := s.EntryOfChannel(ctx, DefaultLineupID, cs[0].ChannelID); err != nil || got != alpha {
+		t.Errorf("its entry: %d, %v", got, err)
+	}
+	if _, err := s.EntryOfChannel(ctx, DefaultLineupID, 9999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the entry of a channel that is not there: %v", err)
+	}
+	if err := s.SetChannelsHeld(ctx, []int64{cs[0].ChannelID}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PlayableEntry(ctx, alpha); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a held channel, for a device: %v", err)
+	}
+	if p, err := s.WatchableEntry(ctx, alpha); err != nil || p.Name != "Alpha" || p.StreamURL != "http://streams.example/a" {
+		t.Errorf("a held channel, for the administrator: %+v, %v", p, err)
+	}
+	if err := s.SetSourceEnabled(ctx, ids["one"], false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.WatchableEntry(ctx, alpha); !errors.Is(err, ErrNotFound) {
+		t.Errorf("with its source off: %v", err)
+	}
+}

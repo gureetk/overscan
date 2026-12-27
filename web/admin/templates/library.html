@@ -122,6 +122,7 @@
 {{- $p := .}}
 {{- $post := print .View.Path "/titles"}}
 <aside id="title-panel" class="drawer title-panel" aria-labelledby="panel-title">
+  {{- if .Watchable}}{{template "watch-place" dict "What" "titles" "ID" .ID}}{{end}}
   <div class="drawer-part title-head">
     {{template "poster-picture" (dict "Path" .PosterPath "Kind" .Kind)}}
     <div>
@@ -132,8 +133,12 @@
       {{- with .Facts}}<p class="next">{{.}}</p>{{end}}
       {{- if .Hidden}}<p class="next">Hidden from TVs</p>
       {{- else if .Shelf}}{{if .Shelf.Hidden}}<p class="next">Its shelf is hidden from TVs</p>{{end}}{{end}}
+      {{- if and .Watchable (not .Parts)}}{{template "watch-button" dict "What" "titles" "ID" .ID "Class" "" "CSRF" .CSRF}}{{end}}
     </div>
   </div>
+  {{- if and .Watchable .Parts}}
+  <div class="drawer-part">{{template "watch-button" dict "What" "titles" "ID" .ID "Episodes" .Parts "Class" "" "CSRF" .CSRF}}</div>
+  {{- end}}
   {{- if .Error}}<div class="drawer-part"><p class="alert error" role="alert">{{.Error}}</p></div>{{end}}
   {{- if .Notice}}<div class="drawer-part"><p class="alert notice" role="status">{{.Notice}}</p></div>{{end}}
   {{- with .Plot}}

@@ -4,8 +4,8 @@
 // category shown, marking the channel open in the panel, keeping the side
 // where it was scrolled to, copying an address, closing menus and keeping
 // them on the screen, keeping what is open while a page asks for itself
-// again, choosing on a phone what a page shows, and putting what the TV
-// guide says of a programme by it.
+// again, choosing on a phone what a page shows, putting what the TV guide
+// says of a programme by it, and minding what plays in the page.
 // Listeners sit on the document, so they keep working when htmx replaces
 // part of a page.
 "use strict";
@@ -527,5 +527,178 @@ document.addEventListener("htmx:afterSwap", (e) => {
   if (e.detail.target?.id === "search-hits") {
     searchBox.dataset.query = new URLSearchParams(e.detail.pathInfo.finalRequestPath.split("?")[1]).get("q");
     pickHit(searchBox.querySelector(".hit"));
+  }
+});
+
+// What plays in the page (D201). The browser says what it plays by itself;
+// the server hears when the player leaves the page, so that the source's
+// stream is given back at once; and what has stopped can play again.
+const pausedFor = 25000; // for longer, what the server made ahead may be gone
+const slowStart = 12000; // a browser that shows nothing by then may never say so
+let watching = null;
+
+function canPlay() {
+  const video = document.createElement("video");
+  const can = [];
+  if (video.canPlayType("application/vnd.apple.mpegurl")) {
+    can.push("hls");
+  }
+  if (video.canPlayType('video/x-matroska; codecs="avc1.64001f, mp4a.40.2"')) {
+    can.push("matroska");
+  }
+  return can.join(" ") || "neither";
+}
+document.addEventListener("htmx:configRequest", (e) => {
+  if ("can" in e.detail.parameters) {
+    e.detail.parameters.can = canPlay();
+    if (watching) {
+      e.detail.parameters.stop = watching.dataset.watch;
+    }
+  }
+});
+
+function stopWatching(key) {
+  fetch("/admin/watch/stop", {
+    method: "POST",
+    keepalive: true,
+    headers: { ...JSON.parse(document.body.getAttribute("hx-headers")), "HX-Request": "true" },
+    body: new URLSearchParams({ stop: key }),
+  }).catch(() => {});
+}
+// A player that has left the page goes on asking for more until it is told
+// to stop.
+function letGo(player) {
+  const video = player?.querySelector("video");
+  video?.removeAttribute("src");
+  video?.load();
+}
+document.addEventListener("htmx:beforeSwap", (e) => {
+  if (e.detail.pathInfo?.requestPath.startsWith("/admin/watch/")) {
+    letGo(watching);
+    watching = null; // the request has stopped it already
+  }
+});
+document.addEventListener("htmx:afterSettle", () => {
+  const now = document.querySelector(".watch");
+  if (watching && watching !== now && !watching.isConnected) {
+    stopWatching(watching.dataset.watch);
+    letGo(watching);
+  }
+  if (now && now !== watching) {
+    const video = now.querySelector("video");
+    video.focus({ preventScroll: true });
+    setTimeout(() => {
+      if (video.isConnected && video.readyState === 0) {
+        sayOver(video);
+      }
+    }, slowStart);
+  }
+  watching = now;
+});
+document.addEventListener("htmx:afterRequest", (e) => {
+  // It started after the page had gone on to something else.
+  const started = e.detail.target?.isConnected === false && /data-watch="([^"]+)"/.exec(e.detail.xhr.responseText);
+  if (started) {
+    stopWatching(started[1]);
+  }
+});
+window.addEventListener("pagehide", () => {
+  if (watching) {
+    stopWatching(watching.dataset.watch);
+  }
+});
+
+// Where a title is: from where it was asked for, and on from there.
+function watchedTo(video) {
+  const from = video.closest(".watch").querySelector("[name=from]");
+  return Number(from.dataset.from) + video.currentTime;
+}
+function clockOf(seconds) {
+  const n = Math.floor(seconds);
+  const two = (v) => String(v).padStart(2, "0");
+  const minutes = Math.floor(n / 60);
+  return minutes < 60 ? `${minutes}:${two(n % 60)}` : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(n % 60)}`;
+}
+function playAgain(video) {
+  const form = video.closest(".watch").querySelector(".watch-again");
+  form.elements.from.value = watchedTo(video);
+  form.requestSubmit();
+}
+// A media element's events do not bubble, so they are caught on their way
+// down.
+function onVideo(type, does) {
+  document.addEventListener(type, (e) => {
+    if (e.target.matches?.(".watch video")) {
+      does(e.target);
+    }
+  }, true);
+}
+onVideo("timeupdate", (video) => {
+  const from = video.closest(".watch").querySelector("[name=from]");
+  if (from.matches(":active, [data-moving]")) {
+    return;
+  }
+  from.value = watchedTo(video);
+  const said = video.closest(".watch").querySelector("output");
+  if (said) {
+    said.textContent = clockOf(watchedTo(video));
+  }
+});
+function sayOver(video) {
+  const over = video.closest(".watch").querySelector(".watch-over");
+  if (video.currentTime === 0) {
+    over.querySelector("span").textContent = "It did not come, or this browser cannot play it.";
+  }
+  over.hidden = false;
+  video.dataset.over = "";
+  video.pause();
+}
+onVideo("error", sayOver);
+onVideo("playing", (video) => {
+  video.closest(".watch").querySelector(".watch-over").hidden = true;
+});
+// A browser goes on asking for the playlist of a stream that has ended, and
+// says nothing of it, so the page asks too while nothing comes.
+async function lookAfter(video) {
+  const at = video.currentTime;
+  for (;;) {
+    await new Promise((done) => setTimeout(done, 4000));
+    if (!video.isConnected || video.paused || video.currentTime !== at) {
+      break;
+    }
+    const answer = await fetch(video.currentSrc, { cache: "no-store" }).catch(() => null);
+    if (!answer?.ok && video.isConnected) {
+      sayOver(video);
+      break;
+    }
+  }
+  delete video.dataset.waits;
+}
+onVideo("waiting", (video) => {
+  if (!("waits" in video.dataset) && video.currentSrc.endsWith(".m3u8")) {
+    video.dataset.waits = "";
+    lookAfter(video);
+  }
+});
+onVideo("pause", (video) => {
+  video.dataset.paused = Date.now();
+});
+onVideo("play", (video) => {
+  // A title's own file goes on from where it is.
+  const long = video.dataset.paused && Date.now() - video.dataset.paused > pausedFor && video.currentSrc.endsWith(".m3u8");
+  if (long || "over" in video.dataset) {
+    playAgain(video);
+  }
+  delete video.dataset.paused;
+});
+document.addEventListener("input", (e) => {
+  if (e.target.matches(".watch-moves input")) {
+    e.target.dataset.moving = "";
+    e.target.closest(".watch-moves").querySelector("output").textContent = clockOf(e.target.value);
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.matches(".watch-moves input")) {
+    e.target.form.requestSubmit();
   }
 });

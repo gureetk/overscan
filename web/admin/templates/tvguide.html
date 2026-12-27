@@ -70,11 +70,15 @@
   <a class="panel-close" href="{{.View.CloseURL}}" hx-get="{{.View.CloseURL}}" hx-target="#programme" hx-select="#programme" hx-push-url="{{.View.CloseURL}}" aria-label="Close" data-close>{{template "i-close"}}</a>
   <h2 id="programme-title">{{.Title}}</h2>
   <p class="note">{{.When}}, {{.Length}}, on <a href="{{.View.ChannelURL .E.ID}}">{{with .E.Number}}{{.}} {{end}}{{.E.Name}}</a></p>
+  {{- if .Watchable}}
+  {{template "watch-place" dict "What" "channels" "ID" .E.ID}}
+  {{- end}}
   {{- with .SubTitle}}<p class="strong">{{.}}</p>{{end}}
   {{- with .Description}}<p class="plot">{{.}}</p>{{end}}
   {{- with .Category}}<p class="note">{{.}}</p>{{end}}
   {{- with .RecText}}<p class="rec-text">{{.}}</p>{{end}}
   {{- with .Repeat}}<p>{{.Text}}</p>{{end}}
+  {{- if .Watchable}}{{template "watch-button" dict "What" "channels" "ID" .E.ID "Class" "" "CSRF" .CSRF}}{{end}}
   {{- if .ToCome}}
   <div class="row-buttons">
     <form method="post" action="/admin/lineup/guide/calloff" hx-post="/admin/lineup/guide/calloff" hx-target="#app" hx-select="#app"{{if .Begun}} hx-confirm="Stop recording {{.Title}}? What it has recorded so far is kept."{{end}}>
