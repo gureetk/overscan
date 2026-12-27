@@ -173,6 +173,9 @@ func (a *Admin) streamRowsOf(ctx context.Context, devices []store.Device, lineup
 		case s.Player != "":
 			// A player that an output serves, as the account (D103).
 			rows[i].Device, rows[i].Model = s.Player, "A player"
+			if s.AccountID == 0 {
+				rows[i].Model = "Watch here" // in the admin's own page (D201)
+			}
 		case s.DeviceID < 0:
 			// A recording plays as a device of its own (D89).
 			rows[i].Device = "a recording on this server"

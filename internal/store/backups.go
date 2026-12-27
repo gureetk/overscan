@@ -211,6 +211,20 @@ func (s *Store) FindEntry(ctx context.Context, lineupID int64, text string) (int
 	return 0, ErrSeveral
 }
 
+// EntryOfChannel returns the ID of a lineup's entry of a channel, or
+// ErrNotFound if the lineup has none.
+func (s *Store) EntryOfChannel(ctx context.Context, lineupID, channelID int64) (int64, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, "SELECT id FROM lineup_entries WHERE lineup_id = ? AND channel_id = ?", lineupID, channelID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("store: channel %d in lineup %d: %w", channelID, lineupID, err)
+	}
+	return id, nil
+}
+
 // ChannelsWithBackups counts a lineup's entries that have backups, picked
 // by hand or given by its rules (D113).
 func (s *Store) ChannelsWithBackups(ctx context.Context, lineupID int64) (int, error) {

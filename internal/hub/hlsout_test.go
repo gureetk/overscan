@@ -26,10 +26,7 @@ import (
 
 // testFeed returns a feed that no tuner feeds, for its playlist alone.
 func testFeed() *hlsFeed {
-	f := &hlsFeed{}
-	f.cond = sync.NewCond(&f.mu)
-	f.cutter = hlscut.New(hlsMin, hlsMaxTarget, f.add)
-	return f
+	return newFeed("", nil, nil, playerPace)
 }
 
 // mediaOf reads a media playlist: its target duration, its media and

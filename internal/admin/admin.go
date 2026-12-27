@@ -42,6 +42,8 @@ type Admin struct {
 	sources Sources           // reads sources; nil if this server cannot
 	guides  Guides            // reads the guides of the household's own (D139); nil if this server cannot
 	streams Streams           // lists what is playing; nil if none
+	// watching plays in the admin's page (D201); nil if nothing does.
+	watching Watching
 	// hint is what Home last worked out of the channels without a guide.
 	hintMu sync.Mutex
 	hint   guideHint
@@ -204,6 +206,10 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/lineup/channels/{id}/backups", a.page(a.lineupRoute(a.backupsAction)))
 	mux.Handle("POST /admin/lineup/channels/{id}/health", a.page(a.lineupRoute(a.entryHealthForm)))
 	mux.Handle("POST /admin/lineup/channels", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.changeSome))))
+	mux.Handle("POST /admin/watch/channels/{id}", a.page(a.watchChannelForm))
+	mux.Handle("POST /admin/watch/titles/{id}", a.page(a.watchTitleForm))
+	mux.Handle("POST /admin/watch/stop", a.page(a.stopWatchForm))
+	mux.Handle("GET /admin/watch/{key}/{name}", a.page(a.serveWatched))
 	mux.Handle("GET /admin/lineup/guide", a.page(a.lineupRoute(a.tvPage)))
 	mux.Handle("GET /admin/lineup/guide/programme", a.page(a.lineupRoute(a.programmePanel)))
 	mux.Handle("POST /admin/lineup/guide/{action}", a.page(a.lineupRoute(a.tvAction)))
@@ -337,14 +343,14 @@ type view struct {
 var pageNames = []string{"sign-in", "home", "first-steps", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "tvguide", "lineup-new", "groups", "rules", "library", "shelves",
 	"source", "source-new", "source-login", "guides", "guide", "guide-new", "guide-channels", "logos", "pack", "pack-new", "logo-channels", "move", "categories",
 	"group-categories", "names", "capture", "settings", "backups", "backup", "backup-restarting", "recordings", "transcoding", "search",
-	"own-channels", "own-channel", "own-block"}
+	"own-channels", "own-channel", "own-block", "watch"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
-var pageParts = map[string][]string{"home": {"home-parts"}, "first-steps": {"home-parts", "source-form"}, "library": {"library-side"}, "shelves": {"library-side", "replace-form"},
-	"lineup": {"channels-side"}, "tvguide": {"channels-side"}, "lineup-new": {"channels-side"}, "groups": {"channels-side", "replace-form"}, "rules": {"channels-side"},
+var pageParts = map[string][]string{"home": {"home-parts"}, "first-steps": {"home-parts", "source-form"}, "library": {"library-side", "watch-parts"}, "shelves": {"library-side", "replace-form"},
+	"lineup": {"channels-side", "watch-parts"}, "tvguide": {"channels-side", "watch-parts"}, "watch": {"watch-parts"}, "lineup-new": {"channels-side"}, "groups": {"channels-side", "replace-form"}, "rules": {"channels-side"},
 	"names": {"channels-side"}, "group-categories": {"channels-side"}, "own-channels": {"channels-side"},
 	"person": {"people-side", "people-parts"}, "person-new": {"people-side"}, "device-new": {"people-side", "people-parts"}, "devices-away": {"people-side"},
-	"messages": {"people-side"}, "apps": {"people-side"}, "own-channel": {"channels-side", "own-parts"}, "own-block": {"channels-side", "own-parts"},
+	"messages": {"people-side"}, "apps": {"people-side"}, "own-channel": {"channels-side", "own-parts", "watch-parts"}, "own-block": {"channels-side", "own-parts"},
 	"source": {"sources-side"}, "source-new": {"sources-side", "source-form"}, "source-login": {"sources-side", "source-form"},
 	"guides": {"sources-side"}, "guide": {"sources-side"}, "guide-new": {"sources-side"}, "guide-channels": {"sources-side"},
 	"logos": {"sources-side"}, "pack": {"sources-side"}, "pack-new": {"sources-side"}, "logo-channels": {"sources-side"},

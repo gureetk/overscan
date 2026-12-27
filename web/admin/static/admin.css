@@ -140,6 +140,7 @@ pre {
   stroke-linejoin: round;
 }
 .i.dots { stroke-width: 3; }
+.i .solid { fill: currentColor; stroke: none; }
 
 /* The mark: the frame takes the text colour, the disc the teal. */
 .mark { width: 1.875rem; height: 1.875rem; flex: none; }
@@ -1985,3 +1986,49 @@ main .search-hits { max-width: 42.5rem; margin: 0.5rem -0.75rem 0; }
   .hit { flex-wrap: wrap; gap: 0 0.875rem; padding: 0.5625rem 0.75rem; }
   .hit-name { flex: 1 1 100%; white-space: normal; }
 }
+
+/* Watch here (D201): the button that plays a channel or a title in the page,
+   and the player, which stands on the bar's dark whatever the theme. In a
+   channel's panel, it takes the place of the panel's head. */
+.watch-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
+.watch-ask select { flex: 1 1 8rem; min-width: 0; }
+.watch-ask .busy, .watch-ask.htmx-request .idle { display: none; }
+.watch-ask.htmx-request .busy { display: inline; }
+button.pill { height: 2.75rem; padding: 0 1.25rem 0 0.9375rem; border: 0; border-radius: 1.375rem; background: var(--on-bar); color: #0f1424; font-size: 1rem; }
+button.pill:hover { background: #ffffff; color: #0f1424; }
+.watch-place:empty { display: none; }
+.watch { background: var(--bar); color: var(--on-bar); }
+.watch video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000000; }
+.watch video:focus-visible { outline-offset: -3px; }
+.watch form { margin: 0; }
+.watch button { height: 2.25rem; padding: 0 0.875rem 0 0.625rem; border-color: var(--bar-line); background: transparent; color: var(--on-bar); }
+.watch button:hover { background: var(--bar-field); }
+.watch button.small { padding: 0 0.75rem; }
+.watch-bar { display: flex; align-items: center; gap: 0.875rem; padding: 0.625rem 1rem; }
+.watch-bar p { min-width: 0; margin: 0; font-size: 0.9375rem; line-height: 1.35; }
+.watch-bar .note { display: block; color: var(--bar-dim); }
+.watch-bar a { color: var(--on-bar); }
+.watch-moves { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 1rem 0; font-size: 0.9375rem; }
+.watch-moves input { flex: 1 1 0; min-width: 0; height: 1.5rem; padding: 0; accent-color: #3dd9c1; }
+.watch-moves span { flex: none; color: var(--bar-dim); }
+.watch-over { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 0; padding: 0.625rem 1rem 0; }
+.watch-trouble { margin: 0; color: var(--bad); }
+.drawer-head { flex-wrap: wrap; }
+.drawer-head > .watch-place { order: 1; flex: 1 1 100%; }
+.drawer-head .watch-trouble, .drawer-head .watch-trouble a { color: var(--on-bar); }
+.drawer-head:has(.watch) { position: relative; display: block; padding: 0; }
+.drawer-head:has(.watch) > :is(img, .no-logo, .watch-ask) { display: none; }
+.drawer-head:has(.watch) > .panel-close { position: absolute; top: 0.625rem; right: 0.625rem; margin: 0; background: rgba(15, 20, 36, 0.65); color: #ffffff; }
+.drawer-head:has(.watch) > .panel-close:hover { background: #0f1424; }
+.title-head .watch-ask { margin-top: 0.75rem; }
+.title-panel > .watch-place > .watch-trouble { padding: 1.125rem var(--edge) 0; }
+.title-panel:has(.watch) .title-head .watch-ask, .programme:has(.watch) > .watch-ask, .watch-place:has(.watch) + .watch-ask { display: none; }
+.programme .watch-place { clear: both; margin: 0.75rem 0; }
+.programme .watch { border-radius: 7px; overflow: hidden; }
+.programme .watch p { margin: 0; }
+.programme .watch-ask { margin-top: 0.875rem; }
+.page-inner > .watch-place { max-width: 48rem; margin: 0 0 1.25rem; }
+.page-inner > h1 + .watch-place { margin-top: 1rem; }
+.page-inner > .watch-place .watch { border-radius: 7px; overflow: hidden; }
+.page-inner > .watch-ask { margin: 0 0 1.25rem; }
+.watch:has(.watch-over:not([hidden])) .watch-bar p { display: none; }

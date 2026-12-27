@@ -65,6 +65,9 @@ func (h *Hub) lookUpViewer(ctx context.Context, deviceID int64) (account int64, 
 		if !ok {
 			return 0, 0, false, nil
 		}
+		if p.AccountID == 0 {
+			return 0, 0, true, nil // the admin's page (D201)
+		}
 		limit, err := h.store.AccountStreams(ctx, p.AccountID)
 		return p.AccountID, limit, true, err
 	case deviceID < 0:

@@ -213,6 +213,9 @@ type ownChannelData struct {
 	Profiles []streamprofile.Profile
 	Rates    []string
 	Form     string // its picture's size and frame rate, such as "1280×720 at 23.976 pictures a second"
+	// Watch is its entry in the playlist chosen, which the page can play
+	// (D201), 0 for none, as while it plays nothing.
+	Watch int64
 	// Programmes are what it plays now and next, as laid out.
 	Programmes []store.OwnProgramme
 	// Unmeasured counts what the list plays whose length is not known
@@ -320,6 +323,9 @@ func (a *Admin) showOwnList(w http.ResponseWriter, r *http.Request, s store.Admi
 		}
 		data.Form = strconv.Itoa(w) + "×" + strconv.Itoa(h) + " at " + data.Channel.Rate + " pictures a second"
 		data.Programmes, err = a.store.OwnProgrammes(ctx, id, a.now(), a.now().Add(12*time.Hour))
+	}
+	if err == nil && block == 0 && len(data.Channel.Picks) > 0 && a.watchable() {
+		data.Watch, err = a.entryOfChannel(ctx, data.Channel.ChannelID)
 	}
 	if err == nil && len(data.Programmes) > 8 {
 		data.Programmes = data.Programmes[:8]

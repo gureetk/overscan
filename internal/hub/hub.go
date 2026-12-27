@@ -728,6 +728,11 @@ type session struct {
 	cut   bool
 	cutTo *hlsFeed
 	feeds map[string]*hlsFeed
+	// watched marks what the admin's page plays in the browser (D201), and
+	// title is, for a film or an episode there that goes through ffmpeg,
+	// what cuts it into segments. Hub.mu guards both.
+	watched bool
+	title   *titleFeed
 
 	// account is the account that the device's streams count against,
 	// and accountLimit that account's limit of streams at once, 0 for
@@ -742,6 +747,7 @@ type session struct {
 	cancel    context.CancelFunc
 	bytes     atomic.Int64
 	upstream  atomic.Int32 // its answers from its source that are open
+	refusal   atomic.Int32 // what its source last answered in place of a stream, 0 if it could not be reached
 	// played says that its stream reached its player as MPEG-TS, for a
 	// live channel: sniff is the stream's start until that is known, and
 	// notTS says that it was not MPEG-TS. Details are what its stream

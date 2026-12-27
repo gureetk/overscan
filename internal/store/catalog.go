@@ -958,6 +958,20 @@ type UnreadBackup struct {
 // PlayableEntry returns the lineup entry with the given ID if a device may
 // play it: devices see it in its lineup. Otherwise it returns ErrNotFound.
 func (s *Store) PlayableEntry(ctx context.Context, entryID int64) (PlayableEntry, error) {
+	return s.playableEntry(ctx, entryID, shownEntry)
+}
+
+// WatchableEntry returns the lineup entry with the given ID for the
+// administrator to watch in the admin (D201), whether or not devices see it:
+// one that is hidden, or that waits to play again, is one to look at. Its
+// source must be in use. Otherwise it returns ErrNotFound.
+func (s *Store) WatchableEntry(ctx context.Context, entryID int64) (PlayableEntry, error) {
+	return s.playableEntry(ctx, entryID, "s.enabled = 1")
+}
+
+// playableEntry returns the lineup entry with the given ID where the
+// condition where holds, and otherwise ErrNotFound.
+func (s *Store) playableEntry(ctx context.Context, entryID int64, where string) (PlayableEntry, error) {
 	var p PlayableEntry
 	var sealed, sourceSealed []byte
 	var sourceName, sourceType string
@@ -967,7 +981,7 @@ func (s *Store) PlayableEntry(ctx context.Context, entryID int64) (PlayableEntry
 			s.name, s.type, (SELECT secret FROM source_secrets WHERE source_id = s.id), `+lockedEntry+`, COALESCE(c.repair, `+repairDefaultSQL+`), `+repairHLSSQL+`, c.radio,
 			c.transcode, g.transcode, `+liveTranscodeSQL+
 		lineupEntryJoins+`
-		WHERE e.id = ? AND `+shownEntry,
+		WHERE e.id = ? AND `+where,
 		entryID).Scan(&p.EntryID, &p.LineupID, &p.ChannelID, &p.SourceID, &p.Name, &p.StreamURL, &sealed,
 		&sourceName, &sourceType, &sourceSealed, &p.Locked, &p.Repair, &p.RepairHLS, &p.Radio,
 		&own, &p.groupTranscode, &p.liveTranscode)

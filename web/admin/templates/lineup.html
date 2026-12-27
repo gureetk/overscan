@@ -303,6 +303,10 @@
   </form>
   <div class="drawer-head">
     {{- if .LogoPath}}<img src="{{.LogoPath}}" alt="" width="84" height="54">{{else}}<span class="no-logo" aria-hidden="true">{{initial .E.Name}}</span>{{end}}
+    {{- if and .Watchable (not .E.Radio)}}
+    {{template "watch-button" dict "What" "channels" "ID" .E.ID "Class" "pill" "CSRF" .CSRF}}
+    {{template "watch-place" dict "What" "channels" "ID" .E.ID}}
+    {{- end}}
     {{template "panel-close" .}}
   </div>
   <div class="drawer-part">

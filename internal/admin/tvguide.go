@@ -267,6 +267,7 @@ type programmeCard struct {
 	Rec         *store.Recording // the recording of it, nil for none
 	For         string           // who that one is for
 	People      []store.Account  // those who can have it recorded
+	Watchable   bool             // it is on now, and the page can play its channel (D201)
 	CanRecord   bool             // this server records
 	RecordingOn bool             // recordings have room
 	Repeat      *cardRepeat      // the recording that repeats which takes it, nil for none
@@ -488,6 +489,7 @@ func (a *Admin) programmeCard(ctx context.Context, gv tvView, csrf string) (prog
 	if c.Programme, err = a.store.ProgrammeAt(ctx, lineup, gv.Entry, gv.Start); err != nil {
 		return c, err
 	}
+	c.Watchable = a.watchable() && !c.E.Radio && !c.Start.After(c.Now) && c.Stop.After(c.Now)
 	recs, err := a.store.RecordingsOf(ctx, c.Start, c.Stop, gv.Entry)
 	if err != nil {
 		return c, err

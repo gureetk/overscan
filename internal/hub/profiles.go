@@ -101,6 +101,12 @@ func (h *Hub) transcodeJobs(ctx context.Context, s *session) []ffmpegJob {
 	if !s.profile.Transcodes() {
 		return nil
 	}
+	if s.profile.KeepVideo {
+		if h.ffmpeg == "" {
+			return nil
+		}
+		return []ffmpegJob{h.soundJob(ctx, s)}
+	}
 	about := []any{"channel", s.channel, "source", h.source(s.sourceID).Name, "device", s.deviceID, "profile", s.profile.Name}
 	if s.profileBy != "" {
 		about = append(about, "set_by", s.profileBy)
@@ -118,6 +124,24 @@ func (h *Hub) transcodeJobs(ctx context.Context, s *session) []ffmpegJob {
 		h.log.Warn(why, append(about, whyAbout...)...)
 	}
 	return jobs
+}
+
+// soundJob is the job of making the sound of s's stream AAC for a browser,
+// with its picture as its source sends it (D201). It counts among the
+// streams that ffmpeg repairs, which take as little of the processor.
+func (h *Hub) soundJob(ctx context.Context, s *session) ffmpegJob {
+	return ffmpegJob{args: s.profile.Args(h.streamDetails(ctx, s)), doing: "converting the sound of", does: "convert the sound of",
+		take: func(about []any) bool {
+			if h.repairsRunning.Add(1) > maxRepairs {
+				h.repairsRunning.Add(-1)
+				h.log.Warn("ffmpeg has as many streams as it may; this one's sound plays as its source sends it",
+					append(about, "most", maxRepairs)...)
+				return false
+			}
+			return true
+		},
+		give: func() { h.repairsRunning.Add(-1) },
+	}
 }
 
 // softwareJob returns the job of transcoding s's stream in software, or

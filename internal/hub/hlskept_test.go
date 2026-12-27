@@ -17,7 +17,7 @@ import (
 func TestPlaylistListsOnlySegmentsThatAreKept(t *testing.T) {
 	shortChunks(t, 1000)
 	b, clock := newTestShift(t, 30*time.Second)
-	f := newFeed("", nil, b)
+	f := newFeed("", nil, b, playerPace)
 
 	// Three files of the stream, 40 seconds apart: the first is let go as
 	// the third starts.
@@ -61,7 +61,7 @@ func TestPlaylistListsOnlySegmentsThatAreKept(t *testing.T) {
 func TestPlaylistOfABufferThatKeepsNone(t *testing.T) {
 	shortChunks(t, 1000)
 	b, _ := newTestShift(t, 30*time.Second)
-	f := newFeed("", nil, b)
+	f := newFeed("", nil, b, playerPace)
 	if _, err := b.Write(make([]byte, 1000)); err != nil {
 		t.Fatal(err)
 	}

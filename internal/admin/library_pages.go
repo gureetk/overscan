@@ -515,8 +515,12 @@ type titlePanel struct {
 	VOD      store.Transcode
 	Choices  []transcodeOption
 	Channels []store.OwnChannel // the household's own, which could play it
-	Error    string
-	Notice   string
+	// Watchable is set where the page can play it (D201): a film, or a
+	// series by its episodes, which Parts lists by season.
+	Watchable bool
+	Parts     []titlePart
+	Error     string
+	Notice    string
 }
 
 // titlePanel reads a title for the panel, nil if the admin does not list
@@ -548,7 +552,38 @@ func (a *Admin) titlePanel(ctx context.Context, d *libraryData, id int64) (*titl
 			return nil, err
 		}
 	}
+	if p.Kind == store.KindSeries && a.watchable() {
+		episodes, err := a.store.Episodes(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		p.Parts = titleParts(episodes)
+	}
+	p.Watchable = a.watchable() && (p.Kind == store.KindMovie || len(p.Parts) > 0)
 	return p, nil
+}
+
+// titlePart is a season of a series, to choose an episode of it.
+type titlePart struct {
+	Name     string
+	Episodes []store.Episode
+}
+
+// titleParts puts a series' episodes, in order, under their seasons.
+func titleParts(episodes []store.Episode) []titlePart {
+	var out []titlePart
+	for i, e := range episodes {
+		if i == 0 || e.Season != episodes[i-1].Season {
+			name := "Season " + strconv.Itoa(e.Season)
+			if e.Season == 0 {
+				name = "Specials"
+			}
+			out = append(out, titlePart{Name: name})
+		}
+		last := &out[len(out)-1]
+		last.Episodes = append(last.Episodes, e)
+	}
+	return out
 }
 
 // PosterPath is where the admin gets the title's poster, "" if it has none.

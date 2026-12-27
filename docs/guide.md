@@ -125,6 +125,15 @@ VLC, Kodi, TiviMate and other apps sign in with a person's login, as to an Xtrea
 
 *Add* → *A person* opens the new person's page. Give them a device that is there already with *Whose*, in its panel, or say *Someone new* as you let a box in. Under *What they get*, their page has the playlist and the sources that they get, how many streams they play at once, how live channels are sent, a PIN, the last day that they play (*Until*), and how Overscan looks on their boxes (*TV pages*). The API and the command line call a person an account.
 
+## Watch in the browser
+
+*Watch here* plays something in the admin's page, to see whether it works or what it looks like (D201): in a channel's panel in *Channels*, on the programme that is on now in the *TV guide*, in the panel of a film or a series in the *Library*, and on the page of a channel made here. What is hidden from your TVs can be watched too.
+
+- **It uses one of the source's streams while it plays,** and the page says how many the source has; a channel that a TV plays already uses no other. *Stop* gives it back, and so does closing the panel or the page. Nothing plays until you press the button.
+- **Browsers:** Safari, and Chrome and Edge that are up to date. Firefox plays only films whose files it can play as they are.
+- **What the browser cannot play is converted:** the sound of any channel or film, and its picture where *Settings* → *Converting* lets this server convert. The line under the picture says so. In a film that is converted, move with the slider under the picture.
+- **When it does not start,** the page says why, such as what the source answered.
+
 ## Record and pause
 
 - **Recordings:** *Recordings*, give them room. Then pick a programme in *Channels* → *TV guide*, and *Record* (D193): *Just this one*, *Every Friday*, on the day that it is on, or *The whole series*, each episode once (D194). Where several people have the playlist, choose who it is for. A programme that will be recorded has a red dot there, and *Call it off*. What is recorded every week or as a series is listed on *Recordings*, with when the next one is, and *Stop*. A box records from the guide, from *Live TV* and full screen (green or REC), or by time from its *Recordings* screen. They play on *Movies* → *Recordings*. When their room is used, recording stops and *Home* says so, unless *When that is used* on *Recordings* lets old ones go: the oldest that somebody has watched to its end, or the oldest, watched ones first. *Keep* beside a recording holds on to it, and the page lists those that went (D199).

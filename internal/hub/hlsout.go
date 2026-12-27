@@ -20,6 +20,7 @@ import (
 
 	"overscan.gureet.ca/internal/hlscut"
 	"overscan.gureet.ca/internal/store"
+	"overscan.gureet.ca/internal/streamprofile"
 )
 
 // HLS that the hub cuts (D153). A player that asks for a channel as HLS gets
@@ -100,10 +101,11 @@ type cutLink struct {
 // it with a profile, which the feed's own stand-in session x runs for every
 // player that gets that profile (D155).
 type hlsFeed struct {
-	key    string   // the profile's name, "" for as the source sends it
+	key    string   // feedKey's: the profile's name, "" for as the source sends it
 	x      *session // the transcode's, nil for as the source sends it
 	b      *shift
 	cutter *hlscut.Cutter // used by run's goroutine alone
+	pace   feedPace
 
 	mu   sync.Mutex
 	cond *sync.Cond
@@ -119,6 +121,38 @@ type hlsFeed struct {
 	ended  bool
 }
 
+// feedPace says how a feed cuts: how long a segment lasts before it ends at
+// a keyframe, how many segments a player's first playlist waits for, the
+// fewest that its playlist lists after that, how many the feed remembers,
+// and the target duration in seconds, 0 for one that the first segments set.
+// Until the first playlist, a segment ends at any picture once it has lasted
+// quick, if that is set.
+type feedPace struct {
+	min    time.Duration
+	first  int
+	window int
+	kept   int
+	target int
+	quick  time.Duration
+}
+
+// playerPace is the pace of the HLS that players get (D153).
+var playerPace = feedPace{min: hlsMin, first: hlsFirst, window: hlsWindow, kept: hlsKept}
+
+// feedKey names a tuner's feed: by the profile that transcodes it, "" for as
+// the source sends it, and, for the admin's page (D201), whose segments are
+// shorter, with a mark before it.
+func feedKey(profile streamprofile.Profile, watched bool) string {
+	key := ""
+	if profile.Transcodes() {
+		key = profile.Name
+	}
+	if watched {
+		return watchKey + key
+	}
+	return key
+}
+
 // hlsSegment is a segment that a feed lists, with its sequence number and
 // how many discontinuities came up to and with it.
 type hlsSegment struct {
@@ -127,17 +161,17 @@ type hlsSegment struct {
 	discs int64
 }
 
-// feedOf returns t's feed of the channel as its source sends it, starting
-// it if t has none. It needs h.mu.
-func (h *Hub) feedOf(t *session) *hlsFeed {
-	if f := t.feeds[""]; f != nil {
+// feedOf returns t's feed of the channel as its source sends it, for
+// players or for the admin's page, starting it if t has none. It needs h.mu.
+func (h *Hub) feedOf(t *session, key string, pace feedPace) *hlsFeed {
+	if f := t.feeds[key]; f != nil {
 		return f
 	}
-	f := newFeed("", nil, t.shift)
+	f := newFeed(key, nil, t.shift, pace)
 	if t.feeds == nil {
 		t.feeds = map[string]*hlsFeed{}
 	}
-	t.feeds[""] = f
+	t.feeds[key] = f
 	t.shift.keepAtLeast(hlsKeep)
 	h.log.Info("a channel is cut into HLS segments for players, from its shared tuner", "channel", t.channel,
 		"source", h.source(t.sourceID).Name)
@@ -148,10 +182,14 @@ func (h *Hub) feedOf(t *session) *hlsFeed {
 }
 
 // newFeed returns a feed of b.
-func newFeed(key string, x *session, b *shift) *hlsFeed {
-	f := &hlsFeed{key: key, x: x, b: b}
+func newFeed(key string, x *session, b *shift, pace feedPace) *hlsFeed {
+	f := &hlsFeed{key: key, x: x, b: b, pace: pace}
 	f.cond = sync.NewCond(&f.mu)
-	f.cutter = hlscut.New(hlsMin, hlsMaxTarget, f.add)
+	longest := hlsMaxTarget
+	if pace.quick > 0 {
+		longest = pace.quick
+	}
+	f.cutter = hlscut.New(pace.min, longest, f.add)
 	return f
 }
 
@@ -174,9 +212,9 @@ func (h *Hub) cutFeed(ctx context.Context, s *session) *hlsFeed {
 		h.mu.Unlock()
 		return f
 	}
-	key := ""
-	if s.profile.Transcodes() {
-		key = s.profile.Name
+	key, asSent, pace := feedKey(s.profile, s.watched), feedKey(streamprofile.Profile{}, s.watched), playerPace
+	if s.watched {
+		pace = watchPace
 	}
 	if f := t.feeds[key]; f != nil {
 		s.cutTo = f
@@ -187,13 +225,13 @@ func (h *Hub) cutFeed(ctx context.Context, s *session) *hlsFeed {
 
 	var x *session
 	var jobs []ffmpegJob
-	if key != "" {
+	if key != asSent {
 		x = &session{nonce: mathrand.Uint64(), kind: kindEntry, deviceID: hlsFeedDeviceBase - hlsFeedDevices.Add(1),
 			channelID: t.channelID, sourceID: t.sourceID, channel: t.channel, profile: s.profile, profileBy: s.profileBy}
 		// What the stream holds, for whether the graphics decode it.
 		x.details.Store(t.details.Load())
 		if jobs = h.transcodeJobs(ctx, x); len(jobs) == 0 {
-			key, x = "", nil
+			key, x = asSent, nil
 		}
 	}
 	var b *shift
@@ -202,7 +240,7 @@ func (h *Hub) cutFeed(ctx context.Context, s *session) *hlsFeed {
 		if b, err = newShift(filepath.Join(h.shiftDir, strconv.FormatUint(x.nonce, 16)), hlsKeep, h.now); err != nil {
 			h.log.Warn("cannot make a buffer for a channel's transcode for HLS players, so they get it as its source sends it",
 				"channel", t.channel, "profile", s.profile.Name, "error", err)
-			key, x, b = "", nil, nil
+			key, x, b = asSent, nil, nil
 		}
 	}
 
@@ -227,17 +265,17 @@ func (h *Hub) cutFeed(ctx context.Context, s *session) *hlsFeed {
 		}
 		return s.cutTo
 	}
-	if f := t.feeds[key]; f != nil || key == "" {
+	if f := t.feeds[key]; f != nil || key == asSent {
 		if b != nil {
 			b.close()
 		}
 		if f == nil {
-			f = h.feedOf(t)
+			f = h.feedOf(t, asSent, pace)
 		}
 		s.cutTo = f
 		return f
 	}
-	f := newFeed(key, x, b)
+	f := newFeed(key, x, b, pace)
 	x.ctx, x.cancel = context.WithCancel(t.ctx)
 	x.started, x.lastActive = h.now(), h.now()
 	if t.feeds == nil {
@@ -274,7 +312,7 @@ func (h *Hub) dropFeed(t *session, f *hlsFeed) {
 	delete(t.feeds, f.key)
 	f.x.cancel()
 	h.log.Info("a channel's transcode for HLS players ended", "channel", t.channel, "source", h.source(t.sourceID).Name,
-		"profile", f.key, "reason", "no player plays it any more")
+		"profile", f.x.profile.Name, "reason", "no player plays it any more")
 }
 
 // runCutTranscode transcodes the tuner's stream into the feed's own
@@ -354,8 +392,8 @@ func (h *Hub) runFeed(ctx context.Context, f *hlsFeed) {
 }
 
 // add lists a segment that the cutter cut. With the first segments, it
-// sets the target duration: their longest, rounded, between hlsMin and
-// hlsMaxTarget; later segments that find no keyframe end a little after
+// sets the target duration: their longest, rounded, between the shortest
+// that its pace has and hlsMaxTarget; later segments that find no keyframe end a little after
 // it.
 func (f *hlsFeed) add(s hlscut.Segment) {
 	f.mu.Lock()
@@ -365,19 +403,27 @@ func (f *hlsFeed) add(s hlscut.Segment) {
 	}
 	f.segs = append(f.segs, hlsSegment{Segment: s, seq: f.next, discs: f.discs})
 	f.next++
-	if n := len(f.segs) - hlsKept; n > 0 {
+	if n := len(f.segs) - f.pace.kept; n > 0 {
 		f.segs = slices.Delete(f.segs, 0, n)
 	}
 	f.status = 0
-	if f.target == 0 && len(f.segs) >= hlsFirst {
+	if f.target == 0 && len(f.segs) >= f.pace.first {
+		f.setTarget()
+	}
+	f.cond.Broadcast()
+}
+
+// setTarget sets the target duration by the segments so far, or as the
+// feed's pace has it. It needs f.mu.
+func (f *hlsFeed) setTarget() {
+	if f.target = f.pace.target; f.target == 0 {
 		longest := 0.0
 		for _, x := range f.segs {
 			longest = max(longest, x.Duration.Seconds())
 		}
-		f.target = min(max(int(math.Round(longest)), int(hlsMin/time.Second)), int(hlsMaxTarget/time.Second))
-		f.cutter.SetLimits(hlsMin, time.Duration(f.target)*time.Second+hlsOver)
+		f.target = min(max(int(math.Round(longest)), int(f.pace.min/time.Second)), int(hlsMaxTarget/time.Second))
 	}
-	f.cond.Broadcast()
+	f.cutter.SetLimits(f.pace.min, time.Duration(f.target)*time.Second+hlsOver)
 }
 
 // refused notes what the source answered the tuner while it gives no
@@ -428,7 +474,7 @@ func (f *hlsFeed) ready(ctx context.Context) (bool, int) {
 }
 
 // window returns the segments that the media playlist lists: the newest,
-// at least hlsWindow of them, lasting at least three target durations, but
+// at least its pace's window of them, lasting at least three target durations, but
 // none that starts before offset from, the first byte that the buffer still
 // keeps, since a request for one would find it gone. It needs f.mu. Since a
 // new segment only adds to the end, and the buffer lets go from its start,
@@ -437,7 +483,7 @@ func (f *hlsFeed) window(from int64) []hlsSegment {
 	var total time.Duration
 	least := 3 * time.Duration(f.target) * time.Second
 	i := len(f.segs)
-	for i > 0 && f.segs[i-1].Off >= from && (len(f.segs)-i < hlsWindow || total < least) {
+	for i > 0 && f.segs[i-1].Off >= from && (len(f.segs)-i < f.pace.window || total < least) {
 		i--
 		total += f.segs[i].Duration
 	}
@@ -454,7 +500,29 @@ func (f *hlsFeed) mediaPlaylist() string {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.playlistOf(f.window(from))
+}
+
+// firstPlaylist is mediaPlaylist for a browser that has played nothing yet.
+// It starts three segments from the end, and can only start at a keyframe,
+// so the playlist ends where that segment has one.
+func (f *hlsFeed) firstPlaylist() string {
+	from := f.b.firstKept()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	segs := f.window(from)
+	for i := len(f.segs) - watchFirst; i >= 0 && f.segs[i].Off >= from; i-- {
+		if f.segs[i].Key {
+			segs = f.segs[i : i+watchFirst]
+			break
+		}
+	}
+	return f.playlistOf(segs)
+}
+
+// playlistOf returns a playlist of segs, which the feed remembers. It needs
+// f.mu.
+func (f *hlsFeed) playlistOf(segs []hlsSegment) string {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n")
 	fmt.Fprintf(&b, "#EXT-X-TARGETDURATION:%d\n", f.target)
@@ -637,26 +705,53 @@ func (h *Hub) serveCut(w http.ResponseWriter, r *http.Request, c claims, token, 
 		http.Error(w, "this stream has ended", http.StatusNotFound)
 		return
 	}
+	h.servePart(w, r, s, f, resource)
+}
+
+// mediaName is the name of a feed's media playlist, beside its segments.
+const mediaName = "hls.m3u8"
+
+// servePart serves the media playlist of a feed that s plays, or one of its
+// segments, <n>.ts.
+func (h *Hub) servePart(w http.ResponseWriter, r *http.Request, s *session, f *hlsFeed, name string) {
 	if err := h.begin(s); err != nil {
 		h.noPlace(w, s, err)
 		return
 	}
 	defer h.finish(s)
 	defer freeAtEnd(s, w)()
-	if resource == "hls.m3u8" {
+	if name == mediaName {
 		if !h.cutReady(w, r, s, f) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-		_, _ = w.Write([]byte(f.mediaPlaylist()))
+		h.mu.Lock()
+		watched := s.watched
+		h.mu.Unlock()
+		list := f.mediaPlaylist
+		if watched && !s.played.Load() {
+			list = f.firstPlaylist
+		}
+		_, _ = w.Write([]byte(list()))
 		return
 	}
-	digits, ok := strings.CutSuffix(resource, ".ts")
-	seq, err := strconv.ParseInt(digits, 10, 64)
-	if !ok || err != nil || seq < 0 || strconv.FormatInt(seq, 10) != digits {
+	seq, ok := segmentNumber(name)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
+	h.serveSegment(w, r, s, f, seq)
+}
+
+// segmentNumber returns the sequence number of the segment that name names.
+func segmentNumber(name string) (int64, bool) {
+	digits, ok := strings.CutSuffix(name, ".ts")
+	seq, err := strconv.ParseInt(digits, 10, 64)
+	return seq, ok && err == nil && seq >= 0 && strconv.FormatInt(seq, 10) == digits
+}
+
+// serveSegment serves a segment of a feed that s plays.
+func (h *Hub) serveSegment(w http.ResponseWriter, r *http.Request, s *session, f *hlsFeed, seq int64) {
 	seg, ok := f.segment(seq)
 	if !ok || !f.b.keeps(seg.Off, seg.Len) {
 		http.Error(w, "no such segment", http.StatusNotFound)
