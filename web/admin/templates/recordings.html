@@ -12,8 +12,8 @@
 {{template "alerts" .}}
 {{- if not $d.CanRecord}}
 <p class="state-line warn">This server cannot record.</p>
-{{- else if $d.Full}}
-<p class="state-line warn">The recordings take all their room. Delete some, or give them more, before the next one starts.</p>
+{{- else if $d.Stuck}}
+<p class="state-line warn">The recordings take all their room{{if $d.Goes}}, and there is none that may go{{end}}. Delete some, or give them more, before the next one starts.</p>
 {{- end}}
 <div class="beside">
 <div>
@@ -79,10 +79,16 @@
       <tbody>
       {{- range $d.Recent}}
         <tr>
-          <td><span class="strong">{{.Title}}</span><div class="note">{{.Day}} at {{.From}}, {{.Length}} from {{.Channel}}</div>{{with .Trouble}}<div class="note bad">{{.}}</div>{{end}}</td>
+          <td><span class="strong">{{.Title}}</span><div class="note">{{.Day}} at {{.From}}, {{.Length}} from {{.Channel}}</div>{{with .Trouble}}<div class="note bad">{{.}}</div>{{end}}{{with .Fate}}<div class="note">{{.}}</div>{{end}}</td>
           <td class="muted">{{.For}}</td>
           <td>{{if .Size}}{{size .Size}}{{end}}</td>
           <td class="actions">
+            {{- if and .File (or .Keep $d.Goes)}}
+            <form method="post" action="/admin/recordings/{{.ID}}/{{if .Keep}}free{{else}}keep{{end}}" hx-post="/admin/recordings/{{.ID}}/{{if .Keep}}free{{else}}keep{{end}}" hx-target="#recordings-main" hx-select="#recordings-main" hx-swap="outerHTML">
+              <input type="hidden" name="csrf" value="{{$csrf}}">
+              <button class="small quiet" type="submit">{{if .Keep}}Do not keep{{else}}Keep{{end}}</button>
+            </form>
+            {{- end}}
             <form method="post" action="/admin/recordings/{{.ID}}/delete" hx-post="/admin/recordings/{{.ID}}/delete" hx-target="#recordings-main" hx-select="#recordings-main" hx-swap="outerHTML"{{if .File}} hx-confirm="Delete {{.Title}} and its file?"{{end}}>
               <input type="hidden" name="csrf" value="{{$csrf}}">
               <button class="small quiet{{if .File}} danger{{end}}" type="submit">{{if .File}}Delete{{else}}Clear{{end}}</button>
@@ -95,6 +101,16 @@
     </div>
     {{- else}}
     <p class="empty">Nothing yet.</p>
+    {{- end}}
+    {{- if $d.Gone}}
+    <details class="more-about" id="gone" data-keep-open>
+      <summary>Deleted to make room</summary>
+      <ul class="plain gone">
+        {{- range $d.Gone}}
+        <li><span class="strong">{{.Title}}</span><div class="note">{{.Text}}</div></li>
+        {{- end}}
+      </ul>
+    </details>
     {{- end}}
   </section>
 </div>
@@ -117,6 +133,21 @@
       </select>
       <noscript><button class="small" type="submit">Save</button></noscript>
     </form>
+    {{- if and $d.CanRecord $d.Cap}}
+    <form method="post" action="/admin/settings/recordings/full" hx-post="/admin/settings/recordings/full" hx-trigger="change" hx-target="#recordings-main" hx-select="#recordings-main" hx-swap="outerHTML" class="stack">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <label for="recordings-full">When that is used</label>
+      <select id="recordings-full" name="full"{{if $d.Goes}} aria-describedby="recordings-full-text"{{end}}>
+        <option value="stop"{{if eq $d.Full "stop"}} selected{{end}}>Stop, and tell me</option>
+        <option value="watched"{{if eq $d.Full "watched"}} selected{{end}}>Delete the oldest one watched</option>
+        <option value="oldest"{{if eq $d.Full "oldest"}} selected{{end}}>Delete the oldest, watched first</option>
+      </select>
+      {{- if $d.Goes}}
+      <p class="hint" id="recordings-full-text">One is watched once anybody has seen it to its end, on a box. Those that you keep never go.</p>
+      {{- end}}
+      <noscript><button class="small" type="submit">Save</button></noscript>
+    </form>
+    {{- end}}
   </section>
   {{- if and $d.CanRecord $d.Cap}}
   <section class="card" aria-labelledby="end-title">

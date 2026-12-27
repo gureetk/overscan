@@ -58,6 +58,7 @@ type apiSettings struct {
 	LiveTranscode    apiTranscode `json:"live_transcode"`
 	VODTranscode     apiTranscode `json:"vod_transcode"`
 	GPUTranscodes    int          `json:"gpu_transcodes"`
+	RecordingsFull   string       `json:"recordings_full"`
 	BackupEvery      string       `json:"backup_every"`
 	BackupKeep       int          `json:"backup_keep"`
 }
@@ -119,6 +120,9 @@ func (a *Admin) apiSettings(w http.ResponseWriter, r *http.Request, _ store.Admi
 	}
 	if err == nil {
 		v.LogoPlaceholders, err = a.store.LogoPlaceholders(ctx)
+	}
+	if err == nil {
+		v.RecordingsFull, err = a.store.RecordingsFull(ctx)
 	}
 	if err == nil {
 		var set store.BackupSchedule
@@ -201,6 +205,8 @@ func (a *Admin) settingChange(ctx context.Context, name string, v json.RawMessag
 			}, a.saveTMDBKey)
 	case recordingsCap:
 		return readSetting(v, fmt.Sprintf("recordings_cap is a whole number of gigabytes from 0 to %d.", store.MaxRecordingsCap), a.checkRecordingsCap, a.setRecordingsCap)
+	case "recordings_full":
+		return readSetting(v, `recordings_full is "stop", "watched" or "oldest".`, checkRecordingsFull, a.setRecordingsFull)
 	case "recordings_until":
 		return readSetting(v, `recordings_until is "programme" or "stopped".`, checkRecordUntil, a.setRecordUntil)
 	case "recordings_max_hours":

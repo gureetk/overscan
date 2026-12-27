@@ -3046,6 +3046,14 @@ paths:
                     folder and, unless a source reads it, a folder source
                     for it. A server that cannot record answers 503
                     (`no_recorder`).
+                recordings_full:
+                  type: string
+                  enum: [stop, watched, oldest]
+                  description: >-
+                    What happens when recordings take all that room (D199):
+                    nothing goes and recording stops, the oldest that
+                    somebody has watched to its end goes, or the oldest goes,
+                    watched ones first.
                 recordings_until:
                   type: string
                   enum: [programme, stopped]
@@ -3155,7 +3163,8 @@ paths:
       description: >-
         The recordings to come and under way, the soonest first, and the last
         hundred that were made, failed or were called off, the latest first,
-        with the room they may take and the room they take.
+        with the room they may take and the room they take, and those that
+        went to make room.
       responses:
         "200":
           description: The recordings.
@@ -3163,7 +3172,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [cap_gb, used_bytes, upcoming, recent, repeats]
+                required: [cap_gb, used_bytes, upcoming, recent, repeats, deleted]
                 properties:
                   cap_gb:
                     type: integer
@@ -3184,6 +3193,29 @@ paths:
                     description: What is recorded every week, and the whole series (D194), by title.
                     items:
                       $ref: "#/components/schemas/Repeat"
+                  deleted:
+                    type: array
+                    description: >-
+                      Those that were deleted in the last 30 days to make
+                      room for others (D199), the last hundred, the latest
+                      first.
+                    items:
+                      type: object
+                      required: [channel, title, start, watched, deleted_at]
+                      properties:
+                        channel:
+                          type: string
+                        title:
+                          type: string
+                        start:
+                          type: string
+                          format: date-time
+                        watched:
+                          type: boolean
+                          description: Somebody had watched it to its end.
+                        deleted_at:
+                          type: string
+                          format: date-time
         "401":
           $ref: "#/components/responses/Unauthenticated"
 
@@ -3388,6 +3420,44 @@ paths:
   /recordings/{id}:
     parameters:
       - $ref: "#/components/parameters/ID"
+    patch:
+      tags: [recordings]
+      operationId: keepRecording
+      summary: Keep a recording
+      description: >-
+        Sets whether a recording is kept while others are deleted to make
+        room (D199).
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [keep]
+              properties:
+                keep:
+                  type: boolean
+      responses:
+        "200":
+          description: The recording.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recording"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/NotJSON"
     delete:
       tags: [recordings]
       operationId: deleteRecording
@@ -7974,7 +8044,7 @@ components:
           type: boolean
     Recording:
       type: object
-      required: [id, account_id, device_id, entry_id, channel, title, start, stop, state, bytes]
+      required: [id, account_id, device_id, entry_id, channel, title, start, stop, state, bytes, keep, watched]
       properties:
         id:
           type: integer
@@ -8029,6 +8099,12 @@ components:
         repeat_id:
           type: integer
           description: What is recorded every week, or the series, that scheduled it (D194). Absent for one that somebody asked for by itself.
+        keep:
+          type: boolean
+          description: It never goes to make room for others (D199).
+        watched:
+          type: boolean
+          description: Somebody has watched it to its end, on a box. False for one to come or under way.
     Repeat:
       type: object
       required: [id, account_id, entry_id, channel, title, repeat, created_at]
@@ -8356,7 +8432,7 @@ components:
         application/json:
           schema:
             type: object
-            required: [repair_default, repair_hls, transcode_video, convert_sound, server_transcodes, adult_marks, radio_apart, tmdb_key_set, tmdb_language, recordings_cap, recordings_until, recordings_max_hours, timeshift_minutes, shared_tuner, outputs, outputs_anywhere, guide_placeholders, tmdb_pictures, logo_source, logo_placeholders, live_transcode, vod_transcode, gpu_transcodes, backup_every, backup_keep]
+            required: [repair_default, repair_hls, transcode_video, convert_sound, server_transcodes, adult_marks, radio_apart, tmdb_key_set, tmdb_language, recordings_cap, recordings_full, recordings_until, recordings_max_hours, timeshift_minutes, shared_tuner, outputs, outputs_anywhere, guide_placeholders, tmdb_pictures, logo_source, logo_placeholders, live_transcode, vod_transcode, gpu_transcodes, backup_every, backup_keep]
             properties:
               repair_default:
                 type: boolean
@@ -8418,6 +8494,16 @@ components:
                 description: >-
                   The room that recordings may take, in gigabytes (D89). 0, at
                   first, for none: boxes cannot record.
+              recordings_full:
+                type: string
+                enum: [stop, watched, oldest]
+                description: >-
+                  What happens when recordings take all that room (D199):
+                  "stop", at first, when nothing goes and recording stops,
+                  "watched", when the oldest that somebody has watched to
+                  its end goes, then the next, or "oldest", when the oldest
+                  goes, then the next, watched ones first. One that is kept
+                  never goes.
               recordings_until:
                 type: string
                 enum: [programme, stopped]

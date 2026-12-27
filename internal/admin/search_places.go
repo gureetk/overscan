@@ -44,6 +44,7 @@ var searchIndex = []searchPlace{
 	{"Requests Overscan did not understand", "Settings, Help", "/admin/settings/help#requests", "capture unknown stalker"},
 	{"Licence", "Settings, Help", "/admin/settings/help#licence", "license agpl source code"},
 	{"Let recordings use", "Recordings: the room they may take", "/admin/recordings#recordings-cap", "disk space storage limit room gigabytes turn on"},
+	{"When that is used", "Recordings: when they take all their room", "/admin/recordings#recordings-full", "delete old watched full disk space clean up automatic"},
 	{"Recordings with no end", "Recordings", "/admin/recordings#end-title", "until stopped hours rec green key"},
 	{"Record something", "Recordings", "/admin/recordings#record", "schedule timer series weekly"},
 	{"TV guide", "Channels", "/admin/lineup/guide", "epg programmes schedule what is on"},

@@ -223,6 +223,52 @@ func (a *Admin) recordingsForm(w http.ResponseWriter, r *http.Request, s store.A
 	a.recordingsDone(w, r, s, a.setRecordingsCap(r.Context(), gb), done)
 }
 
+func checkRecordingsFull(full string) error {
+	if full != store.RecordingsFullStop && full != store.RecordingsFullWatched && full != store.RecordingsFullOldest {
+		return badEdit(http.StatusBadRequest, "bad_recordings_full", "When recordings take all their room, Overscan stops, or deletes the oldest that somebody has watched, or the oldest.")
+	}
+	return nil
+}
+
+// setRecordingsFull sets what happens when recordings take all their room
+// (D199).
+func (a *Admin) setRecordingsFull(ctx context.Context, full string) error {
+	if err := checkRecordingsFull(full); err != nil {
+		return err
+	}
+	if err := a.store.SetRecordingsFull(ctx, full); err != nil {
+		return err
+	}
+	a.log.Info("what happens when recordings take all their room set in the admin", "recordings_full", full)
+	return nil
+}
+
+// recordingsFullForm sets it from the Recordings page.
+func (a *Admin) recordingsFullForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
+	full := r.PostFormValue("full")
+	done := map[string]string{
+		store.RecordingsFullStop:    "Nothing goes by itself. When the room is used, recording stops, and Home says so.",
+		store.RecordingsFullWatched: "When the room is used, the oldest recording that somebody has watched to the end goes, then the next.",
+		store.RecordingsFullOldest:  "When the room is used, the oldest recording goes, then the next: those that somebody has watched first.",
+	}[full]
+	a.recordingsDone(w, r, s, a.setRecordingsFull(r.Context(), full), done)
+}
+
+// keepRecording sets whether a recording is kept when others go to make
+// room.
+func (a *Admin) keepRecording(ctx context.Context, id string, keep bool) (store.Recording, error) {
+	rec, err := a.recording(ctx, id)
+	if err != nil {
+		return rec, err
+	}
+	if err := a.store.KeepRecording(ctx, rec.ID, keep); err != nil {
+		return rec, err
+	}
+	rec.Keep = keep
+	a.log.Info("a recording to keep set in the admin", "title", rec.Title, "channel", rec.Channel, "keep", keep)
+	return rec, nil
+}
+
 // recordingAction calls off a recording, or deletes one with its file,
 // from the Recordings page.
 func (a *Admin) recordingAction(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
@@ -237,6 +283,14 @@ func (a *Admin) recordingAction(w http.ResponseWriter, r *http.Request, s store.
 		if fromHome(r) {
 			a.homeDone(w, r, s, err, done)
 			return
+		}
+		a.recordingsDone(w, r, s, err, done)
+	case "keep", "free":
+		keep := r.PathValue("action") == "keep"
+		rec, err := a.keepRecording(ctx, r.PathValue("id"), keep)
+		done := rec.Title + " can go to make room."
+		if keep {
+			done = rec.Title + " stays until you delete it."
 		}
 		a.recordingsDone(w, r, s, err, done)
 	case "delete":
@@ -348,12 +402,25 @@ type apiRecording struct {
 	Error string `json:"error,omitempty"`
 	// Repeat is the recording that repeats which it is one of (D194).
 	Repeat int64 `json:"repeat_id,omitempty"`
+	// Keep says that it does not go to make room for others, and Watched
+	// that somebody watched it to the end (D199).
+	Keep    bool `json:"keep"`
+	Watched bool `json:"watched"`
+}
+
+// apiGone is a recording that was deleted to make room.
+type apiGone struct {
+	Channel   string    `json:"channel"`
+	Title     string    `json:"title"`
+	Start     time.Time `json:"start"`
+	Watched   bool      `json:"watched"`
+	DeletedAt time.Time `json:"deleted_at"`
 }
 
 func apiRecordingOf(r store.Recording) apiRecording {
 	return apiRecording{ID: r.ID, Account: r.AccountID, DeviceID: r.DeviceID, EntryID: r.EntryID, Channel: r.Channel, Title: r.Title,
 		Start: r.Start.UTC(), Stop: r.Stop.UTC(), UntilStopped: r.UntilStopped, Timed: r.Timed, State: r.State, File: r.File,
-		Bytes: r.Size, Error: r.Error, Repeat: r.RepeatID}
+		Bytes: r.Size, Error: r.Error, Repeat: r.RepeatID, Keep: r.Keep}
 }
 
 // apiRecordings lists the recordings to come and under way, and the last
@@ -372,6 +439,14 @@ func (a *Admin) apiRecordings(w http.ResponseWriter, r *http.Request, _ store.Ad
 	if a.editAnswer(w, err) {
 		return
 	}
+	seen, err := a.watchedRecordings(ctx)
+	if a.editAnswer(w, err) {
+		return
+	}
+	gone, err := a.store.GoneRecordings(ctx, a.now(), 100)
+	if a.editAnswer(w, err) {
+		return
+	}
 	room, err := a.store.RecordingsCap(ctx)
 	if a.editAnswer(w, err) {
 		return
@@ -382,7 +457,8 @@ func (a *Admin) apiRecordings(w http.ResponseWriter, r *http.Request, _ store.Ad
 		Upcoming  []apiRecording `json:"upcoming"`
 		Recent    []apiRecording `json:"recent"`
 		Repeats   []apiRepeat    `json:"repeats"`
-	}{CapGB: room, Upcoming: []apiRecording{}, Recent: []apiRecording{}, Repeats: []apiRepeat{}}
+		Deleted   []apiGone      `json:"deleted"`
+	}{CapGB: room, Upcoming: []apiRecording{}, Recent: []apiRecording{}, Repeats: []apiRepeat{}, Deleted: []apiGone{}}
 	if a.recorder != nil {
 		out.UsedBytes = a.recorder.Used()
 	}
@@ -390,7 +466,12 @@ func (a *Admin) apiRecordings(w http.ResponseWriter, r *http.Request, _ store.Ad
 		out.Upcoming = append(out.Upcoming, apiRecordingOf(rec))
 	}
 	for _, rec := range recent {
-		out.Recent = append(out.Recent, apiRecordingOf(rec))
+		row := apiRecordingOf(rec)
+		row.Watched = seen[rec.ID]
+		out.Recent = append(out.Recent, row)
+	}
+	for _, g := range gone {
+		out.Deleted = append(out.Deleted, apiGone{Channel: g.Channel, Title: g.Title, Start: g.Start.UTC(), Watched: g.Watched, DeletedAt: g.At.UTC()})
 	}
 	for _, repeat := range repeats {
 		out.Repeats = append(out.Repeats, apiRepeatOf(repeat))
@@ -538,6 +619,32 @@ func (a *Admin) apiCancelRecording(w http.ResponseWriter, r *http.Request, _ sto
 		return
 	}
 	writeJSON(w, http.StatusOK, apiRecordingOf(rec))
+}
+
+// apiKeepRecording sets whether a recording is kept when others go to make
+// room.
+func (a *Admin) apiKeepRecording(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {
+	var body struct {
+		Keep *bool `json:"keep"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Keep == nil {
+		apiError(w, http.StatusBadRequest, "bad_json", "Give keep: true or false.")
+		return
+	}
+	rec, err := a.keepRecording(r.Context(), r.PathValue("id"), *body.Keep)
+	if a.editAnswer(w, err) {
+		return
+	}
+	seen, err := a.watchedRecordings(r.Context())
+	if a.editAnswer(w, err) {
+		return
+	}
+	row := apiRecordingOf(rec)
+	row.Watched = seen[rec.ID]
+	writeJSON(w, http.StatusOK, row)
 }
 
 func (a *Admin) apiDeleteRecording(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {

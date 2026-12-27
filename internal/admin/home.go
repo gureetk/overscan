@@ -350,7 +350,11 @@ func (a *Admin) recordingNeeds(ctx context.Context, now time.Time) ([]need, erro
 		return nil, err
 	}
 	var out []need
-	if a.recorder.Used() >= int64(limit)<<30 {
+	stuck, err := a.recordingsStuck(ctx, limit, a.recorder.Used(), now)
+	if err != nil {
+		return nil, err
+	}
+	if stuck {
 		out = append(out, need{Title: "The recordings take all their room", Text: "Delete some, or give them more, before the next one starts.",
 			Link: "/admin/recordings", Open: "See the recordings"})
 	}
