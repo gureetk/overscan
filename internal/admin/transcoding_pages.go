@@ -80,6 +80,29 @@ type transcodeProfileRow struct {
 	DeleteQuestion string
 }
 
+// UsesText says what names the profile, in the page's words, such as
+// "2 people and live TV".
+func (r transcodeProfileRow) UsesText() string {
+	u := r.Uses
+	var parts []string
+	for _, p := range []struct {
+		n         int
+		one, many string
+	}{{u.Accounts, "person", "people"}, {u.Devices, "device", "devices"}, {u.Channels, "channel", "channels"}, {u.Groups, "category", "categories"},
+		{u.OwnChannels, "channel made here", "channels made here"}, {u.Titles, "film or series", "films and series"}, {u.Shelves, "shelf", "shelves"}} {
+		if p.n > 0 {
+			parts = append(parts, count(p.n)+" "+map[bool]string{true: p.one, false: p.many}[p.n == 1])
+		}
+	}
+	if u.LiveTV {
+		parts = append(parts, "live TV")
+	}
+	if u.FilmsAndSeries {
+		parts = append(parts, "every film and series")
+	}
+	return upperFirst(andList(parts))
+}
+
 // transcodeProfileForm is the form that makes or changes a profile.
 type transcodeProfileForm struct {
 	Was string // the name of the profile changed, "" for a new one
@@ -282,7 +305,7 @@ func (a *Admin) convertingDone(w http.ResponseWriter, r *http.Request, s store.A
 func (a *Admin) addTranscodeProfileForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	form := transcodeProfileForm{P: readTranscodeProfileForm(r)}
 	p, err := a.addTranscodeProfile(r.Context(), form.P)
-	a.transcodingDone(w, r, s, err, "Made "+p.Name+": "+p.Describe()+". Choose it for live TV, a category, a channel, an account or a device.", form, false)
+	a.transcodingDone(w, r, s, err, "Made "+p.Name+": "+p.Describe()+". Choose it for live TV, a category, a channel, a person or a device.", form, false)
 }
 
 // saveTranscodeProfileForm changes a profile from its page.
@@ -313,7 +336,7 @@ func (a *Admin) liveTranscodeForm(w http.ResponseWriter, r *http.Request, s stor
 	if err == nil {
 		err = a.setLiveTranscode(r.Context(), t)
 	}
-	a.transcodingDone(w, r, s, err, "Live TV is transcoded "+transcodeText(t)+", where its categories and channels say nothing of their own.",
+	a.transcodingDone(w, r, s, err, "Live TV is converted "+transcodeText(t)+", where its categories and channels say nothing of their own.",
 		transcodeProfileForm{P: newTranscodeProfile()}, false)
 }
 
@@ -323,6 +346,6 @@ func (a *Admin) vodTranscodeForm(w http.ResponseWriter, r *http.Request, s store
 	if err == nil {
 		err = a.setVODTranscode(r.Context(), t)
 	}
-	a.transcodingDone(w, r, s, err, "Films and series are transcoded "+transcodeText(t)+", where their shelves and titles say nothing of their own.",
+	a.transcodingDone(w, r, s, err, "Films and series are converted "+transcodeText(t)+", where their shelves and titles say nothing of their own.",
 		transcodeProfileForm{P: newTranscodeProfile()}, false)
 }

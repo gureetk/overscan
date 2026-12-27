@@ -68,7 +68,7 @@
 <div class="switch-row with-buttons" id="pin">
   <div>
     <h2 class="row-label">The PIN</h2>
-    <p>{{if .Data.PINSet}}Set{{if .Data.AllLocks}}, and asked for by {{.Data.AllLocks}} {{plural .Data.AllLocks "lock"}}{{else}}. Nothing is locked yet: lock a channel or a category in <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>{{end}}.{{else}}Not set. Lock a channel or a category in <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>.{{end}} Another account has a PIN of its own, on its page.</p>
+    <p>{{if .Data.PINSet}}Set{{if .Data.AllLocks}}, and asked for by {{.Data.AllLocks}} {{plural .Data.AllLocks "lock"}}{{else}}. Nothing is locked yet: lock a channel or a category in <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>{{end}}.{{else}}Not set. Lock a channel or a category in <a href="/admin/lineup">Channels</a>, a title or a shelf in the <a href="/admin/movies">Library</a>.{{end}} Another person has a PIN of their own, on their page.</p>
   </div>
   <div class="row-buttons">
     <form method="post" action="/admin/settings/pin" hx-post="/admin/settings/pin" hx-target="#settings-main" hx-select="#settings-main" hx-swap="outerHTML" class="row-form">
@@ -112,7 +112,7 @@
     <input type="hidden" name="csrf" value="{{$csrf}}">
     <div>
       <label for="household-theme">For the household</label>
-      <p id="household-theme-text">Its boxes show it within five minutes. Another account chooses its own, on its page.</p>
+      <p id="household-theme-text">Its boxes show it within five minutes. Another person's boxes get what is chosen on their page.</p>
       <noscript><button class="small" type="submit">Save</button></noscript>
     </div>
     <select id="household-theme" name="theme" aria-describedby="household-theme-text">

@@ -237,9 +237,9 @@ func (a *Admin) needs(ctx context.Context, d homeData) ([]need, error) {
 	}
 	for _, acct := range d.Accounts {
 		if acct.ID == householdAccount && acct.Ended(d.Now) {
-			out = append(out, need{Title: "The household's account has ended", Bad: true,
-				Text: "Its end date was " + lastDay(acct.ExpiresAt, time.Local).Format("2 January 2006") +
-					". Its boxes play nothing, and its TV apps are refused, until it has a later end date or none.",
+			out = append(out, need{Title: "The household's end date has passed", Bad: true,
+				Text: "It was " + lastDay(acct.ExpiresAt, time.Local).Format("2 January 2006") +
+					". Its boxes play nothing, and its TV apps are refused, until it has a later one or none.",
 				Link: accountPath(householdAccount), Open: "Change its end"})
 		}
 	}

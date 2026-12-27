@@ -233,9 +233,6 @@ func (d lineupData) GroupTranscodeOptions() []transcodeOption {
 	return append([]transcodeOption{{store.ModeAsNeeded, "As live TV says: " + transcodeText(d.LiveTranscode)}}, d.TranscodeChoices...)
 }
 
-// GroupTranscodeValue is a group's setting as its select names it.
-func (lineupData) GroupTranscodeValue(g store.LineupGroup) string { return transcodeValue(g.Transcode) }
-
 // list is the list that the view shows: what devices see, unless a search,
 // or a hidden group, looks among everything.
 func (d lineupData) list() store.EntryList {
@@ -492,10 +489,6 @@ func (r entryRow) StreamText() string {
 // MaxBackups is how many backups a channel can have.
 func (entryRow) MaxBackups() int { return store.MaxBackups }
 
-// AllBackups counts the channels that play when the entry's stream cannot
-// start: those picked by hand and those that merge rules give it.
-func (r entryRow) AllBackups() int { return r.E.Backups + r.E.RuleBackups }
-
 // TranscodeValue is its channel's own setting of what is transcoded, as
 // the panel's select names it (D147).
 func (r entryRow) TranscodeValue() string { return transcodeValue(r.E.TranscodeOwn) }
@@ -510,18 +503,6 @@ func (r entryRow) TranscodeOptions() []transcodeOption {
 		}
 	}
 	return append([]transcodeOption{{store.ModeAsNeeded, "As its category says: " + transcodeText(above)}}, r.TranscodeChoices...)
-}
-
-// TranscodeBadge says what its channel's own setting does, "" for as
-// needed.
-func (r entryRow) TranscodeBadge() string {
-	switch t := r.E.TranscodeOwn; {
-	case t.Never:
-		return "Not transcoded"
-	case t.Profile != "":
-		return "Transcoded: " + t.Profile
-	}
-	return ""
 }
 
 // RepairChoice is the entry's own repair switch, as the edit form names
