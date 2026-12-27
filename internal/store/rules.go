@@ -209,30 +209,51 @@ func (s *Store) AddLineupRule(ctx context.Context, lineupID int64, r rules.Rule)
 	}
 	var id int64
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
-		var exists bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM lineups WHERE id = ?)", lineupID).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			return ErrNotFound
-		}
-		var n int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM lineup_rules WHERE lineup_id = ?", lineupID).Scan(&n); err != nil {
-			return err
-		}
-		if n >= rules.MaxRules {
-			return ErrTooManyRules
-		}
 		if err := ruleSource(ctx, tx, r); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, "INSERT INTO lineup_rules (lineup_id, position, spec) VALUES (?, ?, ?) RETURNING id",
-			lineupID, n+1, spec).Scan(&id); err != nil {
-			return err
-		}
-		return applyRules(ctx, tx, lineupID)
+		id, err = insertRule(ctx, tx, lineupID, spec)
+		return err
 	})
 	return id, ruleStoreError(err, "add a rule to lineup", lineupID)
+}
+
+// insertRule adds a checked rule after a lineup's others, runs the lineup's
+// rules, and returns its ID.
+func insertRule(ctx context.Context, tx *sql.Tx, lineupID int64, spec string) (int64, error) {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM lineups WHERE id = ?)", lineupID).Scan(&exists); err != nil {
+		return 0, err
+	}
+	if !exists {
+		return 0, ErrNotFound
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM lineup_rules WHERE lineup_id = ?", lineupID).Scan(&n); err != nil {
+		return 0, err
+	}
+	if n >= rules.MaxRules {
+		return 0, ErrTooManyRules
+	}
+	var id int64
+	if err := tx.QueryRowContext(ctx, "INSERT INTO lineup_rules (lineup_id, position, spec) VALUES (?, ?, ?) RETURNING id",
+		lineupID, n+1, spec).Scan(&id); err != nil {
+		return 0, err
+	}
+	return id, applyRules(ctx, tx, lineupID)
+}
+
+// replaceRule replaces a rule of a lineup with a checked one, and runs its
+// rules.
+func replaceRule(ctx context.Context, tx *sql.Tx, lineupID, ruleID int64, spec string) error {
+	res, err := tx.ExecContext(ctx, "UPDATE lineup_rules SET spec = ? WHERE id = ? AND lineup_id = ?", spec, ruleID, lineupID)
+	if err != nil {
+		return err
+	}
+	if err := mustAffect(res); err != nil {
+		return err
+	}
+	return applyRules(ctx, tx, lineupID)
 }
 
 // ruleStoreError wraps an error about rules, leaving the store's own
@@ -255,14 +276,7 @@ func (s *Store) SetLineupRule(ctx context.Context, lineupID, ruleID int64, r rul
 		if err := ruleSource(ctx, tx, r); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, "UPDATE lineup_rules SET spec = ? WHERE id = ? AND lineup_id = ?", spec, ruleID, lineupID)
-		if err != nil {
-			return err
-		}
-		if err := mustAffect(res); err != nil {
-			return err
-		}
-		return applyRules(ctx, tx, lineupID)
+		return replaceRule(ctx, tx, lineupID, ruleID, spec)
 	})
 	return ruleStoreError(err, "change a rule of lineup", lineupID)
 }

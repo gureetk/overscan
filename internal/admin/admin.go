@@ -220,7 +220,9 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/lineups/import", a.pageWithin(maxUploadBytes, a.lineupRoute(a.importLineupsForm)))
 	mux.Handle("GET /admin/lineup/rules", a.page(a.lineupRoute(a.rulesPage)))
 	mux.Handle("POST /admin/lineup/rules", a.page(a.lineupRoute(a.rulesAction)))
+	mux.Handle("POST /admin/lineup/rules/preview", a.page(a.lineupRoute(a.rulePreviewForm)))
 	mux.Handle("POST /admin/lineup/rules/{id}", a.page(a.lineupRoute(a.rulesAction)))
+	mux.Handle("POST /admin/lineup/rules/{id}/preview", a.page(a.lineupRoute(a.rulePreviewForm)))
 	mux.Handle("POST /admin/lineup/rules/{id}/{action}", a.page(a.lineupRoute(a.rulesAction)))
 	for _, k := range []struct{ path, kind string }{{"movies", store.KindMovie}, {"series", store.KindSeries}, {"library", ""}} {
 		mux.Handle("GET /admin/"+k.path, a.page(a.libraryPage(k.kind)))
