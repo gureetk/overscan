@@ -49,6 +49,18 @@
 <main class="page" id="main">
 <div class="page-inner">
 {{template "content" .}}
+{{- if or .Undo .Undone}}
+<div class="did" role="status">
+  <span>{{.Notice}}</span>
+  {{- if .Undo}}
+  <form method="post" action="/admin/undo/{{.Undo}}" hx-post="/admin/undo/{{.Undo}}" hx-target="#app" hx-select="#app" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+    <button type="submit">Undo</button>
+  </form>
+  {{- end}}
+  <button type="button" class="icon" aria-label="Close" data-close-did data-js-only hidden>{{template "i-close"}}</button>
+</div>
+{{- end}}
 </div>
 </main>
 {{- block "panel" .}}{{end}}
@@ -104,9 +116,11 @@
 {{/* A button that copies . to the clipboard, which needs the script. */}}
 {{define "copy"}}<button class="quiet small copy" type="button" data-copy="{{.}}" data-js-only hidden>{{template "i-copy"}}<span>Copy</span></button>{{end}}
 
+{{/* What came of an action. One that can be undone says so in a bar of its
+     own, at the bottom of the page. */}}
 {{define "alerts"}}
 {{- if .Error}}<p class="alert error" role="alert">{{.Error}}</p>{{end}}
-{{- if .Notice}}<p class="alert notice" role="status">{{.Notice}}</p>{{end}}
+{{- if and .Notice (not .Undo) (not .Undone)}}<p class="alert notice" role="status">{{.Notice}}</p>{{end}}
 {{- end}}
 
 {{/* What came of a form, in its part of a page: .V is the view, .Part the

@@ -421,6 +421,9 @@ function placeProgramme() {
   card.style.left = `${Math.round(left)}px`;
   card.style.top = `${Math.round((over ? b.top - height - menuGap : b.bottom + menuGap) - g.top)}px`;
 }
+// The bar that says what a change did goes when it is closed (D197).
+document.addEventListener("click", (e) => e.target.closest("[data-close-did]")?.closest(".did").remove());
+
 document.addEventListener("click", (e) => {
   const show = e.target.closest(".tv-rows .show");
   const closing = e.target.closest(".programme [data-close]");

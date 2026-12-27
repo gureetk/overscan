@@ -68,6 +68,7 @@ type Admin struct {
 	uploads     string
 	uploadLimit int64
 	uploadStall time.Duration // uploadStall, unless a test shortens it
+	undos       undoList      // the changes that can be undone (D197)
 }
 
 // New returns the admin, which keeps its administrator and sessions in st.
@@ -190,27 +191,27 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/logos/packs/{id}", a.pageWithin(a.uploadForm(), a.savePackForm))
 	mux.Handle("POST /admin/logos/packs/{id}/{action}", a.page(a.packAction))
 	mux.Handle("GET /admin/lineup", a.page(a.lineupRoute(a.lineupPage)))
-	mux.Handle("POST /admin/lineup/matches", a.page(a.lineupRoute(a.matchesForm)))
-	mux.Handle("POST /admin/lineup/failing", a.page(a.lineupRoute(a.failingForm)))
+	mux.Handle("POST /admin/lineup/matches", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.matchesForm))))
+	mux.Handle("POST /admin/lineup/failing", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.failingForm))))
 	mux.Handle("GET /admin/lineup/channels/{id}/edit", a.page(a.lineupRoute(a.entryPanel)))
 	mux.Handle("POST /admin/lineup/channels/{id}", a.page(a.lineupRoute(a.saveEntry)))
 	mux.Handle("POST /admin/lineup/channels/{id}/backups", a.page(a.lineupRoute(a.backupsAction)))
 	mux.Handle("POST /admin/lineup/channels/{id}/health", a.page(a.lineupRoute(a.entryHealthForm)))
-	mux.Handle("POST /admin/lineup/channels", a.page(a.lineupRoute(a.changeSome)))
+	mux.Handle("POST /admin/lineup/channels", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.changeSome))))
 	mux.Handle("GET /admin/lineup/guide", a.page(a.lineupRoute(a.tvPage)))
 	mux.Handle("GET /admin/lineup/guide/programme", a.page(a.lineupRoute(a.programmePanel)))
 	mux.Handle("POST /admin/lineup/guide/{action}", a.page(a.lineupRoute(a.tvAction)))
 	mux.Handle("GET /admin/lineup/groups", a.page(a.lineupRoute(a.groupsPage)))
 	mux.Handle("GET /admin/lineup/groups/{id}/settings", a.page(a.lineupRoute(a.groupPanelPage)))
 	mux.Handle("POST /admin/lineup/groups", a.page(a.lineupRoute(a.createGroupForm)))
-	mux.Handle("POST /admin/lineup/groups/{id}/{action}", a.page(a.lineupRoute(a.groupAction)))
-	mux.Handle("POST /admin/lineup/groups/replace", a.page(a.lineupRoute(a.replaceGroupsForm)))
-	mux.Handle("POST /admin/lineup/categories", a.page(a.lineupRoute(a.moveCategoryForm)))
+	mux.Handle("POST /admin/lineup/groups/{id}/{action}", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.groupAction))))
+	mux.Handle("POST /admin/lineup/groups/replace", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.replaceGroupsForm))))
+	mux.Handle("POST /admin/lineup/categories", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.moveCategoryForm))))
 	// Every source's categories, to choose those a group takes (D136).
 	mux.Handle("GET /admin/lineup/groups/{id}/categories", a.page(a.lineupRoute(a.groupCategoriesPage)))
-	mux.Handle("POST /admin/lineup/groups/{id}/categories", a.pageWithin(maxCategoriesFormBytes, a.lineupRoute(a.groupCategoriesForm)))
+	mux.Handle("POST /admin/lineup/groups/{id}/categories", a.pageWithin(maxCategoriesFormBytes, a.lineupRoute(a.undoable(a.lineupScope, a.groupCategoriesForm))))
 	mux.Handle("GET /admin/lineup/groups/{id}/names", a.page(a.lineupRoute(a.namesPage)))
-	mux.Handle("POST /admin/lineup/groups/{id}/names", a.page(a.lineupRoute(a.namesForm)))
+	mux.Handle("POST /admin/lineup/groups/{id}/names", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.namesForm))))
 	mux.Handle("GET /admin/lineup/names", a.page(a.lineupRoute(a.namesPage)))
 	mux.Handle("POST /admin/lineup/names", a.page(a.lineupRoute(a.namesForm)))
 	mux.Handle("GET /admin/lineups/new", a.page(a.lineupRoute(a.newLineupPage)))
@@ -219,23 +220,23 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/lineups/export", a.page(a.exportLineupsForm))
 	mux.Handle("POST /admin/lineups/import", a.pageWithin(maxUploadBytes, a.lineupRoute(a.importLineupsForm)))
 	mux.Handle("GET /admin/lineup/rules", a.page(a.lineupRoute(a.rulesPage)))
-	mux.Handle("POST /admin/lineup/rules", a.page(a.lineupRoute(a.rulesAction)))
+	mux.Handle("POST /admin/lineup/rules", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.rulesAction))))
 	mux.Handle("POST /admin/lineup/rules/preview", a.page(a.lineupRoute(a.rulePreviewForm)))
-	mux.Handle("POST /admin/lineup/rules/{id}", a.page(a.lineupRoute(a.rulesAction)))
+	mux.Handle("POST /admin/lineup/rules/{id}", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.rulesAction))))
 	mux.Handle("POST /admin/lineup/rules/{id}/preview", a.page(a.lineupRoute(a.rulePreviewForm)))
-	mux.Handle("POST /admin/lineup/rules/{id}/{action}", a.page(a.lineupRoute(a.rulesAction)))
+	mux.Handle("POST /admin/lineup/rules/{id}/{action}", a.page(a.lineupRoute(a.undoable(a.lineupScope, a.rulesAction))))
 	for _, k := range []struct{ path, kind string }{{"movies", store.KindMovie}, {"series", store.KindSeries}, {"library", ""}} {
 		mux.Handle("GET /admin/"+k.path, a.page(a.libraryPage(k.kind)))
 		mux.Handle("GET /admin/"+k.path+"/titles/{id}", a.page(a.titlePanelPage(k.kind)))
-		mux.Handle("POST /admin/"+k.path+"/titles", a.page(a.titlesAction(k.kind)))
+		mux.Handle("POST /admin/"+k.path+"/titles", a.page(a.undoable(titlesScope, a.titlesAction(k.kind))))
 		if k.kind == "" {
 			continue // the lists of films and series together have no shelves
 		}
 		mux.Handle("GET /admin/"+k.path+"/shelves", a.page(a.shelvesPage(k.kind)))
 		mux.Handle("GET /admin/"+k.path+"/shelves/{id}/settings", a.page(a.shelfPanelPage(k.kind)))
-		mux.Handle("POST /admin/"+k.path+"/shelves/{id}/{action}", a.page(a.shelfAction(k.kind)))
-		mux.Handle("POST /admin/"+k.path+"/shelves/replace", a.page(a.replaceShelvesForm(k.kind)))
-		mux.Handle("POST /admin/"+k.path+"/order/reset", a.page(a.shelfOrderReset(k.kind)))
+		mux.Handle("POST /admin/"+k.path+"/shelves/{id}/{action}", a.page(a.undoable(shelvesScope(k.kind), a.shelfAction(k.kind))))
+		mux.Handle("POST /admin/"+k.path+"/shelves/replace", a.page(a.undoable(shelvesScope(k.kind), a.replaceShelvesForm(k.kind))))
+		mux.Handle("POST /admin/"+k.path+"/order/reset", a.page(a.undoable(shelvesScope(k.kind), a.shelfOrderReset(k.kind))))
 	}
 	mux.Handle("GET /admin/library/posters/{id}/{key}", a.page(a.titlePoster))
 	// The household's own channels (D157): the list, and a page for each.
@@ -273,6 +274,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/recordings", a.page(a.recordingsPage))
 	mux.Handle("POST /admin/recordings/{id}/{action}", a.page(a.recordingAction))
 	mux.Handle("POST /admin/recordings/repeats/{id}/stop", a.page(a.stopRepeatForm))
+	mux.Handle("POST /admin/undo/{id}", a.page(a.undoForm))
 	mux.Handle("GET /admin/search", a.page(a.searchPage))
 	mux.Handle("GET /admin/search/hits", a.page(a.searchHits))
 	mux.Handle("GET /admin/support-bundle", a.page(a.supportBundle))
@@ -307,6 +309,8 @@ type view struct {
 	Version string
 	Error   string // what went wrong with the last action
 	Notice  string // what the last action did
+	Undo    int64  // what undoes it (D197), 0 if nothing does
+	Undone  bool   // Notice is what came of an undo
 	Data    any    // the page's own
 	Side    any    // the list at the side, for the tabs whose pages all have the same
 	Pending int    // devices waiting for approval, for the People tab
@@ -356,6 +360,7 @@ func (a *Admin) assetPath(name string) string {
 
 // render writes the page, which is never cached.
 func (a *Admin) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
+	a.offerUndo(r, &v)
 	a.fillView(r, &v)
 	var buf bytes.Buffer
 	if err := a.pages[name].ExecuteTemplate(&buf, "layout", v); err != nil {
