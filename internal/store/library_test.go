@@ -355,6 +355,9 @@ func TestTitlePage(t *testing.T) {
 	if err := s.SetMovieDetails(ctx, titleIDs(t, s)["The Long Field"], TitleDetails{Duration: 6000, AgeRating: "12"}, "", at); err != nil {
 		t.Fatal(err)
 	}
+	if got, err := s.ItemProgressOf(ctx, 1, KindMovie, titleIDs(t, s)["The Long Field"]); err != nil || got != (ItemProgress{Duration: 6000}) {
+		t.Errorf("how long The Long Field is: %+v, %v", got, err)
+	}
 	listed := func(ls []TitleListing) []string {
 		out := []string{}
 		for _, l := range ls {
@@ -472,6 +475,15 @@ func TestSeriesDetailsAndEpisodes(t *testing.T) {
 	if err := s.SetProgress(ctx, account, Progress{TitleID: id, EpisodeID: sand, Position: 600, Duration: 2700,
 		WatchedAt: at}); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := s.ItemProgressOf(ctx, account, KindEpisode, sand); err != nil || got.Position != 600 || got.Duration != 2700 || !got.At.Equal(at) {
+		t.Errorf("how far Sand is: %+v, %v", got, err)
+	}
+	if got, err := s.ItemProgressOf(ctx, account+1, KindEpisode, sand); err != nil || got != (ItemProgress{Duration: 2700}) {
+		t.Errorf("how far another profile is in Sand: %+v, %v", got, err)
+	}
+	if _, err := s.ItemProgressOf(ctx, account, KindMovie, 9999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("how far it is in no film: %v", err)
 	}
 
 	// A new read drops Sand: it is missing, then gone with its progress.

@@ -548,8 +548,8 @@ func (a *Admin) doDeviceAction(w http.ResponseWriter, r *http.Request, s store.A
 		return
 	}
 
-	if r.PostFormValue("back") == "overview" {
-		a.overviewDone(w, r, s, err, notice)
+	if fromHome(r) {
+		a.homeDone(w, r, s, err, notice)
 		return
 	}
 	a.devicesDone(w, r, s, err, notice, devicesData{Code: truncate(r.PostFormValue("code"), 6), MAC: truncate(mac, 40), Label: truncate(label, 400)})

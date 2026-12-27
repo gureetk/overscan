@@ -3,7 +3,8 @@
 // a playlist's categories and a source's, ticking every channel or every
 // category shown, marking the channel open in the panel, keeping the side
 // where it was scrolled to, copying an address, closing menus and keeping
-// them on the screen, and choosing on a phone what a page shows.
+// them on the screen, keeping what is open while a page asks for itself
+// again, and choosing on a phone what a page shows.
 // Listeners sit on the document, so they keep working when htmx replaces
 // part of a page.
 "use strict";
@@ -143,6 +144,24 @@ document.addEventListener("htmx:beforeSwap", () => {
 });
 document.addEventListener("htmx:afterSwap", () => keepScroll(false));
 keepScroll(true);
+
+// A part of a page that asks for itself again waits while a field in it has
+// the focus, and what is open in it stays open.
+document.addEventListener("htmx:beforeRequest", (e) => {
+  const at = document.activeElement;
+  if (e.detail.elt.hasAttribute("data-poll") && e.detail.elt.contains(at) && at.matches("select, input")) {
+    e.preventDefault();
+  }
+});
+let keptOpen = [];
+document.addEventListener("htmx:beforeSwap", () => {
+  keptOpen = [...document.querySelectorAll("details[data-keep-open][open]")].map((d) => d.id);
+});
+document.addEventListener("htmx:afterSwap", () => {
+  for (const id of keptOpen) {
+    document.getElementById(id)?.setAttribute("open", "");
+  }
+});
 
 // The box at the head of the channels ticks or unticks them all, and shows
 // whether some are ticked.

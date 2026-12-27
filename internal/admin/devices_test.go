@@ -78,7 +78,7 @@ func TestDevicesPage(t *testing.T) {
 }
 
 // A waiting box's request to pair says when it was made, on the devices
-// page and on the overview, so that the administrator can tell the box in
+// page and on Home, so that the administrator can tell the box in
 // front of them from a request that has waited.
 func TestAWaitingRequestSaysWhenItWasMade(t *testing.T) {
 	ta := newTestAdmin(t)
@@ -274,8 +274,8 @@ func TestApprovingAMACAddressPairsNothing(t *testing.T) {
 		t.Error("the page offers approval without pairing for a device that is approved already")
 	}
 	home := ta.do("GET", "/admin/", nil, c).Body.String()
-	if !strings.Contains(home, "A box asks to be paired under the address of Phone") || !strings.Contains(home, ">Pair</button>") {
-		t.Error("the overview does not say that a box asks to be paired under an approved device's address")
+	if !strings.Contains(home, "A box asks to be paired under the address of Phone") || !strings.Contains(home, ">Pair it</button>") {
+		t.Error("Home does not say that a box asks to be paired under an approved device's address")
 	}
 
 	rec = ta.do("POST", "/admin/devices/pair", url.Values{"csrf": {csrf}, "code": {boxCode}}, c, hx...)

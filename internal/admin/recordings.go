@@ -228,6 +228,10 @@ func (a *Admin) recordingAction(w http.ResponseWriter, r *http.Request, s store.
 		if rec.State == store.RecordingRecording {
 			done = "Stopped " + rec.Title + ". What it recorded is kept."
 		}
+		if fromHome(r) {
+			a.homeDone(w, r, s, err, done)
+			return
+		}
 		a.recordingsDone(w, r, s, err, done)
 	case "delete":
 		rec, err := a.deleteRecording(ctx, r.PathValue("id"))

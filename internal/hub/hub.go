@@ -419,6 +419,21 @@ func (h *Hub) InUse(sourceID int64) bool {
 	return false
 }
 
+// Connections counts the streams that each source runs now, as its limit
+// counts them (D50): a channel that several screens share is one (D93).
+func (h *Hub) Connections() map[int64]int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := h.now()
+	out := map[int64]int{}
+	for _, s := range h.sessions {
+		if h.holding(s, now) {
+			out[s.sourceID]++
+		}
+	}
+	return out
+}
+
 // What a stream plays, as Stream.Kind says it.
 const (
 	PlaysChannel = "live"    // a lineup entry

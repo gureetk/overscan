@@ -105,12 +105,3 @@ func (a *Admin) apiRemoveExpiry(w http.ResponseWriter, r *http.Request, s store.
 	}
 	a.apiExpiry(w, r, s)
 }
-
-// EndedText says the last day an account that has ended played, for the
-// overview.
-func (d overviewData) EndedText() string {
-	if d.Ended.IsZero() {
-		return ""
-	}
-	return lastDay(d.Ended, time.Local).Format("2 January 2006")
-}

@@ -53,7 +53,7 @@ A channel that Overscan transcodes for the player, because the channel, its grou
 
 A channel of the household's own ([channels.md](channels.md)) is HLS of its one transcode, which its boxes and its other players share too; its account's *Live streams* profile does not change it.
 
-Radio stations play as one stream at their `.m3u8` addresses, and channels whose source sends HLS play that HLS, as before. *Home* marks a player's HLS *As HLS*, and a transcode's speed beside it.
+Radio stations play as one stream at their `.m3u8` addresses, and channels whose source sends HLS play that HLS, as before. *Home* says so of a player's HLS, and how fast its transcode goes, among the stream's details.
 
 A player that cannot play what a source sends, or a network too slow for it, can get live channels transcoded with a profile: Overscan's *h264-720p* or *h264-1080p*, or one of the household's own made on *Settings* → *Converting*. Choose it under *Live streams* on the account's page, and set *Conversions at once, on the processor* there to one or more, whose number at a time each such stream counts against, or give Overscan the server's graphics, which have a number of their own. Live TV, a group or a channel can also be set to be transcoded always, or never, for every player ([transcoding.md](transcoding.md)). Transcoding in software takes a strong processor; without it, or when the number at a time is reached, channels play as their sources send them. Players get films and series as their sources send them, but for those that *Settings* → *Converting* → *Films and series*, a shelf or a title sets to be transcoded always: those come transcoded with the profile, at a constant rate, and players can seek in them as in a file ([transcoding.md](transcoding.md)).
 

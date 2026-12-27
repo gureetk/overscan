@@ -364,6 +364,9 @@ func TestConnectionLimit(t *testing.T) {
 	if !h.hub.InUse(src) || h.hub.InUse(src+1) {
 		t.Error("the source that plays is not in use, or another is")
 	}
+	if n := h.hub.Connections(); len(n) != 1 || n[src] != 1 {
+		t.Errorf("connections %v, want one of source %d", n, src)
+	}
 
 	// Another device is refused while the first one plays.
 	resp := get(t, h.link(2, "live/2"))

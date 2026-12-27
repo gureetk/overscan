@@ -184,10 +184,11 @@ func TestRecordings(t *testing.T) {
 	}
 	_ = failed
 
-	// A recording plays as a device of its own, which the overview names.
+	// A recording plays as a device of its own, which Home names, even while its
+	// time is not on the timeline.
 	ta.UseStreams(fakeStreams{{Kind: hub.PlaysChannel, DeviceID: -now.ID, EntryID: cs[0].EntryID, SourceID: ta.sourceID("main"),
 		Source: "main", Channel: "Alpha", Started: ta.clock.Add(-time.Minute), Playing: true}})
-	mustContain(t, "the overview", ta.do("GET", "/admin/", nil, c).Body.String(), "a recording on this server", "Quiz Night")
+	mustContain(t, "Home", ta.home(c), "<strong>Recording</strong>", "Quiz Night")
 
 	// The API schedules a programme from the guide, as a box does.
 	src := ta.sourceID("main")

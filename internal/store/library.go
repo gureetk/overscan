@@ -1206,6 +1206,37 @@ func (s *Store) SetProgress(ctx context.Context, profileID int64, p Progress) er
 	return nil
 }
 
+// ItemProgress is how far a profile was in a film or an episode when its box
+// last said, and how long that is.
+type ItemProgress struct {
+	Position, Duration int       // seconds; 0 if not known
+	At                 time.Time // when the box said so; zero if it has not
+}
+
+// ItemProgressOf returns how far a profile is in the film or the episode with the
+// given ID; kind is KindMovie or KindEpisode.
+func (s *Store) ItemProgressOf(ctx context.Context, profileID int64, kind string, id int64) (ItemProgress, error) {
+	query := `SELECT COALESCE(p.position, 0), COALESCE(NULLIF(p.duration, 0), json_extract(t.details, '$.duration'), 0), COALESCE(p.watched_at, 0)
+		FROM titles t LEFT JOIN progress p ON p.title_id = t.id AND p.episode_id = 0 AND p.profile_id = ?
+		WHERE t.id = ?`
+	if kind == KindEpisode {
+		query = `SELECT COALESCE(p.position, 0), COALESCE(NULLIF(p.duration, 0), e.duration, 0), COALESCE(p.watched_at, 0)
+			FROM episodes e LEFT JOIN progress p ON p.title_id = e.title_id AND p.episode_id = e.id AND p.profile_id = ?
+			WHERE e.id = ?`
+	}
+	var w ItemProgress
+	var at int64
+	err := s.db.QueryRowContext(ctx, query, profileID, id).Scan(&w.Position, &w.Duration, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ItemProgress{}, ErrNotFound
+	}
+	if err != nil {
+		return ItemProgress{}, fmt.Errorf("store: how far profile %d is in %d: %w", profileID, id, err)
+	}
+	w.At = timeOrZero(at)
+	return w, nil
+}
+
 const progressColumns = `p.title_id, p.episode_id, p.position, p.duration, p.finished, p.watched_at`
 
 func scanProgress(row rowScanner) (Progress, error) {
