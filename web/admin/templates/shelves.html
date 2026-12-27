@@ -1,0 +1,71 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The shelves of films or of series, in the order that TVs show them
+     (D192). */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{- $path := $d.View.Path}}
+{{template "side-choice" $d.Side}}
+<div class="page-top">
+  <h1>Shelves</h1>
+  <nav class="views ways" aria-label="Whose shelves">
+    {{- range $d.Ways}}
+    <a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}{{with .Count}} <span class="count quiet">{{.}}</span>{{end}}</a>
+    {{- end}}
+  </nav>
+</div>
+{{template "alerts" .}}
+{{- if $d.Shelves}}
+<div class="lead-row">
+  <p class="lead">TVs show the shelves in this order. Open one to rename it, hide it, lock it or say what to convert.</p>
+  <div class="row-buttons">
+    {{- if $d.Ordered}}
+    <form method="post" action="{{$path}}/order/reset" hx-post="{{$path}}/order/reset" hx-confirm="Put every shelf back in its sources' order?">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <button type="submit">Back to the sources' order</button>
+    </form>
+    {{- end}}
+    <details class="popover right">
+      <summary class="button">Change names</summary>
+      <div class="menu form-menu">
+        {{template "replace-form" (dict "Action" (print $path "/shelves/replace") "Target" "#app" "Back" "" "CSRF" $csrf "What" "shelves")}}
+      </div>
+    </details>
+  </div>
+</div>
+<table class="list shelves">
+  <thead><tr><th class="place">Place</th><th>Shelf</th><th>From</th><th class="right">{{if eq $d.View.Kind "series"}}Series{{else}}Films{{end}}</th><th class="state"><span class="sr">What to know</span></th><th class="right"><span class="sr">Move</span></th></tr></thead>
+  <tbody>
+  {{- range $i, $s := $d.Shelves}}
+  <tr{{if .Hidden}} class="is-hidden"{{end}}>
+    <td class="place"><form method="post" action="{{$path}}/shelves/{{.ID}}/place" hx-post="{{$path}}/shelves/{{.ID}}/place" hx-trigger="change, submit">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <input class="num-input" type="number" name="place" min="1" max="{{len $d.Shelves}}" value="{{inc $i}}" aria-label="Place of {{.Name}}" required>
+      <button type="submit" class="small js-hide">Move</button>
+    </form></td>
+    <td><a class="entry-link" href="{{$d.View.ShelfURL .ID}}">{{.Name}}</a>{{if .Renamed}}<div class="note">Its sources call it {{.Own}}</div>{{end}}</td>
+    <td>{{$d.From .}}</td>
+    <td class="right">{{$d.Titles .}}</td>
+    <td class="state">{{if .Hidden}}Hidden{{else if .Locked}}Locked{{end}}</td>
+    <td class="right"><div class="row-buttons">
+      {{- if $i}}
+      <form method="post" action="{{$path}}/shelves/{{.ID}}/up" hx-post="{{$path}}/shelves/{{.ID}}/up">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <button type="submit" class="quiet icon" aria-label="Move {{.Name}} up" title="Move up">{{template "i-chevron-up"}}</button>
+      </form>
+      {{- end}}
+      {{- if lt (inc $i) (len $d.Shelves)}}
+      <form method="post" action="{{$path}}/shelves/{{.ID}}/down" hx-post="{{$path}}/shelves/{{.ID}}/down">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <button type="submit" class="quiet icon" aria-label="Move {{.Name}} down" title="Move down">{{template "i-chevron-down"}}</button>
+      </form>
+      {{- end}}
+    </div></td>
+  </tr>
+  {{- end}}
+  </tbody>
+</table>
+{{- else}}
+<p class="empty">No shelves yet. They show here once Overscan has read {{if eq $d.View.Kind "series"}}series{{else}}films{{end}} from a source.</p>
+{{- end}}
+{{end}}

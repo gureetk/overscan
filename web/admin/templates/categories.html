@@ -49,7 +49,7 @@
     {{- else if eq $d.Kind.Kind "live"}}
     <p class="empty">No categories yet: they show here once Overscan has read {{$d.Source.Name}}.</p>
     {{- else}}
-    <p class="empty">No categories yet. Overscan reads {{$d.Source.Name}}'s {{$d.Kind.Nouns}} when a box first opens {{$d.Kind.Screen}}, or now with Read them now.</p>
+    <p class="empty">No categories yet. Overscan reads {{$d.Source.Name}}'s {{$d.Kind.Nouns}} when a TV first opens {{$d.Kind.Screen}} or you open the Library, or now with Read them now.</p>
     {{- end}}
     <div class="form-buttons">
       <button type="submit" class="primary">Save</button>

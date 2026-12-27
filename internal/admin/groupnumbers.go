@@ -178,12 +178,11 @@ func (a *Admin) replaceGroupsForm(w http.ResponseWriter, r *http.Request, s stor
 }
 
 // replaceShelvesForm finds and replaces text in the names of the shelves,
-// from the Movies or Series page.
+// from the page of the shelves.
 func (a *Admin) replaceShelvesForm(kind string) signedInFn {
 	return func(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-		lv := parseLibraryView(kind, backValues(r))
 		done, err := a.replaceShelfNames(r.Context(), kind, r.PostFormValue("find"), r.PostFormValue("with"))
-		a.libraryDone(w, r, s, lv, err, renamedText("shelf", done))
+		a.shelvesDone(w, r, s, kind, err, renamedText("shelf", done))
 	}
 }
 

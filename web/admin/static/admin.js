@@ -96,7 +96,8 @@ document.addEventListener("change", (e) => {
   }
 });
 
-// On a phone, the boxes of the channels show once a button asks for them.
+// The boxes of the titles, and on a phone those of the channels, show once a
+// button asks for them.
 document.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-select-rows]");
   if (!button) {
@@ -104,8 +105,9 @@ document.addEventListener("click", (e) => {
   }
   const on = button.getAttribute("aria-pressed") !== "true";
   button.setAttribute("aria-pressed", on);
-  button.textContent = on ? "Done" : "Select";
-  document.querySelector("#lineup-results")?.classList.toggle("picking", on);
+  button.dataset.words ??= button.textContent;
+  button.textContent = on ? "Done" : button.dataset.words;
+  document.querySelector("#lineup-results, #library-results")?.classList.toggle("picking", on);
   if (!on) {
     document.querySelector("#bulk")?.reset();
   }
@@ -209,24 +211,30 @@ document.addEventListener("reset", (e) => {
   }
 });
 
-// Opening a channel, or a device, in the panel marks its row, and a list that
-// asks for itself again keeps the mark.
+// Opening a channel, a device or a title in the panel marks its row, or its
+// poster, and a list that asks for itself again keeps the mark, as posters
+// keep their boxes.
+const openable = "tr, .posters > li";
+const opened = "tr.open, .posters > li.open";
 document.addEventListener("htmx:afterSwap", () => {
-  if (document.querySelector("aside.drawer") && !document.querySelector("tr.open")) {
+  if (document.querySelector("aside.drawer") && !document.querySelector(opened)) {
     for (const link of document.querySelectorAll("a.entry-link")) {
       if (link.href === location.href) {
-        link.closest("tr")?.classList.add("open");
+        link.closest(openable)?.classList.add("open");
       }
     }
+  }
+  if (document.querySelector('button[data-select-rows][aria-pressed="true"]')) {
+    document.querySelector("#lineup-results, #library-results")?.classList.add("picking");
   }
 });
 document.addEventListener("click", (e) => {
   const link = e.target.closest("a.entry-link");
   if (link) {
-    for (const row of document.querySelectorAll("tr.open")) {
+    for (const row of document.querySelectorAll(opened)) {
       row.classList.remove("open");
     }
-    link.closest("tr")?.classList.add("open");
+    link.closest(openable)?.classList.add("open");
   }
   // A click outside an open menu closes it.
   for (const menu of document.querySelectorAll("details.popover[open]")) {

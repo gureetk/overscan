@@ -16,16 +16,34 @@ import (
 	"testing"
 	"time"
 
+	"overscan.gureet.ca/internal/library"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
 )
 
-// fakeLists stands in for the library's reads of lists.
+// fakeLists stands in for the library's reads of lists, and of titles.
 type fakeLists struct {
-	mu    sync.Mutex
-	read  []string // "<source> <kind>"
-	block bool     // a read takes until its context is done
-	err   error
+	mu     sync.Mutex
+	read   []string // "<source> <kind>"
+	block  bool     // a read takes until its context is done
+	err    error
+	wanted []string // the kinds that WantNew was asked for
+	opened []int64  // the titles that Open was asked for
+	state  library.State
+}
+
+func (f *fakeLists) WantNew(_ context.Context, kind string, _ time.Duration, _ func(store.Source) bool) (library.State, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.wanted = append(f.wanted, kind)
+	return f.state, nil
+}
+
+func (f *fakeLists) Open(_ context.Context, id int64) (library.Opened, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opened = append(f.opened, id)
+	return library.Opened{}, nil
 }
 
 func (f *fakeLists) ReadList(ctx context.Context, sourceID int64, kind string) error {

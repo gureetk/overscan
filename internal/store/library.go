@@ -851,6 +851,12 @@ type Title struct {
 // Title returns the title with the given ID if devices see it, and
 // ErrNotFound if they do not.
 func (s *Store) Title(ctx context.Context, id int64) (Title, error) {
+	return s.titleWhere(ctx, id, libraryShown)
+}
+
+// titleWhere returns the title t with the given ID, of a source s, if the
+// condition where holds for it.
+func (s *Store) titleWhere(ctx context.Context, id int64, where string) (Title, error) {
 	var t Title
 	var summary, backdropFill string
 	var details, detailsAt sql.NullString
@@ -859,7 +865,7 @@ func (s *Store) Title(ctx context.Context, id int64) (Title, error) {
 			COALESCE(t.category_id, 0), t.summary, t.details, t.details_at, t.backdrop_fill
 		FROM titles t JOIN sources s ON s.id = t.source_id
 			LEFT JOIN library_categories c ON c.id = t.category_id
-		WHERE t.id = ? AND `+libraryShown, id),
+		WHERE t.id = ? AND `+where, id),
 		&t.SourceID, &t.SourceType, &t.Key, &t.Container, &t.File, &t.Shelf, &t.CategoryID, &summary, &details,
 		&detailsAt, &backdropFill)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1383,12 +1389,21 @@ type ArtSource struct {
 // player keeps what it was given, and its wide pictures likewise, with its
 // source.
 func (s *Store) TitleArt(ctx context.Context, id int64) (posters, backdrops []string, src ArtSource, err error) {
+	return s.titleArt(ctx, id, libraryShown)
+}
+
+// AdminTitleArt is TitleArt for a title that the admin lists, hidden or not.
+func (s *Store) AdminTitleArt(ctx context.Context, id int64) (posters, backdrops []string, src ArtSource, err error) {
+	return s.titleArt(ctx, id, libraryListed)
+}
+
+func (s *Store) titleArt(ctx context.Context, id int64, where string) (posters, backdrops []string, src ArtSource, err error) {
 	var poster, posterFound, posterFill, summary, backdropFill string
 	var details sql.NullString
 	err = s.db.QueryRowContext(ctx, `
 		SELECT t.poster, t.poster_found, t.poster_fill, t.summary, t.details, t.backdrop_fill, s.id, s.type, s.user_agent, s.public_only
 		FROM titles t JOIN sources s ON s.id = t.source_id
-		WHERE t.id = ? AND `+libraryShown, id).Scan(&poster, &posterFound, &posterFill, &summary, &details, &backdropFill, &src.ID,
+		WHERE t.id = ? AND `+where, id).Scan(&poster, &posterFound, &posterFill, &summary, &details, &backdropFill, &src.ID,
 		&src.Type, &src.UserAgent, &src.PublicOnly)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ArtSource{}, ErrNotFound

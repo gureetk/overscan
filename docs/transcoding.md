@@ -31,7 +31,7 @@ Players that get a channel as HLS ([outputs.md](outputs.md), *HLS for players*) 
 
 ## Films and series
 
-Films and series as a whole (*Settings* → *Converting* → *Films and series*), a shelf (its *Transcoding…* button on *Movies* or *Series*) and a title (tick it, then *Transcoding* in the bar) are each:
+Films and series as a whole (*Settings* → *Converting* → *Films and series*), a shelf (*Convert*, in its settings in the *Library*) and a title (*Convert*, in its panel, or in the bar of ticked titles) are each:
 
 - *as needed*: a film or an episode whose video the box cannot play, as its playback check says, is transcoded to H.264: by a Jellyfin source's own transcoder where *Let Jellyfin convert its own films* is on, and else by Overscan's ffmpeg where *Conversions at once, on the processor* or the graphics allow; as before;
 - *always*, with a profile: the box, the players and the Stalker clients get it transcoded with the profile, whether or not they could play it as it is. Its sound goes as the profile says, as far as the box plays it: AAC where the box plays AAC, and else Dolby Digital;

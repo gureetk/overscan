@@ -126,7 +126,7 @@ func TestShelfSettings(t *testing.T) {
 	if err != nil || drama.Titles != 3 || drama.HiddenTitles != 1 || drama.Own != "Drama" || drama.Renamed() {
 		t.Fatalf("the admin's shelf %+v, %v", drama, err)
 	}
-	listed, total, err := s.AdminTitles(ctx, KindMovie, &drama, "", 0, 10)
+	listed, total, err := s.AdminTitles(ctx, TitleQuery{Kind: KindMovie, Shelf: &drama}, 0, 10)
 	if err != nil || total != 3 || len(listed) != 3 || listed[0].Name != "Around 100% of_it" || !listed[0].Hidden ||
 		listed[0].Source != "main" || listed[0].Shelf != "Drama" || listed[1].Name != "Other Drama" || listed[1].Source != "one" ||
 		listed[1].Hidden {
@@ -135,11 +135,11 @@ func TestShelfSettings(t *testing.T) {
 	if a, err := s.AdminTitleByID(ctx, byName["Around 100% of_it"]); err != nil || !a.Hidden {
 		t.Errorf("a hidden title for the admin %+v, %v", a, err)
 	}
-	if listed, total, _ := s.AdminTitles(ctx, KindMovie, nil, "FILM 100", 1, 1); total != 3 || len(listed) != 1 || listed[0].Name != "Film 1002" {
+	if listed, total, _ := s.AdminTitles(ctx, TitleQuery{Kind: KindMovie, Text: "FILM 100"}, 1, 1); total != 3 || len(listed) != 1 || listed[0].Name != "Film 1002" {
 		t.Errorf("searched %+v, %d", listed, total)
 	}
 	kidsShelf, _ := s.LibraryShelf(ctx, KindMovie, kids.ID)
-	if listed, total, _ := s.AdminTitles(ctx, KindMovie, &kidsShelf, "", 0, 10); total != 3 || len(listed) != 3 {
+	if listed, total, _ := s.AdminTitles(ctx, TitleQuery{Kind: KindMovie, Shelf: &kidsShelf}, 0, 10); total != 3 || len(listed) != 3 {
 		t.Errorf("the portal's shelf %+v, %d", listed, total)
 	}
 
@@ -184,3 +184,172 @@ func TestShelfSettings(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// adminNames returns the names of the titles that a query is for, in order.
+func adminNames(t *testing.T, s *Store, q TitleQuery) []string {
+	t.Helper()
+	titles, total, err := s.AdminTitles(context.Background(), q, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != len(titles) {
+		t.Errorf("%+v: %d titles of %d", q, len(titles), total)
+	}
+	out := []string{}
+	for _, ti := range titles {
+		out = append(out, ti.Name)
+	}
+	return out
+}
+
+// TestAdminTitleLists lists the films and the series in the admin's orders,
+// and those to sort out together (D192).
+func TestAdminTitleLists(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	id := addSources(t, s, xtreamSource("main"))["main"]
+	at := time.Date(2026, 12, 4, 18, 0, 0, 0, time.UTC)
+	if _, err := s.ApplyLibrary(ctx, id, KindMovie, filmCategories, films, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplyLibrary(ctx, id, KindSeries, []LibraryCategory{{Key: "31", Name: "Nature"}}, []LibraryTitle{
+		{Key: "6001", Category: "31", Name: "Coastline", Year: 2021, Poster: "http://img.example/6001.jpg",
+			AddedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}}, at); err != nil {
+		t.Fatal(err)
+	}
+	byName := titleIDs(t, s)
+	if _, err := s.SetTitlesHidden(ctx, []int64{byName["quiet harbour"], byName["Coastline"]}, true); err != nil {
+		t.Fatal(err)
+	}
+	// The series' poster did not load.
+	if err := s.PictureFailed(ctx, id, "http://img.example/6001.jpg", at); err != nil {
+		t.Fatal(err)
+	}
+
+	since := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		what string
+		q    TitleQuery
+		want []string
+	}{
+		{"both by name", TitleQuery{}, []string{"Around 100% of_it", "Coastline", "Lost Reel", "quiet harbour", "The Long Field"}},
+		{"the films by what was added", TitleQuery{Kind: KindMovie, Order: ByAdded}, []string{"quiet harbour", "Around 100% of_it", "The Long Field", "Lost Reel"}},
+		{"both by year", TitleQuery{Order: ByYear}, []string{"The Long Field", "Coastline", "quiet harbour", "Around 100% of_it", "Lost Reel"}},
+		{"added since", TitleQuery{Kind: KindMovie, List: TitlesRecent, Since: since}, []string{"Around 100% of_it", "quiet harbour"}},
+		{"without a poster", TitleQuery{List: TitlesNoPoster}, []string{"Around 100% of_it", "Coastline", "Lost Reel", "quiet harbour"}},
+		{"films without one", TitleQuery{Kind: KindMovie, List: TitlesNoPoster, Text: "reel"}, []string{"Lost Reel"}},
+		{"hidden", TitleQuery{List: TitlesHidden}, []string{"Coastline", "quiet harbour"}},
+	} {
+		if got := adminNames(t, s, c.q); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.what, got, c.want)
+		}
+	}
+	for _, q := range []TitleQuery{{Kind: "song"}, {List: "lost"}} {
+		if _, _, err := s.AdminTitles(ctx, q, 0, 10); err == nil {
+			t.Errorf("%+v: no error", q)
+		}
+	}
+	movies, series, err := s.AdminTitleCounts(ctx, since)
+	if want := (TitleCounts{All: 4, Recent: 2, NoPoster: 3, Hidden: 1}); err != nil || movies != want {
+		t.Errorf("films %+v, want %+v, %v", movies, want, err)
+	}
+	if want := (TitleCounts{All: 1, NoPoster: 1, Hidden: 1}); series != want {
+		t.Errorf("series %+v, want %+v", series, want)
+	}
+}
+
+// TestAdminTitlePage says all that the admin shows of a title, hidden or
+// not: where its poster comes from, its episodes, and who watched it (D192).
+func TestAdminTitlePage(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	id := addSources(t, s, xtreamSource("main"))["main"]
+	at := time.Date(2026, 12, 4, 18, 0, 0, 0, time.UTC)
+	if _, err := s.ApplyLibrary(ctx, id, KindMovie, filmCategories, films, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplyLibrary(ctx, id, KindSeries, nil, []LibraryTitle{{Key: "6001", Name: "Coastline"}}, at); err != nil {
+		t.Fatal(err)
+	}
+	byName := titleIDs(t, s)
+	field, coast := byName["The Long Field"], byName["Coastline"]
+	if err := s.SetSeriesDetails(ctx, coast, TitleDetails{}, []LibraryEpisode{{Key: "1", Season: 1, Number: 1}, {Key: "2", Season: 1, Number: 2},
+		{Key: "3", Season: 2, Number: 1}}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPictureFill(ctx, byName["quiet harbour"], "https://image.tmdb.org/t/p/w342/harbour.jpg", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetTitlesHidden(ctx, []int64{field, byName["quiet harbour"]}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := s.AdminTitlePageByID(ctx, field)
+	if err != nil || !p.Hidden || p.Title.Name != "The Long Field" || p.Title.Year != 2024 || p.Title.Summary.Genre != "Drama" ||
+		p.PosterFrom != PosterFromSource || p.PosterFailed || p.CanPlayOwn || p.Seasons != 0 || len(p.Watched) != 0 {
+		t.Errorf("a hidden film %+v, %v", p, err)
+	}
+	if p, err := s.AdminTitlePageByID(ctx, byName["quiet harbour"]); err != nil || p.PosterFrom != PosterFromTMDB {
+		t.Errorf("a poster that TMDB gave: from %q, %v", p.PosterFrom, err)
+	}
+	if p, err := s.AdminTitlePageByID(ctx, byName["Lost Reel"]); err != nil || p.PosterFrom != "" || p.PosterFailed {
+		t.Errorf("no poster: from %q, failed %v, %v", p.PosterFrom, p.PosterFailed, err)
+	}
+	if _, err := s.AdminTitlePageByID(ctx, 99999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no such title: %v", err)
+	}
+
+	// Its poster is the admin's to show while it is hidden, and is not the
+	// devices'.
+	if posters, _, src, err := s.AdminTitleArt(ctx, field); err != nil || !reflect.DeepEqual(posters, []string{"http://img.example/5001.jpg"}) || src.ID != id {
+		t.Errorf("the admin's picture %q, %+v, %v", posters, src, err)
+	}
+	if _, _, _, err := s.TitleArt(ctx, field); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a device's picture of a hidden title: %v", err)
+	}
+	if err := s.PictureFailed(ctx, id, "http://img.example/5001.jpg", at); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.AdminTitlePageByID(ctx, field); err != nil || !p.PosterFailed {
+		t.Errorf("a poster that did not load: %+v, %v", p, err)
+	}
+
+	// Who watched: each profile once, by the episode it watched last.
+	account, err := s.AddAccount(ctx, "Upstairs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := kidsProfile(t, s, account.ID)
+	second, err := s.AddProfile(ctx, account.ID, "Alex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	episodes, err := s.Episodes(ctx, coast)
+	if err != nil || len(episodes) != 3 {
+		t.Fatalf("episodes %+v, %v", episodes, err)
+	}
+	for _, w := range []struct {
+		profile int64
+		p       Progress
+	}{
+		{first, Progress{EpisodeID: episodes[0].ID, Finished: true, Duration: 3000, WatchedAt: at}},
+		{first, Progress{EpisodeID: episodes[2].ID, Position: 600, Duration: 3000, WatchedAt: at.Add(time.Hour)}},
+		{second.ID, Progress{EpisodeID: episodes[1].ID, Position: 900, WatchedAt: at.Add(2 * time.Hour)}},
+	} {
+		w.p.TitleID = coast
+		if err := s.SetProgress(ctx, w.profile, w.p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err = s.AdminTitlePageByID(ctx, coast)
+	if err != nil || p.Seasons != 2 || p.Episodes != 3 || len(p.Watched) != 2 {
+		t.Fatalf("a series %+v, %v", p, err)
+	}
+	if w := p.Watched[0]; w.Profile != "Alex" || w.Only || w.Season != 1 || w.Number != 2 || w.Position != 900 || w.Duration != 0 ||
+		!w.At.Equal(at.Add(2*time.Hour)) {
+		t.Errorf("the latest %+v", w)
+	}
+	if w := p.Watched[1]; w.Account != account.Name || w.Season != 2 || w.Number != 1 || w.Position != 600 || w.Finished {
+		t.Errorf("the one before %+v", w)
+	}
+}

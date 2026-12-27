@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"overscan.gureet.ca/internal/library"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
 )
@@ -22,15 +23,22 @@ import (
 // it brings changes at once; the API's PUT only saves, and
 // sources/{id}/categories/{kind}/read reads.
 
-// Lists builds the library's lists again; the library does.
+// Lists reads the sources' films and series; the library does.
 type Lists interface {
 	// ReadList reads a source's list of films or of series now, and waits
 	// for it until ctx is done.
 	ReadList(ctx context.Context, sourceID int64, kind string) error
+	// WantNew starts the reads of the lists of a kind that are due, and
+	// waits for up to wait for those of the sources that uses picks.
+	WantNew(ctx context.Context, kind string, wait time.Duration, uses func(store.Source) bool) (library.State, error)
+	// Open reads what a source says of a title that devices see, if that is
+	// due, and waits for it until ctx is done.
+	Open(ctx context.Context, id int64) (library.Opened, error)
 }
 
 // UseLists gives the admin what reads the sources' lists of films and of
-// series, which a change to the categories that a source brings needs.
+// series: a change to the categories that a source brings needs it, and so
+// do the pages of the Library.
 func (a *Admin) UseLists(l Lists) { a.lists = l }
 
 // maxCategoriesFormBytes bounds the form that saves a source's ticks: a
@@ -553,7 +561,7 @@ func (a *Admin) applyCategories(w http.ResponseWriter, r *http.Request, s store.
 		return
 	}
 	if k.Kind != store.KindLive && counts[src.ID][k.Kind].Listed == 0 {
-		a.categoriesDone(w, r, s, k.Path, nil, fmt.Sprintf("%s. It takes effect when %s's %s are first read: when a box first opens %s.",
+		a.categoriesDone(w, r, s, k.Path, nil, fmt.Sprintf("%s. It takes effect when %s's %s are first read: when a TV first opens %s, or you open the Library.",
 			saved, src.Name, k.Nouns, k.Screen))
 		return
 	}

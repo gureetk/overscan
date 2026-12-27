@@ -1,215 +1,259 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Films or series by their posters (D192): all of them, a shelf, or a list
+     of what to sort out. */}}
 {{define "content"}}
-<div class="page-head">
-  <div>
-    <h1>{{.Data.Heading}}</h1>
-    <p class="lead">What devices see of the {{if eq .Data.Noun "film"}}films{{else}}series{{end}} of your sources: their shelves, in their order, and what is hidden or locked. Changes here stay when sources are read again.</p>
+{{- $d := .Data}}
+{{template "side-choice" $d.Side}}
+<div class="page-top">
+  <h1 id="titles-title">{{$d.Heading}}</h1>
+  {{- if and $d.Selected}}
+  <div class="row-buttons">
+    <a class="button" href="{{$d.View.SettingsURL}}" hx-get="{{$d.View.SettingsPanelURL}}" hx-target="#title-panel" hx-select="unset" hx-push-url="{{$d.View.SettingsURL}}">Shelf settings</a>
   </div>
-  <p class="hint"><strong>{{count .Data.Shown}}</strong> of {{.Data.Count .Data.All}} shown</p>
+  {{- end}}
 </div>
-<div id="library-main">
 {{template "alerts" .}}
-{{- if and .Data.Locks (not .Data.PINSet)}}
-<p class="alert error locks-notice">The {{if eq .Data.Locks 1}}lock on a shelf or a title does{{else}}{{.Data.Locks}} locks on shelves and titles do{{end}} nothing until there is a parental PIN. <a href="/admin/settings/parental">Set one in Settings</a>.</p>
+{{- if and $d.Locks (not $d.PINSet)}}
+<p class="alert error locks-notice">{{if eq $d.Locks 1}}One lock does{{else}}{{count $d.Locks}} locks do{{end}} nothing until there is a PIN. <a href="/admin/settings/parental">Set one in Settings</a>.</p>
 {{- end}}
-<div class="lineup library">
-  <aside class="card groups-panel" aria-labelledby="shelves-title">
-    <div class="groups-head">
-      <h2 id="shelves-title">Shelves</h2>
-      <details class="popover">
-        <summary class="button quiet icon" aria-label="Find and replace in the shelves' names" title="Find and replace in the shelves' names">{{template "i-pencil"}}</summary>
-        <div class="menu form-menu">
-          {{template "replace-form" (dict "Action" (print .Data.View.Path "/shelves/replace") "Target" "#library-main" "Back" .Data.View.Back "CSRF" .Session.CSRFToken "What" "shelves")}}
-        </div>
-      </details>
-      {{- if .Data.Ordered}}
-      <form method="post" action="{{.Data.View.Path}}/order/reset" hx-post="{{.Data.View.Path}}/order/reset" hx-target="#library-main" hx-select="#library-main" hx-swap="outerHTML" hx-confirm="Put every shelf back in its sources' order?">
-        <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-        <input type="hidden" name="back" value="{{.Data.View.Back}}">
-        <button type="submit" class="small quiet" title="Every shelf back in its sources' order">Sources' order</button>
-      </form>
-      {{- end}}
-    </div>
-    <input type="search" class="group-filter" placeholder="Filter the shelves" aria-label="Filter the shelves" data-filter="#shelf-list" data-js-only hidden>
-    <nav id="shelf-list" class="group-list" aria-label="Shelves">
-      <a href="{{.Data.View.ShelfURL 0}}"{{if not .Data.View.Shelf}} aria-current="page"{{end}} class="all"><span class="g-name">All {{if eq .Data.Noun "film"}}films{{else}}series{{end}}</span><span class="g-count">{{count .Data.All}}</span></a>
-      {{- range .Data.Shelves}}
-      <a href="{{$.Data.View.ShelfURL .ID}}"{{if $.Data.View.IsShelf .ID}} aria-current="page"{{end}}{{if .Hidden}} class="is-hidden"{{end}} data-name="{{.Name}}">
-        <span class="g-name">{{.Name}}</span>
-        {{- if .Locked}}<span class="g-mark locked" title="Its titles need the parental PIN">{{template "i-lock"}}<span class="sr">locked</span></span>{{end}}
-        {{- if .Hidden}}<span class="g-mark" title="Hidden from devices">{{template "i-eye-off"}}<span class="sr">hidden</span></span>{{else}}<span class="g-count" title="{{if .Portal}}Read so far from the portal{{else}}{{sub .Titles .HiddenTitles}} of {{.Titles}} shown{{end}}">{{if .Portal}}{{.Titles}}{{if ge .Total 0}}/{{.Total}}{{end}}{{else}}{{sub .Titles .HiddenTitles}}{{if .HiddenTitles}}/{{.Titles}}{{end}}{{end}}</span>{{end}}
-      </a>
-      {{- else}}
-      <p class="empty">No shelves yet. They appear when a device first asks for {{if eq .Data.Noun "film"}}films{{else}}series{{end}}, and Overscan reads its sources.</p>
-      {{- end}}
-    </nav>
-  </aside>
-
-  <section class="card channels-panel" aria-labelledby="titles-title">
-    <form method="get" action="{{.Data.View.Path}}" class="group-pick">
-      <label for="shelf-pick" class="sr">Shelf</label>
-      <select id="shelf-pick" name="shelf" data-autosubmit>
-        <option value=""{{if not .Data.View.Shelf}} selected{{end}}>All {{if eq .Data.Noun "film"}}films{{else}}series{{end}}</option>
-        {{- range .Data.Shelves}}<option value="{{.ID}}"{{if $.Data.View.IsShelf .ID}} selected{{end}}>{{.Name}}{{if .Hidden}} (hidden){{end}}</option>{{end}}
-      </select>
-      <button type="submit" class="small js-hide">Show</button>
-    </form>
-    {{- with .Data.Selected}}{{template "shelf-head" (dict "S" . "D" $.Data "CSRF" $.Session.CSRFToken)}}{{else}}
-    <div class="group-head"><h2 id="titles-title">All {{if eq .Data.Noun "film"}}films{{else}}series{{end}}</h2>
-    <p class="hint">Hide or lock a whole shelf from its own page, on the left. A title hidden here stays hidden on every shelf, in search and in Recently Added; a locked one needs the parental PIN to play.</p></div>
-    {{- end}}
-
-    {{- if or .Data.Total .Data.View.Query}}
-    <form method="get" action="{{.Data.View.Path}}" class="search" hx-get="{{.Data.View.Path}}" hx-trigger="input changed delay:400ms, submit" hx-sync="this:replace" hx-target="#library-results" hx-select="#library-results" hx-swap="outerHTML" hx-push-url="true">
-      {{- with .Data.View.Shelf}}<input type="hidden" name="shelf" value="{{.}}">{{end}}
-      {{template "i-search"}}
-      <input type="search" name="q" value="{{.Data.View.Query}}" placeholder="Find a title by name" aria-label="Find a title by name">
-      <button type="submit" class="small js-hide">Find</button>
-    </form>
-    {{- end}}
-
-    <div id="library-results">
-    {{- if .Data.Titles}}
-    <div class="table-wrap">
-    <table class="list channels titles">
-      <thead><tr>
-        <th class="tick"><input type="checkbox" data-tick-all data-js-only hidden aria-label="Tick every title on this page"></th>
-        <th>Name</th>
-        <th class="year">Year</th>
-        <th class="group">Source</th>
-        <th class="state"><span class="sr">What is set</span></th>
-      </tr></thead>
-      <tbody>
-      {{- range .Data.Titles}}
-      <tr id="title-{{.ID}}"{{if .Hidden}} class="is-hidden"{{end}}>
-        <td class="tick"><input type="checkbox" name="ids" value="{{.ID}}" form="bulk" aria-label="Tick {{.Name}}"></td>
-        {{- $shelf := and (not $.Data.Selected) .Shelf}}
-        <td class="name">{{.Name}}
-          {{- if $shelf}}<div class="note">{{.Shelf}}{{if .Year}}<span class="year-note"> · {{.Year}}</span>{{end}}</div>
-          {{- else if .Year}}<div class="note year-note">{{.Year}}</div>{{end}}</td>
-        <td class="year">{{if .Year}}{{.Year}}{{else}}<span class="muted">–</span>{{end}}</td>
-        <td class="group">{{.Source}}</td>
-        <td class="state"><div class="chips">
-          {{- if .Hidden}}<span class="badge">{{template "i-eye-off"}}Hidden</span>{{end}}
-          {{- $adultLock := and .Adult (eq $.Data.Adult "lock")}}
-          {{- if .Own}}<span class="badge locked" title="It needs the parental PIN to play">{{template "i-lock"}}Locked</span>
-          {{- else if and .Locked (not $.Data.Selected) (not $adultLock)}}<span class="badge locked" title="Its shelf is locked: it needs the parental PIN to play">{{template "i-lock"}}Locked</span>{{end}}
-          {{- if .Adult}}<span class="badge{{if $adultLock}} locked{{end}}" title="{{$.Data.AdultNote}}">{{if $adultLock}}{{template "i-lock"}}{{else if eq $.Data.Adult "hide"}}{{template "i-eye-off"}}{{end}}For adults</span>{{end}}
-          {{- with $.Data.TitleTranscodeBadge .}}<span class="badge{{if ne . "Not transcoded"}} accent{{end}}" title="Whether the boxes get it transcoded, whatever its shelf says">{{.}}</span>{{end}}
-        </div></td>
-      </tr>
-      {{- end}}
-      </tbody>
-    </table>
-    </div>
-    <nav class="pages" aria-label="Pages">
-      <span>{{.Data.First}}–{{.Data.Last}} of {{.Data.Total}}</span>
-      {{- with .Data.Prev}}<a href="{{$.Data.View.URL .}}">Previous</a>{{end}}
-      {{- with .Data.Next}}<a href="{{$.Data.View.URL .}}">Next</a>{{end}}
-      <span class="tick-hint">Tick titles to hide, show, lock or unlock several at once, or to say whether they are transcoded.</span>
-    </nav>
-    <form id="bulk" method="post" action="{{.Data.View.Path}}/titles" hx-post="{{.Data.View.Path}}/titles" hx-target="#library-main" hx-select="#library-main" hx-swap="outerHTML" class="bulk" role="toolbar" aria-label="Ticked titles">
-      <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
-      <input type="hidden" name="back" value="{{.Data.View.Back}}">
-      <span class="bulk-count"></span>
-      <button type="submit" name="action" value="hide">{{template "i-eye-off"}}Hide</button>
-      <button type="submit" name="action" value="show" class="phone-hide">{{template "i-eye"}}Show</button>
-      <button type="submit" name="action" value="lock" title="They need the parental PIN to play">Lock</button>
-      <button type="submit" name="action" value="unlock" class="phone-hide" title="Unless their shelf is locked">Unlock</button>
-      <details class="popover up">
-        <summary class="button">More{{template "i-chevron-up"}}</summary>
-        <div class="menu form-menu wide">
-          <button type="submit" name="action" value="show" class="phone-only">Show</button>
-          <button type="submit" name="action" value="unlock" class="phone-only" title="Unless their shelf is locked">Unlock</button>
-          <hr class="phone-only">
-          <p class="menu-label">Transcoding</p>
-          <div class="row-form">
-            <select name="transcode" aria-label="Whether the ticked titles are transcoded">
-              {{- range .Data.TitleTranscodeOptions}}
-              <option value="{{.Value}}">{{.Label}}</option>
-              {{- end}}
-            </select>
-            <button type="submit" name="action" value="transcode" class="primary">Set</button>
-          </div>
-          <p class="hint">Never: this server does not transcode their video, even where a box may not play it. Always: the boxes, the players and the Stalker clients get them transcoded with the profile, whether or not they could play them as they are. A series' episodes follow it. <a href="/admin/settings/converting">Converting</a> has the profiles.</p>
-        </div>
-      </details>
-      <button type="reset" class="icon untick" aria-label="Untick all" title="Untick all">{{template "i-close"}}</button>
-    </form>
-    {{- else}}
-    <p class="empty">{{if .Data.View.Query}}No title here has “{{.Data.View.Query}}” in its name.{{else if .Data.All}}No titles here{{if and .Data.Selected .Data.Selected.Portal}} yet: a portal's titles are read a page at a time, as devices browse its shelf{{end}}.{{else}}No {{if eq .Data.Noun "film"}}films{{else}}series{{end}} yet. They appear when a device first asks for them, and Overscan reads its sources.{{end}}</p>
-    {{- end}}
-    </div>
-  </section>
+{{- with $d.Lead}}
+<p class="lead">{{.}}{{if $d.View.IsList "no_poster"}} <a href="/admin/settings/details">Set it up in Film details</a>.{{end}}</p>
+{{- end}}
+{{- if and $d.Reading $d.Titles}}
+<p class="note on">Overscan is reading a new source. What it brings shows here once you open the page again.</p>
+{{- end}}
+{{- if or $d.Total $d.View.Query}}
+<div class="list-tools">
+  <form id="find-title" method="get" action="{{$d.View.Path}}" class="search" role="search" hx-get="{{$d.View.Path}}" hx-trigger="input changed delay:400ms, submit" hx-sync="this:replace" hx-target="#library-results" hx-select="#library-results" hx-swap="outerHTML" hx-push-url="true">
+    {{- with $d.View.Shelf}}<input type="hidden" name="shelf" value="{{.}}">{{end}}
+    {{- with $d.View.List}}<input type="hidden" name="show" value="{{.}}">{{end}}
+    {{template "i-search"}}
+    <input type="search" name="q" value="{{$d.View.Query}}" placeholder="Name" aria-label="Find a title by its name">
+    <button type="submit" class="small js-hide">Find</button>
+  </form>
+  <select name="order" form="find-title" data-autosubmit aria-label="Order">
+    {{- range $d.Orders}}<option value="{{.Value}}"{{if eq .Value $d.View.Order}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  <button type="button" class="select-rows" data-select-rows aria-pressed="false" data-js-only hidden>Tick several</button>
 </div>
+{{- end}}
+<div id="library-results" class="posters-page"{{if and $d.Reading (not $d.Titles)}} hx-get="{{$d.View.URL 0}}" hx-trigger="every 3s"{{end}}>
+{{- if $d.Titles}}
+<label class="check tick-page" data-js-only hidden><input type="checkbox" data-tick-all>All on this page</label>
+<ul class="posters">
+  {{- range $d.Titles}}{{template "poster" ($d.Cell .)}}{{end}}
+</ul>
+<nav class="pages" aria-label="Pages">
+  <span>{{$d.First}}–{{$d.Last}} of {{count $d.Total}}</span>
+  {{- with $d.Prev}}<a href="{{$d.View.URL .}}">Previous</a>{{end}}
+  {{- with $d.Next}}<a href="{{$d.View.URL .}}">Next</a>{{end}}
+</nav>
+{{template "bulk" .}}
+{{- else}}
+<p class="empty">{{$d.Empty}}</p>
+{{- if and $d.Side.Empty (not $d.View.Query)}}
+<p><a class="button" href="/admin/sources/new">Add a source</a></p>
+{{- end}}
+{{- end}}
 </div>
 {{end}}
 
-{{define "shelf-head"}}
-<div class="group-head">
-  <div class="group-title">
-    <div class="group-name">
-      <h2 id="titles-title">{{.S.Name}}</h2>
-      {{- if .S.Hidden}}<span class="badge">{{template "i-eye-off"}}Hidden</span>{{end}}
-      {{- if .S.Locked}}<span class="badge locked">{{template "i-lock"}}Locked</span>{{end}}
-      <details class="popover">
-        <summary class="button quiet icon" aria-label="Rename the shelf" title="Rename the shelf">{{template "i-pencil"}}</summary>
-        <div class="menu form-menu">
-          <form method="post" action="{{.D.View.Path}}/shelves/{{.S.ID}}/rename" hx-post="{{.D.View.Path}}/shelves/{{.S.ID}}/rename" hx-target="#library-main" hx-select="#library-main" hx-swap="outerHTML" class="row-form">
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <input type="hidden" name="back" value="{{.D.View.Back}}">
-            <input name="name" maxlength="100" value="{{.S.Name}}" placeholder="{{.S.Own}}" aria-label="Name of the shelf">
-            <button type="submit" class="primary">Rename</button>
-          </form>
-          <p class="hint">Empty, it takes its sources' name: {{.S.Own}}.</p>
-        </div>
-      </details>
+{{define "panel"}}
+{{- if .Data.Open}}{{template "title-panel" .Data.Open}}{{else if .Data.Settings}}{{template "shelf-panel" .Data.Settings}}{{else}}<div id="title-panel"></div>{{end}}
+{{end}}
+
+{{/* A title's poster, with its name and year, and a box to tick. */}}
+{{define "poster"}}
+{{- $hidden := .Hidden}}
+{{- $locked := .Locked}}
+<li id="title-{{.T.ID}}" class="{{if .Open}}open{{end}}{{if $hidden}} is-hidden{{end}}">
+  <a class="entry-link" href="{{.View.TitleURL .T.ID}}" hx-get="{{.View.PanelURL .T.ID}}" hx-target="#title-panel" hx-select="unset" hx-push-url="{{.View.TitleURL .T.ID}}">
+    {{- template "poster-picture" (dict "Path" .Poster "Kind" .T.Kind)}}
+    <span class="po-name">{{.T.Name}}</span></a>
+  <p class="note">
+    {{- if $hidden}}<span title="{{if ne $hidden "Hidden"}}{{$hidden}}{{end}}">{{template "i-eye-off"}}Hidden</span>{{end}}
+    {{- if $locked}}<span title="{{$locked}}">{{template "i-lock"}}<span class="sr">{{$locked}}</span></span>{{end}}
+    {{- with .Note}}<span>{{.}}</span>{{end}}</p>
+  <label class="tick"><input type="checkbox" name="ids" value="{{.T.ID}}" form="bulk" aria-label="Tick {{.T.Name}}"></label>
+</li>
+{{end}}
+
+{{define "poster-picture"}}
+{{- if .Path}}<img class="poster" src="{{.Path}}" alt="" width="240" height="360" loading="lazy">{{else}}<span class="poster no-poster" aria-hidden="true">{{if eq .Kind "series"}}{{template "i-series"}}{{else}}{{template "i-film"}}{{end}}</span>{{end}}
+{{- end}}
+
+{{/* What can be done with the ticked titles, over the end of the posters. */}}
+{{define "bulk"}}
+{{- $d := .Data}}
+<form id="bulk" method="post" action="{{$d.View.Path}}/titles" hx-post="{{$d.View.Path}}/titles" class="bulk" role="toolbar" aria-label="Ticked titles">
+  <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+  <input type="hidden" name="back" value="{{$d.View.Back}}">
+  <span class="bulk-count"></span>
+  <button type="submit" name="action" value="hide">Hide</button>
+  <button type="submit" name="action" value="show">Show</button>
+  <button type="submit" name="action" value="lock" title="They need the PIN to play">Lock</button>
+  <button type="submit" name="action" value="unlock" class="phone-hide" title="Unless their shelf is locked">Unlock</button>
+  <span class="bulk-move phone-hide">
+    <select name="transcode" aria-label="What to convert of the ticked titles" data-autosubmit="transcode">
+      <option value="" selected disabled>Convert…</option>
+      {{- range $d.TitleTranscodeOptions}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+    </select>
+    <button type="submit" name="action" value="transcode" class="js-hide">Set</button>
+  </span>
+  <details class="popover up phone-only">
+    <summary class="button">More{{template "i-chevron-up"}}</summary>
+    <div class="menu">
+      <button type="submit" name="action" value="unlock" title="Unless their shelf is locked">Unlock</button>
+      <button type="submit" name="action" value="notranscode">Never convert them</button>
+      <button type="submit" name="action" value="transcodeshelf">Convert as their shelf says</button>
     </div>
-    <p class="hint">
-      {{- if .S.Portal}}A portal's category, read a page at a time as devices browse it: {{.S.Titles}} read{{if ge .S.Total 0}} of the {{.S.Total}} it holds{{end}}.
-      {{- else}}{{.D.Count .S.Titles}}{{if .S.HiddenTitles}}, {{.S.HiddenTitles}} of them hidden{{end}}.{{end}}
-      {{- if .S.Renamed}} Its sources call it {{.S.Own}}.{{end}}
-      From {{range $i, $n := .S.Sources}}{{if $i}}, {{end}}{{$n}}{{end}}.</p>
+  </details>
+  <button type="reset" class="icon untick" aria-label="Untick all" title="Untick all">{{template "i-close"}}</button>
+</form>
+{{end}}
+
+{{define "title-panel-fragment"}}{{template "title-panel" .Data}}{{end}}
+{{define "shelf-panel-fragment"}}{{template "shelf-panel" .Data}}{{end}}
+
+{{define "panel-close"}}<a class="panel-close" href="{{.View.URL 0}}" hx-get="{{.View.URL 0}}" hx-push-url="true" aria-label="Close" title="Close">{{template "i-close"}}</a>{{end}}
+
+{{/* A title open beside the posters. */}}
+{{define "title-panel"}}
+{{- $p := .}}
+{{- $post := print .View.Path "/titles"}}
+<aside id="title-panel" class="drawer title-panel" aria-labelledby="panel-title">
+  <div class="drawer-part title-head">
+    {{template "poster-picture" (dict "Path" .PosterPath "Kind" .Kind)}}
+    <div>
+      <div class="drawer-title">
+        <h2 id="panel-title">{{.Name}}</h2>
+        {{template "panel-close" .}}
+      </div>
+      {{- with .Facts}}<p class="next">{{.}}</p>{{end}}
+      {{- if .Hidden}}<p class="next">Hidden from TVs</p>
+      {{- else if .Shelf}}{{if .Shelf.Hidden}}<p class="next">Its shelf is hidden from TVs</p>{{end}}{{end}}
+    </div>
   </div>
-  <div class="group-actions">
-    <form method="post" action="{{.D.View.Path}}/shelves/{{.S.ID}}/up" hx-post="{{.D.View.Path}}/shelves/{{.S.ID}}/up" hx-target="#library-main" hx-select="#library-main" hx-swap="outerHTML">
+  {{- if .Error}}<div class="drawer-part"><p class="alert error" role="alert">{{.Error}}</p></div>{{end}}
+  {{- if .Notice}}<div class="drawer-part"><p class="alert notice" role="status">{{.Notice}}</p></div>{{end}}
+  {{- with .Plot}}
+  <div class="drawer-part plot"><p>{{.}}</p></div>
+  {{- end}}
+  <div class="drawer-part rows">
+    <div class="line">
+      <span class="line-name">Shelf</span>
+      <span class="line-text">{{if .Shelf}}<a href="{{.ShelfURL}}">{{.Shelf.Name}}</a>{{else}}None{{end}}</span>
+    </div>
+    <div class="line">
+      <span class="line-name">From</span>
+      <span class="line-text"><a href="/admin/sources/{{.AdminTitle.SourceID}}">{{.AdminTitle.Source}}</a></span>
+    </div>
+    <div class="line">
+      <span class="line-name">Poster</span>
+      <span class="line-text">{{.PosterText}}</span>
+    </div>
+    <form class="line has-button" method="post" action="{{$post}}" hx-post="{{$post}}">
+      <span class="line-name">Lock</span>
+      <span class="line-text">{{.LockText}}</span>
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="back" value="{{.D.View.Back}}">
-      <button type="submit" class="small"{{if le .D.Place 1}} disabled{{end}} title="Before the shelf above it, on devices">Move up</button>
+      <input type="hidden" name="back" value="{{.View.Back}}">
+      <input type="hidden" name="ids" value="{{.ID}}">
+      <button type="submit" name="action" value="{{if .Own}}unlock{{else}}lock{{end}}" class="quiet small">{{if .Own}}Unlock{{else}}Lock{{end}}</button>
     </form>
-    <form method="post" action="{{.D.View.Path}}/shelves/{{.S.ID}}/down" hx-post="{{.D.View.Path}}/shelves/{{.S.ID}}/down" hx-target="#library-main" hx-select="#library-main" hx-swap="outerHTML">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="back" value="{{.D.View.Back}}">
-      <button type="submit" class="small"{{if ge .D.Place (len .D.Shelves)}} disabled{{end}} title="After the shelf below it, on devices">Move down</button>
+    <form class="line" method="post" action="{{$post}}" hx-post="{{$post}}">
+      <label for="t-convert">Convert</label>
+      <div class="line-form">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="back" value="{{.View.Back}}">
+        <input type="hidden" name="ids" value="{{.ID}}">
+        <select id="t-convert" name="transcode" data-autosubmit="transcode">
+          {{- range .ConvertOptions}}<option value="{{.Value}}"{{if eq .Value $p.Convert}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+        <button type="submit" name="action" value="transcode" class="small js-hide">Save</button>
+      </div>
     </form>
-    <form method="post" action="{{.D.View.Path}}/shelves/{{.S.ID}}/{{if .S.Hidden}}show{{else}}hide{{end}}" hx-post="{{.D.View.Path}}/shelves/{{.S.ID}}/{{if .S.Hidden}}show{{else}}hide{{end}}" hx-target="#library-main" hx-select="#library-main" hx-swap="outerHTML">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="back" value="{{.D.View.Back}}">
-      <button type="submit" class="small{{if .S.Hidden}} primary{{end}}">{{if .S.Hidden}}{{template "i-eye"}}Show the shelf{{else}}{{template "i-eye-off"}}Hide the shelf{{end}}</button>
-    </form>
-    <form method="post" action="{{.D.View.Path}}/shelves/{{.S.ID}}/{{if .S.Locked}}unlock{{else}}lock{{end}}" hx-post="{{.D.View.Path}}/shelves/{{.S.ID}}/{{if .S.Locked}}unlock{{else}}lock{{end}}" hx-target="#library-main" hx-select="#library-main" hx-swap="outerHTML">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="back" value="{{.D.View.Back}}">
-      <button type="submit" class="small"{{if not .S.Locked}} title="Its titles need the parental PIN to play"{{end}}>{{template "i-lock"}}{{if .S.Locked}}Unlock the shelf{{else}}Lock the shelf{{end}}</button>
-    </form>
-    {{- $tt := .D.ShelfTranscodeText .S}}
-    <details class="popover">
-      <summary class="button small{{if $tt}} accent{{end}}" title="Whether the shelf's titles are transcoded">{{if $tt}}{{$tt}}{{else}}Transcoding…{{end}}</summary>
-      <div class="menu form-menu wide">
-        <form method="post" action="{{.D.View.Path}}/shelves/{{.S.ID}}/transcode" hx-post="{{.D.View.Path}}/shelves/{{.S.ID}}/transcode" hx-target="#library-main" hx-select="#library-main" hx-swap="outerHTML" class="row-form">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <input type="hidden" name="back" value="{{.D.View.Back}}">
-          {{- $v := .D.ShelfTranscodeValue .S}}
-          <select name="transcode" aria-label="Whether the shelf's titles are transcoded">
-            {{- range .D.ShelfTranscodeOptions}}
-            <option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Label}}</option>
-            {{- end}}
-          </select>
-          <button type="submit" class="primary">Save</button>
+    <div class="line">
+      <span class="line-name">Watched</span>
+      <span class="line-text watched">{{range .WatchedText}}<span>{{.}}</span>{{else}}By nobody yet{{end}}</span>
+    </div>
+  </div>
+  <div class="drawer-part drawer-end">
+    {{- if .CanPlayOwn}}
+    {{- if .Channels}}
+    <details class="popover up">
+      <summary class="button">Put it on a channel</summary>
+      <div class="menu">
+        <p class="menu-label">Channels made here</p>
+        {{- range .Channels}}
+        <form method="post" action="/admin/channels/{{.ID}}/pick">
+          <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+          <input type="hidden" name="kind" value="{{$p.PickKind}}">
+          <input type="hidden" name="title" value="{{$p.ID}}">
+          <button type="submit">{{.Name}}</button>
         </form>
-        <p class="hint">For the shelf's titles that say nothing of their own. Never: this server does not transcode their video. Always: the boxes, the players and the Stalker clients get them transcoded with the profile, whether or not they could play them as they are. <a href="/admin/settings/converting">Converting</a> has the profiles.</p>
+        {{- end}}
+        <hr>
+        <a href="/admin/channels#add-own">Make a channel</a>
       </div>
     </details>
+    {{- else}}
+    <a class="button" href="/admin/channels#add-own">Make a channel with it</a>
+    {{- end}}
+    {{- end}}
+    <form method="post" action="{{$post}}" hx-post="{{$post}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="back" value="{{.View.Back}}">
+      <input type="hidden" name="ids" value="{{.ID}}">
+      <button type="submit" name="action" value="{{if .Hidden}}show{{else}}hide{{end}}"{{if not .Hidden}} class="quiet"{{end}}>{{if .Hidden}}Show it again{{else}}Hide it{{end}}</button>
+    </form>
   </div>
-</div>
+</aside>
+{{end}}
+
+{{/* A shelf's settings, open beside its posters. */}}
+{{define "shelf-panel"}}
+{{- $s := .S}}
+{{- $convert := .Convert}}
+{{- $post := printf "%s/shelves/%d/settings" .View.Path $s.ID}}
+<aside id="title-panel" class="drawer shelf-panel" aria-labelledby="panel-title">
+  <div class="drawer-part drawer-title">
+    <h2 id="panel-title">Settings of {{$s.Name}}</h2>
+    {{template "panel-close" .}}
+    <p class="next">{{.CountText}}</p>
+  </div>
+  <form class="drawer-part rows" method="post" action="{{$post}}" hx-post="{{$post}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="back" value="{{.View.Back}}">
+    <div class="line">
+      <label for="s-name">Name</label>
+      <div>
+        <input id="s-name" name="name" maxlength="100" value="{{$s.Name}}" placeholder="{{$s.Own}}">
+        {{- if $s.Renamed}}
+        <p class="note">Leave it empty for its sources' name, {{$s.Own}}.</p>
+        {{- end}}
+      </div>
+    </div>
+    <div class="line">
+      <label for="s-convert">Convert</label>
+      <select id="s-convert" name="transcode">
+        {{- range .Options}}<option value="{{.Value}}"{{if eq .Value $convert}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    <div class="line">
+      <label class="line-name" for="s-shown">Show</label>
+      <span class="line-text">TVs show it</span>
+      <input id="s-shown" class="switch" role="switch" type="checkbox" name="shown" value="1"{{if not $s.Hidden}} checked{{end}}>
+    </div>
+    <div class="line">
+      <label class="line-name" for="s-locked">Lock</label>
+      <span class="line-text">What is on it needs the PIN</span>
+      <input id="s-locked" class="switch" role="switch" type="checkbox" name="locked" value="1"{{if $s.Locked}} checked{{end}}>
+    </div>
+    <div class="line-buttons"><button type="submit" class="primary">Save</button></div>
+  </form>
+  <div class="drawer-part">
+    <p>TVs show the shelves in an order of yours, or else their sources'.</p>
+    <a class="button" href="{{.View.ShelvesURL}}">Arrange shelves</a>
+  </div>
+</aside>
 {{end}}

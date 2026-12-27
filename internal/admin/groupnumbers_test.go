@@ -95,8 +95,8 @@ func TestGroupNumbersInTheAdmin(t *testing.T) {
 	}
 }
 
-// Find and replace in the names of the shelves, from the Movies page and
-// the API (D137).
+// Find and replace in the names of the shelves, from their page and the API
+// (D137).
 func TestReplaceShelfNames(t *testing.T) {
 	ta := newTestAdmin(t)
 	c, h := ta.withLibrary()

@@ -1,0 +1,61 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The side of the Library pages (D192): the films and the series, by their
+     shelves, and what to sort out; and, on a phone, the same as one choice
+     above the page. */}}
+{{define "side"}}
+{{- $s := .Data.Side}}
+<nav class="side library-nav" aria-label="Films and series" data-keep-scroll="side">
+  {{- range $s.Kinds}}
+  {{- $k := .}}
+  <h2>{{.Name}}</h2>
+  <ul class="side-list" id="side-{{.Key}}">
+    {{- range $i, $l := .Links}}
+    {{- if and (eq $i 1) $k.Many}}
+    <li data-js-only hidden><input type="search" placeholder="Find a shelf" aria-label="Find a shelf of {{$k.Key}}" data-filter="#side-{{$k.Key}}"></li>
+    {{- end}}
+    <li{{if .Group}} data-name="{{.Name}}"{{end}}><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}{{if .Hidden}} class="is-hidden"{{end}}><span class="side-name">{{.Name}}</span>
+      {{- if .Hidden}}<span class="aside" title="Hidden from TVs">{{template "i-eye-off"}}<span class="sr">hidden</span></span>
+      {{- else}}<span class="aside">{{if .Locked}}<span title="It needs the PIN">{{template "i-lock"}}<span class="sr">locked</span></span>{{end}}{{count .Count}}</span>{{end}}</a></li>
+    {{- end}}
+  </ul>
+  {{- end}}
+  {{- if $s.CanArrange}}
+  <ul class="side-list side-end">
+    <li><a class="side-add" href="{{$s.ArrangeURL}}"{{if eq $s.Page "shelves"}} aria-current="page"{{end}}>Arrange shelves</a></li>
+  </ul>
+  {{- end}}
+  {{- with $s.SortOut}}
+  <h2>To sort out</h2>
+  <ul class="side-list">
+    {{- range .}}
+    <li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}<span class="aside">{{count .Count}}</span></a></li>
+    {{- end}}
+  </ul>
+  {{- end}}
+</nav>
+{{end}}
+
+{{/* The side as one choice, on a phone: . is the side. Without the script the
+     side itself shows. */}}
+{{define "side-choice"}}
+<div class="side-choice" data-js-only hidden>
+  <select data-go aria-label="What to show">
+    {{- range .Kinds}}
+    {{- $k := .}}
+    <optgroup label="{{.Name}}">
+      {{- range .Links}}<option value="{{.URL}}"{{if .Current}} selected{{end}}>{{$k.Label .}}</option>{{end}}
+    </optgroup>
+    {{- end}}
+    {{- with .SortOut}}
+    <optgroup label="To sort out">
+      {{- range .}}<option value="{{.URL}}"{{if .Current}} selected{{end}}>{{.Name}}, {{count .Count}}</option>{{end}}
+    </optgroup>
+    {{- end}}
+    {{- if .CanArrange}}
+    <optgroup label="More">
+      <option value="{{.ArrangeURL}}"{{if eq .Page "shelves"}} selected{{end}}>Arrange shelves</option>
+    </optgroup>
+    {{- end}}
+  </select>
+</div>
+{{end}}

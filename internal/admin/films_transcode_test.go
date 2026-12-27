@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
 	"testing"
 
 	"overscan.gureet.ca/internal/store"
@@ -24,7 +23,7 @@ func TestFilmsTranscoding(t *testing.T) {
 	ids := ta.shelfIDs(store.KindMovie)
 	drama := ids["Drama"]
 	byName := map[string]int64{}
-	titles, _, _ := ta.st.AdminTitles(ctx, store.KindMovie, nil, "", 0, 10)
+	titles, _, _ := ta.st.AdminTitles(ctx, store.TitleQuery{Kind: store.KindMovie}, 0, 10)
 	for _, ti := range titles {
 		byName[ti.Name] = ti.ID
 	}
@@ -48,37 +47,41 @@ func TestFilmsTranscoding(t *testing.T) {
 		t.Errorf("a profile that does not transcode: %d", rec.Code)
 	}
 
-	// A shelf, from its head.
-	shelf := fmt.Sprintf("/admin/movies/shelves/%d/", drama)
+	// A shelf, from its settings.
+	shelf := fmt.Sprintf("/admin/movies/shelves/%d/settings", drama)
 	back := fmt.Sprintf("shelf=%d", drama)
-	page = ta.do("GET", "/admin/movies?"+back, nil, c).Body.String()
-	mustContain(t, "the shelf's head", page, "Transcoding…", `<option value="as_needed" selected>As films and series say: always, with small</option>`,
+	page = ta.do("GET", "/admin/movies?settings=1&"+back, nil, c).Body.String()
+	mustContain(t, "the shelf's settings", page, `<label for="s-convert">Convert</label>`, `<option value="as_needed" selected>As films and series say: always, with small</option>`,
 		`<option value="always:small">Always,`)
-	rec = ta.do("POST", shelf+"transcode", lineupForm(csrf, back, "transcode", "never"), c, hx...)
-	mustContain(t, "the shelf never", rec.Body.String(), "The shelf&#39;s titles are transcoded never, unless a title says otherwise.",
-		">Transcoded never</summary>")
+	rec = ta.do("POST", shelf, lineupForm(csrf, back, "shown", "1", "transcode", "never"), c, hx...)
+	mustContain(t, "the shelf never", rec.Body.String(), "Saved Drama.")
+	page = ta.do("GET", "/admin/movies?title="+fmt.Sprint(byName["Quiet Harbour"]), nil, c).Body.String()
+	mustContain(t, "a title on it", page, `<option value="as_needed" selected>As its shelf says: never</option>`)
 	if tc, by, _ := ta.st.TitleTranscode(ctx, byName["Quiet Harbour"]); !tc.Never || by != store.TranscodeByShelf {
 		t.Errorf("Quiet Harbour: %+v by %s", tc, by)
 	}
-	if rec = ta.do("POST", shelf+"transcode", lineupForm(csrf, back, "transcode", "always:nobody"), c, hx...); rec.Code != http.StatusBadRequest {
+	if rec = ta.do("POST", shelf, lineupForm(csrf, back, "shown", "1", "transcode", "always:nobody"), c, hx...); rec.Code != http.StatusBadRequest {
 		t.Errorf("no such profile: %d", rec.Code)
 	}
 
 	// Titles, ticked.
 	form := lineupForm(csrf, back, "action", "transcode", "transcode", "always:small", "ids", fmt.Sprint(byName["The Long Field"]))
 	rec = ta.do("POST", "/admin/movies/titles", form, c, hx...)
-	mustContain(t, "a title always", rec.Body.String(), "Set 1 film to be transcoded always, with small.", ">Transcoded: small</span>")
+	mustContain(t, "a title always", rec.Body.String(), "Overscan always converts The Long Field now, with small.")
 	if tc, by, _ := ta.st.TitleTranscode(ctx, byName["The Long Field"]); tc.Profile != "small" || by != store.TranscodeByTitle {
 		t.Errorf("The Long Field: %+v by %s", tc, by)
 	}
 	form = lineupForm(csrf, "", "action", "transcode", "transcode", "never", "ids", fmt.Sprint(byName["Paper Lanterns"]))
 	rec = ta.do("POST", "/admin/movies/titles", form, c, hx...)
-	mustContain(t, "a title never", rec.Body.String(), "Set 1 film never to be transcoded", ">Not transcoded</span>")
+	mustContain(t, "a title never", rec.Body.String(), "Overscan never converts Paper Lanterns now.")
 	form = lineupForm(csrf, "", "action", "transcode", "transcode", "as_needed", "ids", fmt.Sprint(byName["Paper Lanterns"]))
 	rec = ta.do("POST", "/admin/movies/titles", form, c, hx...)
-	mustContain(t, "a title as its shelf", rec.Body.String(), "Set 1 film to be transcoded as their shelf says.")
-	if strings.Contains(rec.Body.String(), ">Not transcoded</span>") {
-		t.Error("Paper Lanterns still says it is not transcoded")
+	mustContain(t, "a title as its shelf", rec.Body.String(), "Overscan converts Paper Lanterns as the shelf says.")
+	for _, action := range []string{"notranscode", "transcodeshelf"} {
+		ta.do("POST", "/admin/movies/titles", lineupForm(csrf, "", "action", action, "ids", fmt.Sprint(byName["Paper Lanterns"])), c, hx...)
+		if tc, _, _ := ta.st.TitleTranscode(ctx, byName["Paper Lanterns"]); tc.Never != (action == "notranscode") {
+			t.Errorf("%s: %+v", action, tc)
+		}
 	}
 	for _, bad := range []string{"", "always", "sometimes"} {
 		form := lineupForm(csrf, "", "action", "transcode", "transcode", bad, "ids", fmt.Sprint(byName["Paper Lanterns"]))

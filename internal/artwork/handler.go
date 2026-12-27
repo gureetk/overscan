@@ -103,6 +103,19 @@ func ChannelLogos(st *store.Store, c *Cache, log *slog.Logger) http.HandlerFunc 
 	}
 }
 
+// TitlePosters serves the poster of a film or a series at a path that ends
+// in {id}/{key}, whether or not devices see the title: for the admin's
+// pages, as ChannelLogos does (D192).
+func TitlePosters(st *store.Store, c *Cache, log *slog.Logger) http.HandlerFunc {
+	serve := server(st, c, log, "private")
+	return func(w http.ResponseWriter, r *http.Request) {
+		serve(w, r, PosterKind, func(id int64) ([]string, store.ArtSource, error) {
+			posters, _, src, err := st.AdminTitleArt(r.Context(), id)
+			return posters, src, err
+		})
+	}
+}
+
 // server returns what answers a request for a picture of a kind: lookup
 // gives the addresses that the request's id has now, one of which its key
 // names. shared is as in serveFile.

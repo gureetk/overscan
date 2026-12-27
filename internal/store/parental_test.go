@@ -126,7 +126,7 @@ func TestTitleLocksAndAdultMarks(t *testing.T) {
 		t.Errorf("search finds a hidden title: %+v", found)
 	}
 	// The admin still lists it.
-	listed, all2, err := s.AdminTitles(ctx, KindMovie, nil, "", 0, 10)
+	listed, all2, err := s.AdminTitles(ctx, TitleQuery{Kind: KindMovie}, 0, 10)
 	if err != nil || all2 != 4 {
 		t.Fatalf("the admin lists %d, %v", all2, err)
 	}

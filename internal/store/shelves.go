@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -270,29 +271,82 @@ func scanAdminTitle(row rowScanner) (AdminTitle, error) {
 	return a, err
 }
 
-// AdminTitles returns a page of the films or of the series that the admin
-// lists, hidden ones too: those on a shelf, by its LibraryShelf, or all of
-// them for nil; whose names hold text if it is not "" (whatever its case and
-// accents); by name, from offset, at most limit of them; and how many there
-// are in all.
-func (s *Store) AdminTitles(ctx context.Context, kind string, shelf *LibraryShelf, text string, offset, limit int) ([]AdminTitle, int, error) {
-	if err := checkKind(kind); err != nil {
-		return nil, 0, err
+// TitleList is a list of the films and series that the admin shows apart.
+type TitleList string
+
+// The lists of titles.
+const (
+	TitlesRecent   TitleList = "recent"    // added since TitleQuery.Since
+	TitlesNoPoster TitleList = "no_poster" // with no poster, or one that did not load
+	TitlesHidden   TitleList = "hidden"    // hidden one by one
+)
+
+// ByYear orders titles by their year, the latest first, for AdminTitles.
+const ByYear = "year"
+
+// TitleQuery says which films and series AdminTitles returns, and in what
+// order.
+type TitleQuery struct {
+	Kind  string        // KindMovie or KindSeries, "" for both
+	Shelf *LibraryShelf // those on a shelf of the kind, nil for all
+	List  TitleList     // those of a list, "" for all
+	Since time.Time     // for TitlesRecent
+	Text  string        // those whose names hold it, whatever its case and accents
+	Order string        // ByName, which "" is too; ByAdded or ByYear
+}
+
+// noPosterSQL is true of a title t that has no poster to show: none at all,
+// or one that did not load.
+var noPosterSQL = `(t.poster_shown = '' OR NOT ` + loadsSQL("t.poster_shown") + `)`
+
+// where returns the condition of the titles t that a query is for, of a
+// source s, with its arguments.
+func (q TitleQuery) where() (string, []any, error) {
+	where, args := libraryListed, []any{}
+	if q.Kind != "" {
+		if err := checkKind(q.Kind); err != nil {
+			return "", nil, err
+		}
+		where += " AND t.kind = ?"
+		args = append(args, q.Kind)
+	} else {
+		where += " AND t.kind IN ('" + KindMovie + "', '" + KindSeries + "')"
 	}
-	where := `t.kind = ? AND ` + libraryListed
-	args := []any{kind}
 	switch {
-	case shelf == nil:
-	case shelf.Portal:
+	case q.Shelf == nil:
+	case q.Shelf.Portal:
 		where += " AND t.category_id = ? AND t.position > 0"
-		args = append(args, shelf.ID)
+		args = append(args, q.Shelf.ID)
 	default:
 		where += " AND t.category_id IN (SELECT id FROM library_categories WHERE kind = ? AND name = ?) AND " + mergedShelf
-		args = append(args, kind, shelf.Own)
+		args = append(args, q.Kind, q.Shelf.Own)
 	}
-	if text = strings.TrimSpace(text); text != "" {
+	switch q.List {
+	case "":
+	case TitlesRecent:
+		where += " AND t.added_at >= ?"
+		args = append(args, q.Since.Unix())
+	case TitlesNoPoster:
+		where += " AND " + noPosterSQL
+	case TitlesHidden:
+		where += " AND t.hidden = 1"
+	default:
+		return "", nil, fmt.Errorf("store: there is no list of titles named %q", q.List)
+	}
+	if text := strings.TrimSpace(q.Text); text != "" {
 		where += ` AND ` + titleFolded + ` LIKE ? ESCAPE '\'`
 		args = append(args, likeText(text))
+	}
+	return where, args, nil
+}
+
+// AdminTitles returns a page of the films and series that the admin lists,
+// hidden ones too: those that q is for, from offset, at most limit of them;
+// and how many there are in all.
+func (s *Store) AdminTitles(ctx context.Context, q TitleQuery, offset, limit int) ([]AdminTitle, int, error) {
+	where, args, err := q.where()
+	if err != nil {
+		return nil, 0, err
 	}
 	const from = ` FROM titles t JOIN sources s ON s.id = t.source_id
 		LEFT JOIN library_categories c ON c.id = t.category_id WHERE `
@@ -300,8 +354,15 @@ func (s *Store) AdminTitles(ctx context.Context, kind string, shelf *LibraryShel
 	if err := s.db.QueryRowContext(ctx, "SELECT count(*)"+from+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("store: titles for the admin: %w", err)
 	}
+	order := "t.name COLLATE NOCASE, t.id"
+	switch q.Order {
+	case ByAdded:
+		order = "t.added_at DESC, t.source_id, t.position, t.id"
+	case ByYear:
+		order = "t.year DESC, " + order
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+titleRowColumns+`, `+adminTitleColumns+
-		from+where+` ORDER BY t.name COLLATE NOCASE, t.id LIMIT ? OFFSET ?`, append(args, max(0, limit), max(0, offset))...)
+		from+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, max(0, limit), max(0, offset))...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("store: titles for the admin: %w", err)
 	}
@@ -318,6 +379,40 @@ func (s *Store) AdminTitles(ctx context.Context, kind string, shelf *LibraryShel
 		return nil, 0, fmt.Errorf("store: titles for the admin: %w", err)
 	}
 	return out, total, nil
+}
+
+// TitleCounts counts the films, or the series, that the admin lists.
+type TitleCounts struct {
+	All      int
+	Recent   int // of TitlesRecent
+	NoPoster int // of TitlesNoPoster
+	Hidden   int // of TitlesHidden
+}
+
+// AdminTitleCounts counts the films and the series that the admin lists.
+// since is TitleQuery.Since.
+func (s *Store) AdminTitleCounts(ctx context.Context, since time.Time) (films, series TitleCounts, err error) {
+	err = eachRow(ctx, s.db, `
+		SELECT t.kind, count(*), COALESCE(sum(t.added_at >= ?), 0), COALESCE(sum(`+noPosterSQL+`), 0), COALESCE(sum(t.hidden), 0)
+		FROM titles t JOIN sources s ON s.id = t.source_id
+		WHERE t.kind IN ('`+KindMovie+`', '`+KindSeries+`') AND `+libraryListed+` GROUP BY t.kind`, []any{since.Unix()},
+		func(rows *sql.Rows) error {
+			var kind string
+			var n TitleCounts
+			if err := rows.Scan(&kind, &n.All, &n.Recent, &n.NoPoster, &n.Hidden); err != nil {
+				return err
+			}
+			if kind == KindSeries {
+				series = n
+			} else {
+				films = n
+			}
+			return nil
+		})
+	if err != nil {
+		return films, series, fmt.Errorf("store: count the titles for the admin: %w", err)
+	}
+	return films, series, nil
 }
 
 // SetTitlesHidden hides films or series from devices, or shows them again,
@@ -382,4 +477,99 @@ func (s *Store) AdminTitleByID(ctx context.Context, id int64) (AdminTitle, error
 		return AdminTitle{}, fmt.Errorf("store: title %d for the admin: %w", id, err)
 	}
 	return a, nil
+}
+
+// Where a title's poster comes from.
+const (
+	PosterFromSource = "source" // its source gave it
+	PosterFromTMDB   = "tmdb"   // TMDB did, for one that its source lacks (D143)
+)
+
+// AdminTitlePage is a film or a series with all that the admin says of it.
+type AdminTitlePage struct {
+	AdminTitle
+	Title Title // what Overscan knows of it, as devices are given it
+	// PosterFrom is where its poster comes from, "" if it has none, and
+	// PosterFailed says that the poster did not load.
+	PosterFrom   string
+	PosterFailed bool
+	// CanPlayOwn says that a channel of the household's own can play it
+	// (D157).
+	CanPlayOwn bool
+	// Seasons and Episodes count a series', as far as they were read.
+	Seasons  int
+	Episodes int
+	Watched  []TitleWatched // the latest first
+}
+
+// TitleWatched is how far a profile got into a film, or into the episode of
+// a series that it watched last.
+type TitleWatched struct {
+	Account string
+	Profile string
+	// Only says that the profile is its account's only one, whose name says
+	// nothing.
+	Only           bool
+	Season, Number int // the episode's, 0 for a film
+	Position       int // seconds into it; 0 once finished
+	Duration       int // seconds, 0 if not known
+	Finished       bool
+	At             time.Time
+}
+
+// AdminTitlePageByID returns all that the admin says of a film or a series,
+// hidden or not, and ErrNotFound if it lists none with the ID.
+func (s *Store) AdminTitlePageByID(ctx context.Context, id int64) (AdminTitlePage, error) {
+	var p AdminTitlePage
+	var err error
+	if p.AdminTitle, err = s.AdminTitleByID(ctx, id); err != nil {
+		return p, err
+	}
+	if p.Title, err = s.titleWhere(ctx, id, libraryListed); err != nil {
+		return p, err
+	}
+	err = s.db.QueryRowContext(ctx, `
+		SELECT CASE WHEN t.poster_shown = '' THEN '' WHEN t.poster_shown = t.poster_fill THEN ? ELSE ? END,
+			t.poster_shown <> '' AND `+noPosterSQL+`, `+ownOnSQL+`,
+			(SELECT count(DISTINCT e.season) FROM episodes e WHERE e.title_id = t.id AND e.missing_since IS NULL),
+			(SELECT count(*) FROM episodes e WHERE e.title_id = t.id AND e.missing_since IS NULL)
+		FROM titles t JOIN sources s ON s.id = t.source_id WHERE t.id = ?`, PosterFromTMDB, PosterFromSource, id).Scan(
+		&p.PosterFrom, &p.PosterFailed, &p.CanPlayOwn, &p.Seasons, &p.Episodes)
+	if err != nil {
+		return p, fmt.Errorf("store: title %d for the admin: %w", id, err)
+	}
+	p.Watched, err = s.titleWatched(ctx, id)
+	return p, err
+}
+
+// titleWatched returns how far each profile got into a title, the latest
+// first: into a series, by the episode that the profile watched last.
+func (s *Store) titleWatched(ctx context.Context, id int64) ([]TitleWatched, error) {
+	var out []TitleWatched
+	seen := map[int64]bool{}
+	err := eachRow(ctx, s.db, `
+		SELECT p.profile_id, a.name, f.name, (SELECT count(*) FROM profiles o WHERE o.account_id = a.id) = 1,
+			COALESCE(e.season, 0), COALESCE(e.number, 0), p.position, p.duration, p.finished, p.watched_at
+		FROM progress p JOIN profiles f ON f.id = p.profile_id JOIN accounts a ON a.id = f.account_id
+			LEFT JOIN episodes e ON e.id = p.episode_id
+		WHERE p.title_id = ?
+		ORDER BY p.watched_at DESC, p.episode_id DESC, p.profile_id`, []any{id},
+		func(rows *sql.Rows) error {
+			var w TitleWatched
+			var profile, at int64
+			if err := rows.Scan(&profile, &w.Account, &w.Profile, &w.Only, &w.Season, &w.Number, &w.Position, &w.Duration,
+				&w.Finished, &at); err != nil {
+				return err
+			}
+			w.At = timeOrZero(at)
+			if !seen[profile] {
+				seen[profile] = true
+				out = append(out, w)
+			}
+			return nil
+		})
+	if err != nil {
+		return nil, fmt.Errorf("store: who watched title %d: %w", id, err)
+	}
+	return out, nil
 }

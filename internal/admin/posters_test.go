@@ -78,7 +78,7 @@ func TestPosterLookup(t *testing.T) {
 	}
 
 	// One asked about, whose details name a poster, and then what it does.
-	titles, _, err := ta.st.AdminTitles(ctx, store.KindMovie, nil, "", 0, 10)
+	titles, _, err := ta.st.AdminTitles(ctx, store.TitleQuery{Kind: store.KindMovie}, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestPosterLookup(t *testing.T) {
 
 	// Every title asked about, and the source turned off.
 	for _, kind := range []string{store.KindMovie, store.KindSeries} {
-		titles, _, err := ta.st.AdminTitles(ctx, kind, nil, "", 0, 10)
+		titles, _, err := ta.st.AdminTitles(ctx, store.TitleQuery{Kind: kind}, 0, 10)
 		if err != nil {
 			t.Fatal(err)
 		}

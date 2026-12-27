@@ -42,11 +42,10 @@
     </details>
   </div>
 </header>
-<div id="app" class="app{{if .Index}} at-index{{else}} at-page{{end}}"{{if or (.InTab "channels") (.InTab "people") (.InTab "sources")}} hx-target="#app" hx-select="#app" hx-swap="outerHTML"{{end}}{{if .InTab "people"}} hx-select-oob="#nav-people,#tab-people"{{end}}>
+<div id="app" class="app{{if .Index}} at-index{{else}} at-page{{end}}"{{if or (.InTab "channels") (.InTab "people") (.InTab "sources") (.InTab "library")}} hx-target="#app" hx-select="#app" hx-swap="outerHTML"{{end}}{{if .InTab "people"}} hx-select-oob="#nav-people,#tab-people"{{end}}>
 {{- block "side" .}}{{end}}
 <main class="page" id="main">
 <div class="page-inner">
-{{- template "views" .}}
 {{template "content" .}}
 </div>
 </main>
@@ -90,17 +89,6 @@
 {{define "nav-people-oob"}}<a id="nav-people" hx-swap-oob="true" href="/admin/accounts/1"{{if .InTab "people"}} aria-current="page"{{end}}>People{{template "pending" .}}</a><a id="tab-people" hx-swap-oob="true" href="/admin/accounts/1"{{if .InTab "people"}} aria-current="page"{{end}}>{{template "i-user"}}{{template "pending" .}}People</a>{{end}}
 
 {{define "pending"}}{{if .Pending}}<b class="count" title="{{.Pending}} waiting to join">{{.Pending}}</b>{{end}}{{end}}
-
-{{/* The pages of a tab that has no list of them at its side. */}}
-{{define "views"}}
-{{- with .Views}}
-<nav class="views" aria-label="{{$.Tab.Name}}">
-  {{- range .}}
-  <a href="{{.Path}}"{{if eq .Key $.Section}} aria-current="page"{{end}}>{{.Name}}</a>
-  {{- end}}
-</nav>
-{{- end}}
-{{- end}}
 
 {{/* A button that copies . to the clipboard, which needs the script. */}}
 {{define "copy"}}<button class="quiet small copy" type="button" data-copy="{{.}}" data-js-only hidden>{{template "i-copy"}}<span>Copy</span></button>{{end}}

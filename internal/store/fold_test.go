@@ -161,7 +161,7 @@ func TestSearchesFoldNames(t *testing.T) {
 		return foundNames(rows, func(t TitleListing) string { return t.Name }), err
 	})
 	checkFinds(t, "the admin's films", func(q string) ([]string, error) {
-		rows, _, err := s.AdminTitles(ctx, KindMovie, nil, q, 0, 10)
+		rows, _, err := s.AdminTitles(ctx, TitleQuery{Kind: KindMovie, Text: q}, 0, 10)
 		return foundNames(rows, func(t AdminTitle) string { return t.Name }), err
 	})
 	checkFinds(t, "the films for an own channel", func(q string) ([]string, error) {
