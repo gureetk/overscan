@@ -6,6 +6,8 @@ The admin is at `http://<server>:8080/admin/`. Its tabs are *Home*; *Channels*, 
 
 *Home* starts with what needs you, each with what puts it right: a box that wants to join, with the code on its screen; a source that cannot be read, or whose subscription ends within two weeks; channels that do not start; a recording that failed; channels without a guide while a guide of yours has a likely match. Below it is what is on now, each TV with its channel's programmes along the hours, films with how much is left, and the recordings under way and soon to come, with *Stop* or *Call off* beside each; click where it comes from, such as *From main*, for what its stream holds and what is done to it. *Where it comes from* says when each source was read, what it brings and how many of its streams are in use (D189).
 
+What a change to many channels, categories, rules, films or series did shows at the bottom of the page, with *Undo*, which puts everything back that nobody changed again since. The last 20 changes can be undone, for an hour (D197).
+
 Commands run as the user that runs the server: on a service install, `sudo runuser -u overscan -- overscan …`, which reads `/etc/overscan/overscan.yaml`; with Docker, `docker compose exec overscan overscan …`. `overscan help` lists the commands.
 
 ## Install it

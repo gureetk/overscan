@@ -527,13 +527,13 @@
     <a class="button" href="{{.View.NamesURL $g.ID}}">What it brings in, and names</a>
   </div>
   <div class="drawer-part group-more">
-    <form method="post" action="/admin/lineup/groups/{{$g.ID}}/sort" hx-post="/admin/lineup/groups/{{$g.ID}}/sort" hx-confirm="Number the channels of {{$g.Name}} again, in the order of their names?">
+    <form method="post" action="/admin/lineup/groups/{{$g.ID}}/sort" hx-post="/admin/lineup/groups/{{$g.ID}}/sort">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="back" value="{{.View.Back}}">
       <button type="submit" title="Its channels take the numbers that they hold between them, in the order of their names">Sort by name</button>
     </form>
     {{- if .Others}}
-    <form method="post" action="/admin/lineup/groups/{{$g.ID}}/merge" hx-post="/admin/lineup/groups/{{$g.ID}}/merge" class="row-form" hx-confirm="Merge {{$g.Name}} into the category that you chose? What it brings in goes there with its channels, and {{$g.Name}} goes.">
+    <form method="post" action="/admin/lineup/groups/{{$g.ID}}/merge" hx-post="/admin/lineup/groups/{{$g.ID}}/merge" class="row-form">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="back" value="{{.View.Back}}">
       <select name="into" aria-label="Category to merge it into" required>
