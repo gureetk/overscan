@@ -209,11 +209,21 @@ document.addEventListener("reset", (e) => {
   }
 });
 
-// Opening a channel in the panel marks its row.
+// Opening a channel, or a device, in the panel marks its row, and a list that
+// asks for itself again keeps the mark.
+document.addEventListener("htmx:afterSwap", () => {
+  if (document.querySelector("aside.drawer") && !document.querySelector("tr.open")) {
+    for (const link of document.querySelectorAll("a.entry-link")) {
+      if (link.href === location.href) {
+        link.closest("tr")?.classList.add("open");
+      }
+    }
+  }
+});
 document.addEventListener("click", (e) => {
   const link = e.target.closest("a.entry-link");
   if (link) {
-    for (const row of document.querySelectorAll(".channels tr.open")) {
+    for (const row of document.querySelectorAll("tr.open")) {
       row.classList.remove("open");
     }
     link.closest("tr")?.classList.add("open");

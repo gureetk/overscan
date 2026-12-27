@@ -40,26 +40,18 @@ func TestProfilesPage(t *testing.T) {
 	}
 
 	// With one profile, the page lists it and the devices choose none.
-	body := ta.do("GET", "/admin/devices", nil, c).Body.String()
-	for _, want := range []string{`<section id="profiles"`, "<strong>Household</strong>", "The first profile · 1 device plays as it", `action="/admin/profiles"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the page lacks %q", want)
-		}
-	}
-	for _, unwanted := range []string{"<th>Profile</th>", "Remove the profile", "Remove the PIN"} {
-		if strings.Contains(body, unwanted) {
-			t.Errorf("with one profile, the page has %q", unwanted)
-		}
-	}
+	open := "/admin/accounts/1?device=" + url.QueryEscape(boxMAC)
+	body := ta.do("GET", open, nil, c).Body.String()
+	mustContain(t, "the page", body, `<span class="line-name strong">Household</span><span class="line-text note">1 device plays as it</span>`, `action="/admin/profiles"`,
+		`<h2 id="panel-title">Living room</h2>`)
+	mustNotContain(t, "with one profile, the page", body, "Plays as", "Remove the profile", "Remove the PIN")
 
 	rec := ta.do("POST", "/admin/profiles", url.Values{"csrf": {csrf}, "name": {"  Alex "}}, c, hx...)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Added the profile Alex. Boxes can switch to it now.") {
 		t.Fatalf("add: status %d", rec.Code)
 	}
-	body = rec.Body.String()
-	if !strings.Contains(body, "<th>Profile</th>") || !strings.Contains(body, `action="/admin/devices/`+boxMAC+`/profile"`) || !strings.Contains(body, "Remove the profile") {
-		t.Error("with two profiles, the page has no choice of profile for the box, or no way to remove one")
-	}
+	mustContain(t, "with two profiles, the page", rec.Body.String(), "Remove the profile")
+	mustContain(t, "with two profiles, the box", ta.do("GET", open, nil, c).Body.String(), `<label for="d-profile">Plays as</label>`)
 	rec = ta.do("POST", "/admin/profiles", url.Values{"csrf": {csrf}, "name": {"ALEX"}}, c, hx...)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "is not another profile") || !strings.Contains(rec.Body.String(), `value="ALEX"`) {
 		t.Errorf("a name taken: status %d", rec.Code)
@@ -67,8 +59,8 @@ func TestProfilesPage(t *testing.T) {
 	alex := ta.profilesOf()["Alex"]
 
 	// The box plays as Alex.
-	rec = ta.do("POST", "/admin/devices/"+boxMAC+"/profile", url.Values{"csrf": {csrf}, "profile": {fmt.Sprint(alex.ID)}}, c, hx...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Living room ("+boxMAC+") plays as Alex now.") {
+	rec = ta.do("POST", "/admin/devices/"+boxMAC+"/save", url.Values{"csrf": {csrf}, "back": {open}, "label": {"Living room"}, "profile": {fmt.Sprint(alex.ID)}}, c, hx...)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Saved.") {
 		t.Errorf("choose the box's profile: status %d", rec.Code)
 	}
 	if d := ta.device(boxMAC); d.ProfileID != alex.ID {
@@ -78,13 +70,13 @@ func TestProfilesPage(t *testing.T) {
 		t.Error("the box's choice of profile does not show Alex")
 	}
 	// A device that waits plays as no profile.
-	rec = ta.do("POST", "/admin/devices/"+clientMAC+"/profile", url.Values{"csrf": {csrf}, "profile": {fmt.Sprint(alex.ID)}}, c, hx...)
+	rec = ta.do("POST", "/admin/devices/"+clientMAC+"/save", url.Values{"csrf": {csrf}, "profile": {fmt.Sprint(alex.ID)}}, c, hx...)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "is not approved, so it plays as no profile") {
 		t.Errorf("a waiting device: status %d", rec.Code)
 	}
-	rec = ta.do("POST", "/admin/devices/"+boxMAC+"/profile", url.Values{"csrf": {csrf}, "profile": {"999"}}, c, hx...)
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("a missing profile: status %d", rec.Code)
+	rec = ta.do("POST", "/admin/devices/"+boxMAC+"/save", url.Values{"csrf": {csrf}, "back": {open}, "label": {"Den"}, "profile": {"999"}}, c, hx...)
+	if d := ta.device(boxMAC); rec.Code != http.StatusNotFound || d.Label != "Living room" {
+		t.Errorf("a missing profile: status %d, and the box is called %q", rec.Code, d.Label)
 	}
 
 	// Rename, a PIN and its removal.
@@ -122,7 +114,7 @@ func TestProfilesPage(t *testing.T) {
 		t.Errorf("after removing its profile, the box plays as %d", d.ProfileID)
 	}
 	rec = ta.do("POST", fmt.Sprintf("/admin/profiles/%d/remove", first.ID), url.Values{"csrf": {csrf}}, c, hx...)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "only profile cannot be removed") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "The only profile of a person cannot be removed.") {
 		t.Errorf("remove the last: status %d", rec.Code)
 	}
 	if rec = ta.do("POST", "/admin/profiles/x/rename", url.Values{"csrf": {csrf}, "name": {"Sam"}}, c, hx...); rec.Code != http.StatusNotFound {
@@ -135,7 +127,7 @@ func TestProfilesPage(t *testing.T) {
 	// Without htmx, the page comes back with a redirect; without the CSRF
 	// token, nothing changes.
 	rec = ta.do("POST", "/admin/profiles", url.Values{"csrf": {csrf}, "name": {"Sam"}}, c)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/devices" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/accounts/1" {
 		t.Errorf("without htmx: status %d, location %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if rec = ta.do("POST", "/admin/profiles", url.Values{"name": {"Kim"}}, c); rec.Code != http.StatusForbidden {

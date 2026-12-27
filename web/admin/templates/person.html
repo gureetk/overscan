@@ -1,0 +1,349 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* A person's page (D190): their devices and what those play, what they get,
+     what a TV app asks for, and their profiles. Each part says what came of
+     its own form. */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $p := $d.Person}}
+{{- $csrf := .Session.CSRFToken}}
+{{- $at := printf "/admin/accounts/%d" $p.ID}}
+{{- $back := $d.View.URL}}
+{{template "people-choice" $d.Side}}
+<div class="page-top person-top">
+  <h1>{{$p.Name}}</h1>
+  <div class="row-buttons">
+    <a class="button primary" href="{{$d.View.PageURL "add"}}">{{template "i-plus"}}Add a device</a>
+    <details class="popover right">
+      <summary class="button quiet icon" aria-label="Rename{{if not $p.Household}} or remove{{end}} {{$p.Name}}" title="More">{{template "i-more"}}</summary>
+      <div class="menu form-menu">
+        <form method="post" action="{{$at}}/rename" hx-post="{{$at}}/rename" class="row-form">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <input type="hidden" name="back" value="{{$back}}">
+          <input name="name" maxlength="50" value="{{$p.Name}}" aria-label="New name of {{$p.Name}}" required>
+          <button type="submit">Rename</button>
+        </form>
+        {{- if not $p.Household}}
+        <hr>
+        {{- if $p.Devices}}
+        <p class="hint">To remove {{$p.Name}}, remove their devices first, or give them to someone else.</p>
+        {{- else}}
+        <form method="post" action="{{$at}}/remove" hx-post="{{$at}}/remove" hx-confirm="Remove {{$p.Name}}? The profiles go too, with their favourites and where they stopped.">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <button type="submit" class="quiet danger">Remove {{$p.Name}}</button>
+        </form>
+        {{- end}}
+        {{- end}}
+      </div>
+    </details>
+  </div>
+</div>
+{{template "part-alerts" (dict "V" . "Part" "")}}
+{{- if $p.IsEnded}}
+<p class="alert error">The end date was {{$p.EndText}}: the devices and TV apps play nothing.</p>
+{{- end}}
+<section id="person-devices" aria-label="Devices" data-poll hx-get="{{$d.View.URL}}" hx-trigger="every 15s" hx-target="#person-devices" hx-select="#person-devices" hx-swap="outerHTML" hx-select-oob="#nav-people,#tab-people,#side-people,#side-waiting">
+{{- if or $p.Devices $p.Players ($p.AppsText $d.Now)}}
+<table class="list devices">
+  <thead><tr><th>Device</th><th>What it is</th><th>Watching</th><th><span class="sr">Message it</span></th></tr></thead>
+  <tbody>
+  {{- range $p.Devices}}
+    <tr id="device-{{.ID}}"{{if .Open}} class="open"{{end}}>
+      <td class="who"><a class="entry-link" href="{{.OpenURL}}" hx-get="/admin/devices/{{.MAC}}/panel" hx-target="#device-panel" hx-select="unset" hx-push-url="{{.OpenURL}}">{{.Name}}</a></td>
+      <td class="what">{{if .Model}}{{.Model}}{{else}}<span class="muted">Unknown</span>{{end}}{{if not .Paired}}<span class="muted">, by its address</span>{{end}}</td>
+      <td class="on">{{if .On}}{{template "device-on" .On}}{{else}}<span class="muted">{{.SeenText}}</span>{{end}}</td>
+      <td class="right">{{if .Paired}}<a class="button quiet" href="/admin/messages?to={{.MAC}}">Message</a>{{end}}</td>
+    </tr>
+  {{- end}}
+  {{- range $p.Players}}
+    <tr>
+      <td class="who"><strong>{{.Who}}</strong></td>
+      <td class="what">TV app</td>
+      <td class="on">{{template "device-on" .}}</td>
+      <td class="right"></td>
+    </tr>
+  {{- else}}
+  {{- with $p.AppsText $d.Now}}
+    <tr>
+      <td class="who"><strong>TV apps</strong></td>
+      <td class="what">With the login or links</td>
+      <td class="on"><span class="muted">{{.}}</span></td>
+      <td class="right"></td>
+    </tr>
+  {{- end}}
+  {{- end}}
+  </tbody>
+</table>
+{{- else}}
+<p class="empty">No devices yet. <a href="{{$d.View.PageURL "add"}}">Add a TV box or an app</a>.</p>
+{{- end}}
+</section>
+
+<div class="person-parts">
+<section aria-labelledby="get-title" class="get lines">
+  <h2 id="get-title">What they get</h2>
+  {{template "part-alerts" (dict "V" . "Part" "get")}}
+  <form method="post" action="{{$at}}/lineup" hx-post="{{$at}}/lineup" hx-trigger="change" class="line">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$back}}">
+    <label for="lineup">Playlist</label>
+    <div><select id="lineup" name="lineup">
+      {{- range $p.Lineups}}<option value="{{.ID}}"{{if eq .ID $p.LineupID}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>{{template "save-without"}}</div>
+  </form>
+  <details class="line-more" id="sources-more" data-keep-open>
+    <summary class="line"><span class="line-name">Sources</span><span class="line-text">{{if and $p.Sources (not $p.SourceText)}}None{{else}}{{$p.SourceText}}{{end}}</span><span class="change">Change</span></summary>
+    <form method="post" action="{{$at}}/sources" hx-post="{{$at}}/sources" class="line-body sources-form">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <input type="hidden" name="back" value="{{$back}}">
+      <label class="check"><input type="checkbox" name="every" value="1"{{if not $p.Account.Sources.Only}} checked{{end}}> Every source, and those added later</label>
+      <fieldset class="source-ticks" aria-describedby="sources-text">
+        <legend class="sr">The sources that {{$p.Name}} gets</legend>
+        {{- range $p.Sources}}
+        <label class="check"><input type="checkbox" name="source" value="{{.ID}}"{{if $p.Account.Sources.Uses .ID}} checked{{end}}> {{.Name}} <span class="muted">{{.Kind}}</span></label>
+        {{- end}}
+      </fieldset>
+      <p class="note" id="sources-text">Channels, films and series come from these alone. A channel shows when its own stream, or one that plays in its place, comes from one of them.{{range $p.Sources}}{{if eq .Type "own"}} {{.Name}} are the channels made here: they play only with the sources of what they play as well.{{end}}{{end}}</p>
+      <button class="small" type="submit">Save the sources</button>
+    </form>
+  </details>
+  <form method="post" action="{{$at}}/streams" hx-post="{{$at}}/streams" hx-trigger="change" class="line">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$back}}">
+    <label for="streams">Streams</label>
+    <div>
+      <select id="streams" name="streams" aria-describedby="streams-text">
+        <option value="0"{{if eq $p.MaxStreams 0}} selected{{end}}>No limit</option>
+        {{- range $p.StreamChoices}}<option value="{{.}}"{{if eq . $p.MaxStreams}} selected{{end}}>{{if eq . 1}}1 stream{{else}}Up to {{.}} streams{{end}}</option>{{end}}
+      </select>{{template "save-without"}}
+      <p class="note" id="streams-text">{{if $p.InUse}}{{$p.InUse}} in use now.{{else}}At once, on all their TVs and apps.{{end}}</p>
+    </div>
+  </form>
+  <form method="post" action="{{$at}}/live" hx-post="{{$at}}/live" hx-trigger="change" class="line">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$back}}">
+    <label for="live">Live channels</label>
+    <div>
+      <select id="live" name="output_profile"{{if $p.TranscodeNote}} aria-describedby="live-text"{{end}}>
+        {{- range $p.OutputProfiles}}<option value="{{.Name}}"{{if eq .Name $p.OutputProfile}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>{{template "save-without"}}
+      {{- with $p.TranscodeNote}}<p class="note" id="live-text">{{.}}</p>{{end}}
+    </div>
+  </form>
+  <details class="line-more" id="pin-more">
+    <summary class="line"><span class="line-name">PIN</span><span class="line-text">{{if $p.PINHash}}Set. What is locked asks for it.{{else}}None. Locks do nothing.{{end}}</span><span class="change">{{if $p.PINHash}}Change{{else}}Set one{{end}}</span></summary>
+    <div class="line-body">
+      <form method="post" action="{{$at}}/pin" hx-post="{{$at}}/pin" class="row-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$back}}">
+        <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="new-password" placeholder="{{if $p.PINHash}}New PIN, {{end}}4 to 8 digits" aria-label="{{if $p.PINHash}}New PIN{{else}}PIN{{end}} of {{$p.Name}}" required>
+        <button type="submit">{{if $p.PINHash}}Change the PIN{{else}}Set a PIN{{end}}</button>
+      </form>
+      {{- if $p.PINHash}}
+      <form method="post" action="{{$at}}/remove-pin" hx-post="{{$at}}/remove-pin">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$back}}">
+        <button class="small" type="submit">Remove the PIN</button>
+      </form>
+      {{- end}}
+    </div>
+  </details>
+  <details class="line-more" id="end-more">
+    <summary class="line"><span class="line-name">Until</span><span class="line-text{{if $p.IsEnded}} bad{{end}}">{{if $p.IsEnded}}Ended on {{$p.EndText}}{{else if $p.EndText}}{{$p.EndText}}{{else}}No end date{{end}}</span><span class="change">{{if $p.EndText}}Change{{else}}Set one{{end}}</span></summary>
+    <div class="line-body">
+      <form method="post" action="{{$at}}/expiry" hx-post="{{$at}}/expiry" class="row-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$back}}">
+        <input type="date" name="date" value="{{$p.EndDay}}" aria-label="The last day that {{$p.Name}} plays" required>
+        <button type="submit">Save</button>
+      </form>
+      {{- if $p.EndText}}
+      <form method="post" action="{{$at}}/expiry" hx-post="{{$at}}/expiry">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$back}}">
+        <input type="hidden" name="remove" value="1">
+        <button class="small" type="submit">Remove the end date</button>
+      </form>
+      {{- end}}
+      <p class="note">The last day on which their devices and TV apps play.</p>
+    </div>
+  </details>
+  <form method="post" action="{{$at}}/theme" hx-post="{{$at}}/theme" hx-trigger="change" class="line">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$back}}">
+    <label for="theme">TV pages</label>
+    <div>
+      <select id="theme" name="theme" aria-describedby="theme-text">
+        <option value="0"{{if eq $p.ThemeID 0}} selected{{end}}>Overscan</option>
+        {{- range $p.Themes}}<option value="{{.ID}}"{{if eq .ID $p.ThemeID}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>{{template "save-without"}}
+      <p class="note" id="theme-text">How Overscan looks on their boxes. <a href="/admin/settings/tv">Add a look</a></p>
+    </div>
+  </form>
+</section>
+
+<section aria-labelledby="app-title" id="tv-app">
+  <h2 id="app-title">For a TV app</h2>
+  {{template "tv-app-lead"}}
+  {{template "part-alerts" (dict "V" . "Part" "apps")}}
+  {{template "tv-app" .}}
+</section>
+
+<section aria-labelledby="profiles-title" id="profiles" class="profiles-part">
+  <h2 id="profiles-title">Profiles</h2>
+  <p class="lead">Each keeps favourites of its own, and where films and episodes stopped. A box changes between them on its Home.</p>
+  {{template "part-alerts" (dict "V" . "Part" "profiles")}}
+  <div class="lines profiles">
+  {{- range $p.Profiles}}
+  {{- $one := printf "/admin/profiles/%d" .ID}}
+  <details class="line-more" id="profile-{{.ID}}">
+    <summary class="line"><span class="line-name strong">{{.Name}}</span><span class="line-text note">{{if .Devices}}{{.Devices}} {{if eq .Devices 1}}device plays{{else}}devices play{{end}} as it{{else}}No device plays as it{{end}}{{if .PINHash}}, with a PIN{{end}}</span><span class="change">Change</span></summary>
+    <div class="line-body">
+      <form method="post" action="{{$one}}/rename" hx-post="{{$one}}/rename" class="row-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$back}}">
+        <input name="name" maxlength="32" value="{{.Name}}" aria-label="New name of {{.Name}}" required>
+        <button type="submit">Rename</button>
+      </form>
+      <form method="post" action="{{$one}}/pin" hx-post="{{$one}}/pin" class="row-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$back}}">
+        <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" autocomplete="new-password" placeholder="{{if .PINHash}}New PIN, {{end}}4 to 8 digits" aria-label="{{if .PINHash}}New PIN{{else}}PIN{{end}} to change to {{.Name}}" required>
+        <button type="submit">{{if .PINHash}}Change the PIN{{else}}Set a PIN{{end}}</button>
+      </form>
+      <p class="note">A box asks for this PIN before it changes to {{.Name}}. What is locked still asks for the PIN above.</p>
+      {{- if or .PINHash (gt (len $p.Profiles) 1)}}
+      <div class="row-buttons">
+        {{- if .PINHash}}
+        <form method="post" action="{{$one}}/remove-pin" hx-post="{{$one}}/remove-pin">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <input type="hidden" name="back" value="{{$back}}">
+          <button class="small" type="submit">Remove the PIN</button>
+        </form>
+        {{- end}}
+        {{- if gt (len $p.Profiles) 1}}
+        <form method="post" action="{{$one}}/remove" hx-post="{{$one}}/remove" hx-confirm="Remove the profile {{.Name}}? Its favourites and where it stopped go with it, and its devices play as the first profile.">
+          <input type="hidden" name="csrf" value="{{$csrf}}">
+          <input type="hidden" name="back" value="{{$back}}">
+          <button type="submit" class="small danger">Remove the profile</button>
+        </form>
+        {{- end}}
+      </div>
+      {{- end}}
+    </div>
+  </details>
+  {{- end}}
+  </div>
+  <form method="post" action="/admin/profiles" hx-post="/admin/profiles" class="row-form add-profile">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$back}}">
+    <input type="hidden" name="account" value="{{$p.ID}}">
+    <input name="name" maxlength="32" placeholder="Such as Alex" aria-label="Name of a new profile" required value="{{if eq $d.Typed.Part "profiles"}}{{$d.Typed.Name}}{{end}}">
+    <button type="submit">Add a profile</button>
+  </form>
+</section>
+</div>
+{{end}}
+
+{{define "save-without"}}<noscript><button class="small" type="submit">Save</button></noscript>{{end}}
+
+{{/* What a device plays: . is its row of what is on. */}}
+{{define "device-on"}}<div class="playing">{{template "ch-logo" (dict "Path" .Logo "Name" .Name)}}<div><span class="title">{{.Playing}}</span><span class="note{{if .Warn}} warn{{else}} on{{end}}">{{if .Warn}}{{.Warn}}{{else}}{{.PlayingNote}}{{end}}</span></div></div>{{end}}
+
+{{define "panel"}}
+{{- if .Data.Panel}}{{template "device-panel" .Data.Panel}}{{else}}<div id="device-panel"></div>{{end}}
+{{end}}
+
+{{define "device-panel-fragment"}}{{if .Data.Panel}}{{template "device-panel" .Data.Panel}}{{else}}<div id="device-panel"></div>{{end}}{{end}}
+
+{{/* A device open beside its person's page, to change. */}}
+{{define "device-panel"}}
+{{- $back := .View.URL}}
+{{- $mac := .MAC}}
+{{- $csrf := .CSRF}}
+<aside id="device-panel" class="drawer device-panel" aria-labelledby="panel-title">
+  <div class="drawer-part drawer-title">
+    <h2 id="panel-title">{{.Name}}</h2>
+    <a class="panel-close" href="{{.View.Closed}}" hx-get="{{.View.Closed}}" hx-target="#app" hx-select="#app" hx-push-url="true" aria-label="Close" title="Close">{{template "i-close"}}</a>
+    <p class="next">{{.What}}, <span class="mac">{{.MAC}}</span></p>
+    <p class="next">{{if .On}}{{.On.Playing}}. {{.On.PlayingNote}}.{{else}}{{.SeenText}}.{{end}}</p>
+    {{- if .Error}}<p class="alert error" role="alert">{{.Error}}</p>{{end}}
+    {{- if .Notice}}<p class="alert notice" role="status">{{.Notice}}</p>{{end}}
+  </div>
+  <form class="drawer-part rows" method="post" action="/admin/devices/{{$mac}}/save" hx-post="/admin/devices/{{$mac}}/save">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$back}}">
+    <div class="line">
+      <label for="d-label">Name</label>
+      <input id="d-label" name="label" maxlength="100" value="{{.Label}}" placeholder="Such as Living room">
+    </div>
+    {{- if gt (len .Accounts) 1}}
+    <div class="line">
+      <label for="d-account">Whose</label>
+      <select id="d-account" name="account">
+        {{- range .Accounts}}<option value="{{.ID}}"{{if eq .ID $.AccountID}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </div>
+    {{- end}}
+    {{- if gt (len .Profiles) 1}}
+    <div class="line">
+      <label for="d-profile">Plays as</label>
+      <select id="d-profile" name="profile">
+        {{- range .Profiles}}<option value="{{.ID}}"{{if eq .ID $.ProfileID}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </div>
+    {{- end}}
+    {{- if .OutputProfiles}}
+    <div class="line">
+      <label for="d-live">Live channels</label>
+      <select id="d-live" name="output_profile">
+        <option value=""{{if not .OutputProfile}} selected{{end}}>As the rest of {{.Account}}</option>
+        {{- range .OutputProfiles}}<option value="{{.Name}}"{{if eq .Name $.OutputProfile}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    {{- end}}
+    <div class="line-buttons"><button type="submit" class="primary">Save</button></div>
+  </form>
+  {{- if or .Check .Paired}}
+  <details class="drawer-part picture">
+    <summary><strong>What it can play</strong> <span class="note">{{with .Check}}{{if .By}}as {{.By}}, of the same model{{else}}checked {{ago .At $.Now}}{{end}}{{else}}not checked{{end}}</span></summary>
+    {{- with .Check}}
+    {{- if .Plays}}
+    <p class="check-found"><span class="check-label">Plays</span> {{range $i, $p := .Plays}}{{if $i}}, {{end}}{{$p}}{{end}}</p>
+    {{- end}}
+    {{- if .Not}}
+    <p class="check-found"><span class="check-label">Does not play</span> {{range $i, $p := .Not}}{{if $i}}, {{end}}{{$p}}{{end}}</p>
+    {{- end}}
+    {{- end}}
+    <p class="note">{{if and .Check (not .Check.By)}}Films in anything else are converted for it.{{else}}A box checks itself from its Settings, under Playback Check. Films that it cannot play are converted then.{{end}}</p>
+    {{- if and .Check (not .Check.By)}}
+    <form method="post" action="/admin/devices/{{$mac}}/forget-check" hx-post="/admin/devices/{{$mac}}/forget-check" hx-confirm="Forget what the playback check of {{.Name}} found? It then plays as its model's datasheet says, or as another box of its model was found to play.">
+      <input type="hidden" name="csrf" value="{{$csrf}}">
+      <input type="hidden" name="back" value="{{$back}}">
+      <button type="submit" class="small">Forget what it found</button>
+    </form>
+    {{- end}}
+  </details>
+  {{- end}}
+  <div class="drawer-part drawer-end">
+    {{- if .Paired}}<a class="button" href="/admin/messages?to={{.MAC}}">Message</a>{{end}}
+    <details class="popover right up">
+      <summary class="button quiet">Take it away{{template "i-chevron-up"}}</summary>
+      <div class="menu">
+        {{- if .Paired}}
+        {{template "device-act" (dict "MAC" $mac "CSRF" $csrf "Back" $back "Act" "unpair" "Label" "Ask for its code again" "Confirm" (printf "Ask for the code of %s again? It plays nothing until you let in the code that its TV shows." .Name))}}
+        {{- end}}
+        {{template "device-act" (dict "MAC" $mac "CSRF" $csrf "Back" $back "Act" "block" "Label" "Turn it away" "Confirm" (printf "Turn %s away? It plays nothing until you let it in again." .Name))}}
+        {{template "device-act" (dict "MAC" $mac "CSRF" $csrf "Back" $back "Act" "remove" "Label" "Remove it" "Danger" true "Confirm" (printf "Remove %s? If it connects again, it waits to be let in." .Name))}}
+      </div>
+    </details>
+  </div>
+</aside>
+{{end}}
+
+{{define "device-act"}}
+<form method="post" action="/admin/devices/{{.MAC}}/{{.Act}}" hx-post="/admin/devices/{{.MAC}}/{{.Act}}" hx-confirm="{{.Confirm}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  <button type="submit"{{if .Danger}} class="danger"{{end}}>{{.Label}}</button>
+</form>
+{{- end}}

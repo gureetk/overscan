@@ -373,7 +373,7 @@ func TestOwnSourceOnAccountPage(t *testing.T) {
 		t.Fatalf("the account page lacks %s", want)
 	}
 	rec = ta.do("POST", page+"/sources", url.Values{"csrf": {csrf}, "source": {fmt.Sprint(own)}}, c, "HX-Request", "true")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sam uses "+name+" now.") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sam gets "+name+" now.") {
 		t.Errorf("the built-in source alone: %d %s", rec.Code, rec.Body)
 	}
 	if got := ta.accountsByName()["Sam"].Sources; !got.Only || len(got.IDs) != 1 || got.IDs[0] != own {

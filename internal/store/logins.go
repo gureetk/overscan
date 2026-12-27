@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -457,4 +458,25 @@ func (s *Store) RecordingAccount(ctx context.Context, id int64) (int64, error) {
 		return 0, fmt.Errorf("store: account of recording %d: %w", id, err)
 	}
 	return account, nil
+}
+
+// useNoted is how far apart the uses of an account's login, or of its
+// playlist's addresses, are noted: a player asks for much at once.
+const useNoted = 10 * time.Minute
+
+// NoteAccountUse notes that a player used an account's login, or with links
+// the addresses of its playlist and guide, at the given time (D190). It
+// writes nothing while the use that acct says was noted is recent.
+func (s *Store) NoteAccountUse(ctx context.Context, acct Account, links bool, at time.Time) error {
+	column, last := "login_used_at", acct.LoginUsed
+	if links {
+		column, last = "links_used_at", acct.LinksUsed
+	}
+	if d := at.Sub(last); d >= 0 && d < useNoted {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE accounts SET `+column+` = ? WHERE id = ?`, formatTime(at), acct.ID); err != nil {
+		return fmt.Errorf("store: use of account %d: %w", acct.ID, err)
+	}
+	return nil
 }

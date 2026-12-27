@@ -1,0 +1,56 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The side of the People pages (D190): everyone, who waits to join, and
+     what holds for them all; and, on a phone, all of it as one choice above
+     the page. */}}
+{{define "side"}}
+{{- $s := .Data.Side}}
+<nav class="side people-nav" aria-label="People">
+  <ul class="side-list" id="side-people">
+    {{- range $s.People}}
+    <li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}><span class="side-name">{{.Name}}</span>
+      {{- if .Watching}}<span class="aside on">{{.Watching}} watching</span>{{else if .Ended}}<span class="aside bad">Ended</span>{{end}}</a></li>
+    {{- end}}
+    <li><a class="side-add" href="{{$s.View.PageURL "new"}}"{{if eq $s.View.Page "new"}} aria-current="page"{{end}}>{{template "i-plus"}}Add a person</a></li>
+  </ul>
+  <div id="side-waiting">
+    {{- if $s.Waiting}}
+    <h2>Waiting to join</h2>
+    <ul class="side-list">
+      {{- range $s.Waiting}}
+      <li><a href="{{$s.View.PageURL "add"}}"><span class="side-name">{{if .Model}}{{.Model}}{{else}}A device{{end}}</span><span class="aside">{{if .PairingCode}}{{.Code}}{{end}}</span></a></li>
+      {{- end}}
+    </ul>
+    {{- end}}
+  </div>
+  <h2>For everyone</h2>
+  <ul class="side-list">
+    <li><a href="{{$s.View.PageURL "messages"}}"{{if eq $s.View.Page "messages"}} aria-current="page"{{end}}>Message the TVs</a></li>
+    <li><a href="{{$s.View.PageURL "apps"}}"{{if eq $s.View.Page "apps"}} aria-current="page"{{end}}>TV apps</a></li>
+    {{- if or $s.Away (eq $s.View.Page "away")}}
+    <li><a href="{{$s.View.PageURL "away"}}"{{if eq $s.View.Page "away"}} aria-current="page"{{end}}>Turned away<span class="aside">{{$s.Away}}</span></a></li>
+    {{- end}}
+  </ul>
+</nav>
+{{end}}
+
+{{/* The side as one choice, on a phone, and who waits to join: . is the
+     side. Without the script the side itself shows. */}}
+{{define "people-choice"}}
+<div class="side-choice" data-js-only hidden>
+  <select data-go aria-label="What to show">
+    {{- if eq .View.Page "add"}}<option value="{{.View.URL}}" selected>Add a device</option>{{end}}
+    <optgroup label="People">
+      {{- range .People}}<option value="{{.URL}}"{{if .Current}} selected{{end}}>{{.Name}}{{if .Watching}}, {{.Watching}} watching{{else if .Ended}}, ended{{end}}</option>{{end}}
+      <option value="{{.View.PageURL "new"}}"{{if eq .View.Page "new"}} selected{{end}}>Add a person</option>
+    </optgroup>
+    <optgroup label="For everyone">
+      <option value="{{.View.PageURL "messages"}}"{{if eq .View.Page "messages"}} selected{{end}}>Message the TVs</option>
+      <option value="{{.View.PageURL "apps"}}"{{if eq .View.Page "apps"}} selected{{end}}>TV apps</option>
+      {{- if or .Away (eq .View.Page "away")}}<option value="{{.View.PageURL "away"}}"{{if eq .View.Page "away"}} selected{{end}}>Turned away, {{.Away}}</option>{{end}}
+    </optgroup>
+  </select>
+  {{- if and .WaitingText (ne .View.Page "add")}}
+  <a class="button waiting-link" href="{{.View.PageURL "add"}}">{{.WaitingText}}{{template "i-chevron-right"}}</a>
+  {{- end}}
+</div>
+{{end}}

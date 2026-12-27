@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -14,8 +15,8 @@ import (
 	"overscan.gureet.ca/internal/store"
 )
 
-// An account's page and the API choose its output profile; the Devices page
-// offers a device's own once this server transcodes (D110).
+// A person's page and the API choose their output profile; a device's panel
+// offers its own once this server converts (D110).
 func TestOutputProfiles(t *testing.T) {
 	ta := newTestAdmin(t)
 	var logs bytes.Buffer
@@ -28,18 +29,16 @@ func TestOutputProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Without ffmpeg: the account's page offers it, and says why it would do nothing.
+	open := "/admin/accounts/1?device=" + url.QueryEscape("00:1A:79:00:00:01")
+	// Without ffmpeg: the page offers it, and says why it would do nothing.
 	page := ta.do("GET", "/admin/accounts/1", nil, c).Body.String()
-	mustContain(t, "the account's page", page, `<label for="live">Live streams</label>`, `<option value="source" selected>As the source sends it</option>`,
-		`<option value="h264-720p">H.264, up to 720p</option>`, "This server cannot transcode: it lacks an ffmpeg with libx264")
-	if strings.Contains(ta.do("GET", "/admin/devices", nil, c).Body.String(), "<th>Live streams</th>") {
-		t.Error("the devices offer their own output profiles while the server cannot transcode")
-	}
+	mustContain(t, "the account's page", page, `<label for="live">Live channels</label>`, `<option value="source" selected>As the source sends it</option>`,
+		`<option value="h264-720p">H.264, up to 720p</option>`, "This server cannot convert: it lacks an ffmpeg with libx264")
+	mustNotContain(t, "a device, while the server cannot convert", ta.do("GET", open, nil, c).Body.String(), `id="d-live"`)
 
 	rec := ta.do("POST", "/admin/accounts/1/live", lineupForm(csrf, "", "output_profile", "h264-720p"), c, hx...)
 	mustContain(t, "after choosing", rec.Body.String(),
-		"Household&#39;s devices and players get live channels made H.264, up to 720p by this server, from the next channel they start.",
-		"· live as H.264, up to 720p", `<option value="h264-720p" selected>`)
+		"Household gets live channels made H.264, up to 720p by this server, from the next channel that starts.", `<option value="h264-720p" selected>`)
 	if !strings.Contains(logs.String(), `msg="an account's output profile set in the admin" account=Household output_profile=h264-720p`) {
 		t.Errorf("logs:\n%s", logs.String())
 	}
@@ -53,15 +52,17 @@ func TestOutputProfiles(t *testing.T) {
 	if err := ta.st.SetTranscodes(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	if page := ta.do("GET", "/admin/accounts/1", nil, c).Body.String(); strings.Contains(page, "This server cannot transcode") ||
-		strings.Contains(page, "Transcoding is off") {
+	if page := ta.do("GET", "/admin/accounts/1", nil, c).Body.String(); strings.Contains(page, "This server cannot convert") ||
+		strings.Contains(page, "Converting is off") {
 		t.Error("the account's page still says that it would do nothing")
 	}
-	page = ta.do("GET", "/admin/devices", nil, c).Body.String()
-	mustContain(t, "the devices", page, "<th>Live streams</th>", `<option value="" selected>As its account's</option>`)
-	rec = ta.do("POST", "/admin/devices/00:1A:79:00:00:01/live", lineupForm(csrf, "", "output_profile", "source"), c, hx...)
-	mustContain(t, "a device's own", rec.Body.String(),
-		"Lounge (00:1A:79:00:00:01) gets live channels as their sources send them, from the next channel it starts.")
+	page = ta.do("GET", open, nil, c).Body.String()
+	mustContain(t, "a device", page, `<label for="d-live">Live channels</label>`, `<option value="" selected>As the rest of Household</option>`)
+	form := lineupForm(csrf, "", "output_profile", "source")
+	form.Set("back", open)
+	form.Set("label", "Lounge")
+	rec = ta.do("POST", "/admin/devices/00:1A:79:00:00:01/save", form, c, hx...)
+	mustContain(t, "a device's own", rec.Body.String(), "Saved.", `<option value="source" selected>As the source sends it</option>`)
 	if d, _ := ta.st.Device(ctx, "00:1A:79:00:00:01"); d.OutputProfile != "source" {
 		t.Errorf("the device: %+v", d)
 	}

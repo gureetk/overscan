@@ -58,7 +58,7 @@ func TestHomeNeeds(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("approve: status %d", rec.Code)
 	}
-	mustContain(t, "after letting it in", rec.Body.String(), `<div id="home"`, "Approved 00:1A:79:00:00:02", "One thing needs you")
+	mustContain(t, "after letting it in", rec.Body.String(), `<div id="home"`, "Let 00:1A:79:00:00:02 in.", "One thing needs you")
 	if d := ta.device("00:1A:79:00:00:02"); d.State != store.DeviceApproved || d.AccountID != kids.ID {
 		t.Errorf("the device let in: %+v", d)
 	}
@@ -100,7 +100,7 @@ func TestHomeManyWait(t *testing.T) {
 		}
 	}
 	body := ta.home(c)
-	mustContain(t, "Home", body, "Five things need you", "00:1A:79:00:00:15", "00:1A:79:00:00:12", "Two more devices want to join", `href="/admin/devices"`)
+	mustContain(t, "Home", body, "Five things need you", "00:1A:79:00:00:15", "00:1A:79:00:00:12", "Two more devices want to join", `href="/admin/devices/new"`)
 	mustNotContain(t, "Home", body, "00:1A:79:00:00:11", "00:1A:79:00:00:10")
 }
 

@@ -1,0 +1,146 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* Adding a device (D190): those that wait to join, then a TV box by the
+     code that it shows or a TV app by what it asks for. */}}
+{{define "content"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{template "people-choice" $d.Side}}
+<div class="page-top"><h1>Add a device</h1></div>
+{{- if not (and $d.View.App (eq $d.Typed.Part "apps"))}}{{template "alerts" .}}{{end}}
+{{- if not $d.View.App}}
+{{template "waiting" .}}
+{{- end}}
+<div class="add-device">
+<nav class="ways-in" aria-label="What to add">
+  <a href="{{$d.View.WayURL false}}"{{if not $d.View.App}} aria-current="page"{{end}}><strong>A TV box</strong><span>MAG, or StbEmu on a tablet or a stick</span></a>
+  <a href="{{$d.View.WayURL true}}"{{if $d.View.App}} aria-current="page"{{end}}><strong>A TV app</strong><span>On a phone, a computer or a TV</span></a>
+</nav>
+{{- if $d.View.App}}
+{{- if gt (len $d.Accounts) 1}}
+<div class="field whose">
+  <label for="app-person">Whose is it?</label>
+  <select id="app-person" data-go data-js-only hidden>
+    {{- range $d.Side.People}}<option value="/admin/devices/new?app=1&amp;for={{.ID}}"{{if eq .ID $d.View.Person}} selected{{end}}>{{.Name}}</option>{{end}}
+  </select>
+  <noscript>{{range $d.Side.People}}<a class="button small" href="/admin/devices/new?app=1&amp;for={{.ID}}">{{.Name}}</a> {{end}}</noscript>
+</div>
+{{- end}}
+<p>In the app, choose Xtream, or a login for a player, and type these. If it wants a playlist's address instead, give it the links.</p>
+{{- if eq $d.Typed.Part "apps"}}{{template "alerts" .}}{{end}}
+{{template "tv-app" .}}
+<p><a href="{{(index $d.Side.People 0).URL}}">Done</a></p>
+{{- else}}
+{{- with $d.Add.Portal}}
+<p>In the box's settings, make this its portal address, then restart it.</p>
+<p class="big-address"><span>{{.}}</span>{{template "copy" .}}</p>
+{{- end}}
+<form method="post" action="/admin/devices/pair" hx-post="/admin/devices/pair" class="join-form">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input type="hidden" name="back" value="{{$d.View.URL}}">
+  <div class="field">
+    <label for="join-code">Its TV shows six digits. Type them here.</label>
+    <input id="join-code" class="code-field" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000000" required value="{{$d.Typed.Code}}" hx-get="/admin/devices/found" hx-trigger="input changed delay:300ms" hx-target="#join-found" hx-select="unset" hx-swap="outerHTML">
+    {{template "found" .}}
+  </div>
+  {{template "whose" (dict "D" $d "ID" "join" "Typed" (not $d.Typed.MAC))}}
+  <button type="submit" class="primary">Let it in</button>
+</form>
+<details class="more-about"{{if $d.Typed.MAC}} open{{end}}>
+  <summary>It shows no digits</summary>
+  <p>StbEmu, TiviMate and other apps that work as a portal show none. Give the app this portal address and a MAC address of its own, never that of a box. It then waits here to join, and you can also let it in before it first connects.</p>
+  {{- with $d.Add.AppPortal}}
+  <p class="big-address"><span>{{.}}</span>{{template "copy" .}}</p>
+  {{- end}}
+  <form method="post" action="/admin/devices/approve" hx-post="/admin/devices/approve" class="join-form">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$d.View.URL}}">
+    <div class="field">
+      <label for="join-mac">The MAC address of the app</label>
+      <input id="join-mac" class="mac-input" name="mac" maxlength="40" placeholder="00:1A:79:00:00:00" spellcheck="false" autocapitalize="characters" required value="{{$d.Typed.MAC}}">
+    </div>
+    {{template "whose" (dict "D" $d "ID" "app" "Typed" $d.Typed.MAC)}}
+    <button type="submit">Let it in</button>
+  </form>
+</details>
+{{- end}}
+</div>
+{{end}}
+
+{{/* Whose a new device is, and what it is called: .D is the page's data, .ID
+     names the fields, .Typed says that what was typed before was typed
+     here. */}}
+{{define "whose"}}
+{{- $d := .D}}
+<div class="whose-is-it">
+  <div class="field">
+    <label for="{{.ID}}-account">Whose is it?</label>
+    <select id="{{.ID}}-account" name="account">
+      {{- range $d.Accounts}}<option value="{{.ID}}"{{if eq .ID $d.View.Person}} selected{{end}}>{{.Name}}</option>{{end}}
+      <option value="new"{{if and .Typed $d.Typed.NewPerson}} selected{{end}}>Someone new</option>
+    </select>
+  </div>
+  <div class="field new-person">
+    <label for="{{.ID}}-new">Who?</label>
+    <input id="{{.ID}}-new" name="new_person" maxlength="50" placeholder="Such as Alex" value="{{if .Typed}}{{$d.Typed.NewPerson}}{{end}}">
+  </div>
+  <div class="field">
+    <label for="{{.ID}}-label">What do you call it?</label>
+    <input id="{{.ID}}-label" name="label" maxlength="100" placeholder="Such as Living room" value="{{if .Typed}}{{$d.Typed.Label}}{{end}}">
+  </div>
+</div>
+{{end}}
+
+{{/* Which box shows the digits typed. */}}
+{{define "found"}}<p id="join-found" class="note" role="status">{{if and .Data.Add .Data.Add.Found}}{{with .Data.Add.Found}}<strong class="on">Found it: {{if .Model}}a {{.Model}}{{else}}a box{{end}} that asked to join {{ago .PairingAt .Now}}.</strong>{{end}}{{else if eq (len .Data.Typed.Code) 6}}No box shows these digits. They change when it restarts.{{end}}</p>{{end}}
+
+{{/* Those that wait to join, each with what lets it in. */}}
+{{define "waiting"}}
+{{- $d := .Data}}
+{{- $csrf := .Session.CSRFToken}}
+{{- $back := $d.View.URL}}
+<section id="waiting" data-poll hx-get="/admin/devices/waiting" hx-trigger="every 5s" hx-target="#waiting" hx-select="unset" hx-swap="outerHTML" aria-label="Waiting to join">
+  {{- if $d.Waiting}}
+  <h2>Waiting to join</h2>
+  <ul class="need-list">
+    {{- range $d.Waiting}}
+    <li>
+      <div class="need-text">
+        <strong>{{.JoinTitle}}</strong>
+        {{- if .PairingCode}}
+        <span>{{with .Model}}A {{.}} is showing{{else}}It is showing{{end}} <b class="code">{{.Code}}</b> on its TV, and asked to pair {{ago .PairingAt $d.Now}}. Check that the number matches before you let it in.{{if eq .Asks "replace"}} The box that was paired under <span class="mac">{{.MAC}}</span> stops working.{{else if eq .Asks "pair"}} An app under <span class="mac">{{.MAC}}</span> stops working.{{end}}</span>
+        {{- else}}
+        <span>{{with .Model}}{{.}}, {{end}}<span class="mac">{{.MAC}}</span>, seen {{ago .LastSeen $d.Now}}. It shows no code, so let it in only if you know the address.</span>
+        {{- end}}
+      </div>
+      {{- $post := "/admin/devices/pair"}}{{if not .PairingCode}}{{$post = printf "/admin/devices/%s/approve" .MAC}}{{end}}
+      <form method="post" action="{{$post}}" hx-post="{{$post}}">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$back}}">
+        {{- with .PairingCode}}<input type="hidden" name="code" value="{{.}}">{{end}}
+        {{- if and (gt (len $d.Accounts) 1) (eq (print .State) "pending")}}
+        <label for="for-{{.ID}}">for</label>
+        <select id="for-{{.ID}}" name="account">
+          {{- range $d.Accounts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+        </select>
+        {{- else if .AccountID}}<input type="hidden" name="account" value="{{.AccountID}}">
+        {{- end}}
+        {{- if eq (print .State) "pending"}}<input name="label" maxlength="100" placeholder="What you call it" aria-label="What you call it">{{end}}
+        <button class="primary" type="submit">{{if eq .Asks "replace"}}Replace the pairing{{else if eq .Asks "pair"}}Pair it{{else}}Let it in{{end}}</button>
+      </form>
+      {{- if eq (print .State) "pending"}}
+      <form method="post" action="/admin/devices/{{.MAC}}/block" hx-post="/admin/devices/{{.MAC}}/block">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$back}}">
+        <button class="quiet" type="submit">Turn away</button>
+      </form>
+      {{- end}}
+    </li>
+    {{- end}}
+  </ul>
+  {{- end}}
+</section>
+{{end}}
+
+{{/* What the refresh of those that wait brings: the list, and the counts
+     beside People. */}}
+{{define "waiting-refresh"}}{{template "waiting" .}}{{template "nav-people-oob" .}}{{end}}

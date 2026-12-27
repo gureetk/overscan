@@ -20,7 +20,7 @@ import (
 // next time it checks, and says when it was read. Stalker clients get none:
 // the protocol notes do not say how a portal sends them one.
 
-// messagesListed is how many of the last messages the Devices page lists.
+// messagesListed is how many of the last messages the page lists.
 const messagesListed = 10
 
 // messageStoreError turns the store's errors about a message into mistakes
@@ -75,7 +75,7 @@ func (a *Admin) deleteMessage(ctx context.Context, id int64) error {
 	return nil
 }
 
-// messageRow is a message as the Devices page lists it.
+// messageRow is a message as the page of messages lists it.
 type messageRow struct {
 	store.Message
 	Now time.Time
@@ -124,7 +124,7 @@ func (a *Admin) messageRows(ctx context.Context) ([]messageRow, error) {
 	return out, nil
 }
 
-// messageAction serves the message forms of the devices page: sending one,
+// messageAction serves the forms of the page of messages: sending one,
 // and deleting one.
 func (a *Admin) messageAction(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx := r.Context()
@@ -153,7 +153,7 @@ func (a *Admin) messageAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		a.notFound(w, r)
 		return
 	}
-	a.devicesDone(w, r, s, err, notice, devicesData{MessageText: truncate(text, 4*store.MaxMessageText), MessageTo: truncate(to, 40)})
+	a.peopleDone(w, r, s, peopleView{Page: pageMessages}, err, notice, peopleTyped{Message: truncate(text, 4*store.MaxMessageText), MessageTo: truncate(to, 40)})
 }
 
 // The API.

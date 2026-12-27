@@ -1,0 +1,101 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* What a TV app asks for, on a person's page and where one is added. . is
+     the page's view: its login and its links, each once it is made. */}}
+{{define "tv-app"}}
+{{- $d := .Data}}
+{{- $p := $d.Person}}
+{{- $csrf := .Session.CSRFToken}}
+{{- $at := printf "/admin/accounts/%d" $p.ID}}
+{{- $back := $d.View.URL}}
+{{- if not $p.AppsOn}}
+<form method="post" action="/admin/accounts/outputs/on" hx-post="/admin/accounts/outputs/on" class="offer">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input type="hidden" name="back" value="{{$back}}">
+  <input type="hidden" name="on" value="1">
+  <span>TV apps get nothing yet: they are off for everyone.</span>
+  <button type="submit" class="primary">Let TV apps in</button>
+</form>
+{{- end}}
+{{- if $p.Username}}
+<div class="lines app-login">
+  <div class="line has-copy"><span class="line-name">Server</span><span class="line-text">{{if $p.Server}}{{$p.Server}}{{else}}<span class="muted">Off</span>{{end}}</span>{{with $p.Server}}{{template "copy" .}}{{end}}</div>
+  <div class="line has-copy"><span class="line-name">User name</span><span class="line-text">{{$p.Username}}</span>{{template "copy" $p.Username}}</div>
+  {{- with $d.Typed.NewPassword}}
+  <div class="line has-copy"><span class="line-name">Password</span><span class="line-text strong">{{.}}</span>{{template "copy" .}}</div>
+  {{- end}}
+  <details class="line-more" id="login-more" data-keep-open>
+    <summary class="line"><span class="line-name">{{if not $d.Typed.NewPassword}}Password{{end}}</span><span class="line-text note">{{if $d.Typed.NewPassword}}It is not shown again{{else}}Set, and not shown again{{end}}</span><span class="change">Change</span></summary>
+    <div class="line-body">
+      <form method="post" action="{{$at}}/login" hx-post="{{$at}}/login" class="body-form">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="back" value="{{$back}}">
+        <label for="username">User name</label>
+        <input id="username" name="username" maxlength="64" value="{{$p.Username}}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <label for="password">New password</label>
+        <input id="password" name="password" minlength="8" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Leave it empty to keep the old one">
+        <div class="row-buttons">
+          <button type="submit" class="primary">Save</button>
+          <button type="submit" class="quiet danger" formaction="{{$at}}/remove-login" formnovalidate hx-post="{{$at}}/remove-login" hx-confirm="Remove the login of {{$p.Name}}? TV apps that use it get nothing.">Remove the login</button>
+        </div>
+      </form>
+    </div>
+  </details>
+  {{template "app-switch" (dict "At" (printf "%s/xtream" $at) "Back" $back "CSRF" $csrf "ID" "xtream" "On" $p.Outputs.Xtream "Label" "Can sign in" "Text" ($p.LoginText $d.Now))}}
+</div>
+{{- else}}
+<form method="post" action="{{$at}}/login" hx-post="{{$at}}/login" class="lines app-login">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input type="hidden" name="back" value="{{$back}}">
+  <div class="line"><label for="username">User name</label><input id="username" name="username" maxlength="64" value="{{if $d.Typed.Username}}{{$d.Typed.Username}}{{else}}{{$p.LoginName}}{{end}}" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+  <div class="line"><label for="password">Password</label><div><input id="password" name="password" minlength="8" maxlength="128" value="{{$p.NewLogin}}" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="password-text">
+    <p class="note" id="password-text">Apps send it in the addresses that they ask for, so keep it for this alone.</p></div></div>
+  <div class="line-buttons"><button type="submit" class="primary">Make a login</button></div>
+</form>
+{{- end}}
+{{- if or $p.Playlist $p.HasToken}}
+<div class="lines app-links">
+  {{- if $p.Playlist}}
+  <div class="line has-copy"><span class="line-name">Playlist</span><span class="line-text address">{{$p.Playlist}}</span>{{template "copy" $p.Playlist}}</div>
+  <div class="line has-copy"><span class="line-name">Guide</span><span class="line-text address">{{$p.Guide}}</span>{{template "copy" $p.Guide}}</div>
+  {{- end}}
+  {{template "app-switch" (dict "At" (printf "%s/playlist" $at) "Back" $back "CSRF" $csrf "ID" "playlist-on" "On" $p.Outputs.M3U "Label" "Links work" "Text" ($p.LinksText $d.Now))}}
+  {{- if $p.Playlist}}
+  <form method="post" action="{{$at}}/token" hx-post="{{$at}}/token" hx-confirm="Make new links for {{$p.Name}}? The old ones stop working at once.">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="back" value="{{$back}}">
+    <button class="quiet" type="submit">Make new links</button>
+  </form>
+  {{- end}}
+</div>
+{{- else}}
+<form method="post" action="{{$at}}/playlist" hx-post="{{$at}}/playlist" class="lines app-links">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input type="hidden" name="back" value="{{$back}}">
+  <input type="hidden" name="on" value="1">
+  <div class="line"><span class="line-name">Links</span><span class="line-text">For apps that take a playlist and a guide</span><button type="submit">Make links</button></div>
+</form>
+{{- end}}
+{{- if or $p.Username $p.HasToken}}
+<div class="lines">
+{{template "app-switch" (dict "At" (printf "%s/hls" $at) "Back" $back "CSRF" $csrf "ID" "hls" "On" $p.Outputs.HLS "Label" "HLS" "Text" "For the apps that ask for it.")}}
+</div>
+{{- end}}
+{{end}}
+
+{{/* A switch of what TV apps may do, saved as soon as it is changed. */}}
+{{define "app-switch"}}
+<form method="post" action="{{.At}}" hx-post="{{.At}}" hx-trigger="change" class="line">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  <label class="line-name" for="{{.ID}}">{{.Label}}</label>
+  <span class="line-text note" id="{{.ID}}-text">{{.Text}}<noscript><button class="small" type="submit">Save</button></noscript></span>
+  <input class="switch" role="switch" type="checkbox" id="{{.ID}}" name="on" value="1"{{if .On}} checked{{end}} aria-describedby="{{.ID}}-text">
+</form>
+{{end}}
+
+{{/* What came of a form, in its part of a person's page: .V is the view,
+     .Part the part. */}}
+{{define "part-alerts"}}{{if eq .V.Data.Typed.Part .Part}}{{template "alerts" .V}}{{end}}{{end}}
+
+{{/* The head of the part for TV apps. */}}
+{{define "tv-app-lead"}}<p class="lead">Most apps ask for a server, a user name and a password. Some take the addresses of a playlist and a guide instead.</p>{{end}}

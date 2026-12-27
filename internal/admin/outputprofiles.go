@@ -73,7 +73,7 @@ func (a *Admin) liveTranscodes(ctx context.Context) (bool, error) {
 func (a *Admin) transcodeNote(ctx context.Context) (string, error) {
 	can, _, missing := a.transcoder()
 	if !can {
-		return "This server cannot transcode: it lacks " + missing + ", so every stream plays as its source sends it.", nil
+		return "This server cannot convert: it lacks " + missing + ", so every stream plays as its source sends it.", nil
 	}
 	n, err := a.store.Transcodes(ctx)
 	if err != nil || n > 0 {

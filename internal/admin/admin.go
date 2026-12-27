@@ -119,18 +119,25 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/sign-out", a.page(a.signOut))
 	mux.Handle("GET /admin/password", a.page(a.passwordPage))
 	mux.Handle("POST /admin/password", a.page(a.changePassword))
-	mux.Handle("GET /admin/devices", a.page(a.devicesPage))
+	mux.Handle("GET /admin/devices", a.page(movedTo(accountPath(householdAccount))))
+	mux.Handle("GET /admin/devices/new", a.page(a.peoplePageAt))
+	mux.Handle("GET /admin/devices/away", a.page(a.peoplePageAt))
 	mux.Handle("GET /admin/devices/waiting", a.page(a.devicesWaiting))
+	mux.Handle("GET /admin/devices/found", a.page(a.deviceFound))
+	mux.Handle("GET /admin/devices/{mac}/panel", a.page(a.devicePanelPage))
 	mux.Handle("POST /admin/devices/pair", a.page(a.deviceAction("pair")))
 	mux.Handle("POST /admin/devices/approve", a.page(a.deviceAction("approve")))
 	mux.Handle("POST /admin/devices/{mac}/{action}", a.page(a.deviceAction("")))
-	mux.Handle("GET /admin/accounts", a.page(a.accountsPage))
+	mux.Handle("GET /admin/accounts", a.page(movedTo(accountPath(householdAccount))))
+	mux.Handle("GET /admin/accounts/new", a.page(a.peoplePageAt))
+	mux.Handle("GET /admin/accounts/outputs", a.page(a.peoplePageAt))
 	mux.Handle("POST /admin/accounts", a.page(a.accountAction))
-	mux.Handle("GET /admin/accounts/{id}", a.page(a.accountPage))
+	mux.Handle("GET /admin/accounts/{id}", a.page(a.peoplePageAt))
 	mux.Handle("POST /admin/accounts/outputs/{which}", a.page(a.outputsForm))
 	mux.Handle("POST /admin/accounts/{id}/{action}", a.page(a.accountAction))
 	mux.Handle("POST /admin/profiles", a.page(a.profileAction))
 	mux.Handle("POST /admin/profiles/{id}/{action}", a.page(a.profileAction))
+	mux.Handle("GET /admin/messages", a.page(a.peoplePageAt))
 	mux.Handle("POST /admin/messages", a.page(a.messageAction))
 	mux.Handle("POST /admin/messages/{id}/{action}", a.page(a.messageAction))
 	mux.Handle("GET /admin/sources", a.page(a.sourcesPage))
@@ -286,14 +293,15 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "devices", "accounts", "account", "lineup", "lineup-new", "groups", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "settings", "recordings", "transcoding",
+var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "lineup-new", "groups", "rules", "library", "sources", "guides", "guide-channels", "logos", "logo-channels", "move", "categories", "group-categories", "names", "capture", "settings", "recordings", "transcoding",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
 var pageParts = map[string][]string{"library": {"replace-form"},
 	"lineup": {"channels-side"}, "lineup-new": {"channels-side"}, "groups": {"channels-side", "replace-form"}, "rules": {"channels-side"},
 	"names": {"channels-side"}, "group-categories": {"channels-side"}, "own-channels": {"channels-side"},
-	"accounts": {"account-parts"}, "account": {"account-parts"}, "own-channel": {"channels-side", "own-parts"}, "own-block": {"channels-side", "own-parts"},
+	"person": {"people-side", "people-parts"}, "person-new": {"people-side"}, "device-new": {"people-side", "people-parts"}, "devices-away": {"people-side"},
+	"messages": {"people-side"}, "apps": {"people-side"}, "own-channel": {"channels-side", "own-parts"}, "own-block": {"channels-side", "own-parts"},
 	"settings": {"settings-side"}, "transcoding": {"settings-side"}, "capture": {"settings-side"}, "password": {"settings-side"}}
 
 func (a *Admin) parsePages() map[string]*template.Template {

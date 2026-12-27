@@ -3,11 +3,13 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,10 +94,10 @@ func (a *Admin) approveDevice(ctx context.Context, mac string, account int64, la
 // approvedNotice says that d was approved by its MAC address, and what
 // that leaves to do for a box under the address that waits with a code.
 func approvedNotice(d store.Device) string {
-	notice := "Approved " + deviceName(d) + "."
+	notice := "Let " + deviceName(d) + " in."
 	if d.PairingCode != "" && !d.Paired() {
 		notice += " A box under this address waits with the code " + spacedCode(d.PairingCode) +
-			": it is paired once you approve that code, under Waiting for approval."
+			": it joins once you let that code in as well."
 	}
 	return notice
 }
@@ -218,18 +220,14 @@ func deviceStoreError(err error, mac string) error {
 
 // The pages.
 
-// deviceRow is a device as the devices page shows it.
+// deviceRow is a device as the pages show it.
 type deviceRow struct {
 	store.Device
-	Account string // the account's name, "" if none
-	// Profiles are its account's profiles, which it can play as (D94).
-	Profiles []store.Profile
-	// Check is what a playback check found that the device plays films by
-	// (D70); nil if none.
-	Check *checkView
+	Account string // the name of the account it belongs to, "" if none
+	Now     time.Time
 }
 
-// checkView is what a playback check found, as the devices page shows it.
+// checkView is what a playback check found, as a device's panel shows it.
 type checkView struct {
 	At       time.Time
 	Firmware string
@@ -256,16 +254,32 @@ func viewOf(c store.PlaybackCheck) *checkView {
 	return v
 }
 
-// boxRow is a box as the messages' form offers it.
-type boxRow struct {
-	store.Device
-	Account string // its account's name
-}
-
-// Household reports whether it is approved for the household, and so plays
-// as one of the household's profiles (D94).
-func (r deviceRow) Household() bool {
-	return r.State == store.DeviceApproved && r.AccountID == householdAccount
+// checkFor returns what the playback check that a device plays by found: its
+// own, or else the latest of a box of its model, or nil.
+func checkFor(d store.Device, devices []store.Device, checks map[int64]store.PlaybackCheck) *checkView {
+	if c, ok := checks[d.ID]; ok {
+		return viewOf(c)
+	}
+	var latest *store.PlaybackCheck
+	for _, c := range checks {
+		if d.Model == "" || c.Model != d.Model {
+			continue
+		}
+		if latest == nil || c.CheckedAt.After(latest.CheckedAt) || c.CheckedAt.Equal(latest.CheckedAt) && c.DeviceID > latest.DeviceID {
+			latest = &c
+		}
+	}
+	if latest == nil {
+		return nil
+	}
+	v := viewOf(*latest)
+	v.By = "another box"
+	for _, other := range devices {
+		if other.ID == latest.DeviceID {
+			v.By = deviceRow{Device: other}.Name()
+		}
+	}
+	return v
 }
 
 // Code is its pairing code as its screen shows it, in two groups of three
@@ -289,6 +303,19 @@ func (r deviceRow) Asks() string {
 	return "pair"
 }
 
+// JoinTitle says what the device that waits asks for.
+func (r deviceRow) JoinTitle() string {
+	switch r.Asks() {
+	case "replace":
+		return cmp.Or(r.Label, "A paired box") + " asks to pair again"
+	case "pair":
+		return "A box asks to be paired under the address of " + cmp.Or(r.Label, "a TV app that is let in")
+	case "new":
+		return "A new box wants to join"
+	}
+	return "A TV app wants to join"
+}
+
 // spacedCode is a pairing code as a box's screen shows it, in two groups
 // of three digits.
 func spacedCode(code string) string {
@@ -298,166 +325,10 @@ func spacedCode(code string) string {
 	return code
 }
 
-// checkEntry is what a device's own playback check found, as the devices
-// page lists it.
-type checkEntry struct {
-	ID               int64
-	MAC, Name, Model string
-	*checkView
-}
-
-// profileGroup is an account's profiles, as the devices page lists them.
-type profileGroup struct {
-	Account  store.Account
-	Profiles []store.Profile
-}
-
-// devicesData is what the devices page shows.
-type devicesData struct {
-	Waiting  []deviceRow  // pending, or asking to pair again
-	Known    []deviceRow  // approved or blocked
-	Checks   []checkEntry // the devices' own playback checks
-	Accounts []store.Account
-	// Profiles are the household's (D94): the first first, then in the
-	// order they were added.
-	Profiles []store.Profile
-	// ProfileGroups are every account's profiles, the household's first
-	// (D102); ManyProfiles says that an account has more than one.
-	ProfileGroups []profileGroup
-	ManyProfiles  bool
-	// Boxes are the approved devices that run Overscan's page, of every
-	// account, which messages go to (D96); Messages are the last messages
-	// sent.
-	Boxes    []boxRow
-	Messages []messageRow
-	// OutputProfiles are the output profiles that a device can have of its
-	// own (D110), and ShowOutputProfiles says that the table offers them:
-	// this server transcodes, or a device has one of its own.
-	OutputProfiles     []profileOption
-	ShowOutputProfiles bool
-	Code               string // as typed, after a mistake
-	MAC                string // as typed, after a mistake
-	Label              string // as typed, after a mistake
-	ProfileName        string // as typed, after a mistake
-	MessageText        string // as typed, after a mistake
-	MessageTo          string // as chosen, after a mistake
-	Now                time.Time
-}
-
-func (a *Admin) devicesData(ctx context.Context) (devicesData, error) {
-	ds, err := a.store.Devices(ctx)
-	if err != nil {
-		return devicesData{}, err
-	}
-	accounts, err := a.store.Accounts(ctx)
-	if err != nil {
-		return devicesData{}, err
-	}
-	names := map[int64]string{}
-	for _, acct := range accounts {
-		names[acct.ID] = acct.Name
-	}
-	checks, err := a.store.PlaybackChecks(ctx)
-	if err != nil {
-		return devicesData{}, err
-	}
-	profiles, err := a.store.Profiles(ctx, householdAccount)
-	if err != nil {
-		return devicesData{}, err
-	}
-	// The latest check of each model, which the devices of the model that
-	// were not checked play by.
-	byID := map[int64]store.Device{}
-	latest := map[string]store.PlaybackCheck{}
-	for _, d := range ds {
-		byID[d.ID] = d
-	}
-	for _, c := range checks {
-		if l, ok := latest[c.Model]; !ok || c.CheckedAt.After(l.CheckedAt) || c.CheckedAt.Equal(l.CheckedAt) && c.DeviceID > l.DeviceID {
-			latest[c.Model] = c
-		}
-	}
-	messages, err := a.messageRows(ctx)
-	if err != nil {
-		return devicesData{}, err
-	}
-	data := devicesData{Accounts: accounts, Profiles: profiles, Messages: messages, Now: a.now(), OutputProfiles: a.profileOptions(ctx)}
-	if data.ShowOutputProfiles, err = a.liveTranscodes(ctx); err != nil {
-		return devicesData{}, err
-	}
-	for _, d := range ds {
-		data.ShowOutputProfiles = data.ShowOutputProfiles || d.OutputProfile != ""
-	}
-	profilesOf := map[int64][]store.Profile{}
-	for _, acct := range accounts {
-		list := profiles
-		if acct.ID != householdAccount {
-			if list, err = a.store.Profiles(ctx, acct.ID); err != nil {
-				return devicesData{}, err
-			}
-		}
-		profilesOf[acct.ID] = list
-		data.ProfileGroups = append(data.ProfileGroups, profileGroup{Account: acct, Profiles: list})
-		data.ManyProfiles = data.ManyProfiles || len(list) > 1
-	}
-	for _, d := range ds {
-		row := deviceRow{Device: d, Account: names[d.AccountID], Profiles: profilesOf[d.AccountID]}
-		if c, ok := checks[d.ID]; ok {
-			row.Check = viewOf(c)
-			data.Checks = append(data.Checks, checkEntry{ID: d.ID, MAC: d.MAC, Name: deviceName(d), Model: c.Model, checkView: row.Check})
-		} else if c, ok := latest[d.Model]; ok && d.Model != "" {
-			row.Check = viewOf(c)
-			row.Check.By = deviceName(byID[c.DeviceID])
-		}
-		if d.State == store.DevicePending || d.PairingCode != "" {
-			data.Waiting = append(data.Waiting, row)
-		}
-		if d.State == store.DeviceApproved && d.Paired() {
-			data.Boxes = append(data.Boxes, boxRow{Device: d, Account: names[d.AccountID]})
-		}
-		if d.State != store.DevicePending {
-			data.Known = append(data.Known, row)
-		}
-	}
-	return data, nil
-}
-
-// devicesPage shows the devices.
-func (a *Admin) devicesPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	a.showDevices(w, r, s, http.StatusOK, view{})
-}
-
-// devicesWaiting shows the devices that wait, for the page to refresh that
-// part of itself.
-func (a *Admin) devicesWaiting(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
-	data, err := a.devicesData(r.Context())
-	if err != nil {
-		a.log.Error("cannot list the devices", "error", err)
-		http.Error(w, "Something went wrong; the server's log says what.", http.StatusInternalServerError)
-		return
-	}
-	a.fragment(w, r, http.StatusOK, "devices", "waiting-refresh", view{Section: "devices", Session: &s, Data: data})
-}
-
-// showDevices renders the devices page with v's error or notice.
-func (a *Admin) showDevices(w http.ResponseWriter, r *http.Request, s store.AdminSession, status int, v view) {
-	data, err := a.devicesData(r.Context())
-	if err != nil {
-		a.log.Error("cannot list the devices", "error", err)
-		a.message(w, r, http.StatusInternalServerError, "Something went wrong", "The server's log says what.", &s)
-		return
-	}
-	if typed, ok := v.Data.(devicesData); ok {
-		data.Code, data.MAC, data.Label, data.ProfileName = typed.Code, typed.MAC, typed.Label, typed.ProfileName
-		data.MessageText, data.MessageTo = typed.MessageText, typed.MessageTo
-	}
-	v.Title, v.Section, v.Session, v.Data = "Devices", "devices", &s, data
-	a.render(w, r, status, "devices", v)
-}
-
-// deviceAction serves the forms of the devices page: the action is fixed, or
-// the path's last part. After a change, a browser without htmx is sent back
-// to the page; with htmx, the page comes back at once, with what was done.
+// deviceAction serves the forms about devices: the action is fixed, or the
+// path's last part. After a change, a browser without htmx is sent back to
+// the page that the form was on; with htmx, the page comes back at once,
+// with what was done.
 func (a *Admin) deviceAction(fixed string) signedInFn {
 	return func(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 		action := fixed
@@ -474,103 +345,209 @@ func (a *Admin) doDeviceAction(w http.ResponseWriter, r *http.Request, s store.A
 	if mac == "" {
 		mac = strings.TrimSpace(r.PostFormValue("mac"))
 	}
-	label := r.PostFormValue("label")
-	account := int64(householdAccount)
-	if v := r.PostFormValue("account"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			a.showDevices(w, r, s, http.StatusBadRequest, view{Error: "Choose an account."})
-			return
-		}
-		account = n
+	back := peopleBack(r, peopleView{Page: pageAdd})
+	typed := peopleTyped{Code: truncate(r.PostFormValue("code"), 6), Label: truncate(r.PostFormValue("label"), 400),
+		NewPerson: truncate(r.PostFormValue("new_person"), 400)}
+	if r.PathValue("mac") == "" {
+		typed.MAC = truncate(mac, 40)
 	}
 
+	var d store.Device
 	var notice string
 	var err error
+	joined := false // the device was let in, so its person's page is next
 	switch action {
-	case "approve":
-		var d store.Device
-		if d, err = a.approveDevice(ctx, mac, account, label); err == nil {
-			notice = approvedNotice(d)
-		}
-	case "pair":
-		var d store.Device
-		if d, err = a.approveCode(ctx, r.PostFormValue("code"), account, label); err == nil {
-			notice = "Paired " + deviceName(d) + "."
+	case "approve", "pair":
+		d, notice, err = a.letIn(ctx, r, mac, action == "pair")
+		joined = err == nil
+		if id, perr := strconv.ParseInt(r.PostFormValue("account"), 10, 64); perr == nil && id > 0 && back.Page == pageAdd {
+			back.Person = id // still chosen after a mistake
 		}
 	case "unpair":
-		var d store.Device
 		if d, err = a.unpairDevice(ctx, mac); err == nil {
-			notice = "Unpaired " + deviceName(d) + ". It waits for approval again: its box shows a code to approve."
+			notice = "Unpaired " + deviceName(d) + ". It waits to join again: its TV shows a code."
+			back.Device = ""
 		}
 	case "block":
-		var d store.Device
 		if d, err = a.blockDevice(ctx, mac); err == nil {
-			notice = "Blocked " + deviceName(d) + "."
+			notice = "Turned " + deviceName(d) + " away."
+			back.Device = ""
 		}
-	case "label":
-		var d store.Device
-		if d, err = a.labelDevice(ctx, mac, label); err == nil {
-			notice = "Saved the label of " + d.MAC + "."
+	case "save":
+		if d, err = a.saveDevice(ctx, r, mac); err == nil {
+			notice = "Saved."
+			if back.Page == pagePerson && back.Person != d.AccountID {
+				back.Device = ""
+				notice = deviceName(d) + " is with " + a.accountName(ctx, d.AccountID) + " now, and plays as the first profile there."
+			}
 		}
 	case "remove":
 		if err = a.removeDevice(ctx, mac); err == nil {
 			m, _ := store.ParseMAC(mac)
 			notice = "Removed " + m + "."
+			back.Device = ""
 		}
 	case "forget-check":
-		var d store.Device
 		if d, err = a.forgetCheck(ctx, mac); err == nil {
 			notice = "Forgot what the playback check of " + deviceName(d) + " found."
-		}
-	case "account":
-		var d store.Device
-		var acct store.Account
-		if d, acct, err = a.moveDevice(ctx, mac, account); err == nil {
-			notice = deviceName(d) + " belongs to " + acct.Name + " now, and plays as its first profile."
-		}
-	case "live":
-		var d store.Device
-		if d, err = a.setDeviceOutputProfile(ctx, mac, r.PostFormValue("output_profile")); err == nil {
-			notice = deviceName(d) + " gets live channels " + deviceProfileText(d) + ", from the next channel it starts."
-		}
-	case "profile":
-		var d store.Device
-		var p store.Profile
-		id, perr := strconv.ParseInt(r.PostFormValue("profile"), 10, 64)
-		if perr != nil {
-			err = badDevice(http.StatusBadRequest, "no_such_profile", "Choose a profile.")
-		} else if d, p, err = a.setDeviceProfile(ctx, mac, id); err == nil {
-			notice = deviceName(d) + " plays as " + p.Name + " now."
 		}
 	default:
 		a.notFound(w, r)
 		return
 	}
 
-	if fromHome(r) {
+	switch {
+	case fromHome(r):
 		a.homeDone(w, r, s, err, notice)
-		return
+	case joined:
+		a.personMove(w, r, s, d.AccountID, notice)
+	default:
+		a.peopleDone(w, r, s, back, err, notice, typed)
 	}
-	a.devicesDone(w, r, s, err, notice, devicesData{Code: truncate(r.PostFormValue("code"), 6), MAC: truncate(mac, 40), Label: truncate(label, 400)})
 }
 
-// devicesDone answers a form of the devices page: with htmx, the page at
-// once with what was done; without, a redirect to it; after a mistake, the
-// page with what went wrong and what was typed.
-func (a *Admin) devicesDone(w http.ResponseWriter, r *http.Request, s store.AdminSession, err error, notice string, typed devicesData) {
-	var bad *deviceError
-	switch {
-	case errors.As(err, &bad):
-		a.showDevices(w, r, s, bad.status, view{Error: bad.text, Data: typed})
-	case err != nil:
-		a.log.Error("cannot change a device", "error", err)
-		a.showDevices(w, r, s, http.StatusInternalServerError, view{Error: "Something went wrong; the server's log says what."})
-	case r.Header.Get("HX-Request") == "true":
-		a.showDevices(w, r, s, http.StatusOK, view{Notice: notice})
-	default:
-		http.Redirect(w, r, "/admin/devices", http.StatusSeeOther)
+// accountName returns the name of an account, for the words of a notice.
+func (a *Admin) accountName(ctx context.Context, id int64) string {
+	acct, err := a.store.Account(ctx, id)
+	if err != nil {
+		return "nobody"
 	}
+	return acct.Name
+}
+
+// letIn approves the device that a form names by its MAC address, or pairs
+// the box that waits with the code that it gives, for the account that it
+// chooses: one of the server's, or a new one with the name that it gives.
+func (a *Admin) letIn(ctx context.Context, r *http.Request, mac string, byCode bool) (d store.Device, notice string, err error) {
+	code := strings.Join(strings.Fields(r.PostFormValue("code")), "")
+	account := int64(householdAccount)
+	made := false
+	switch v := r.PostFormValue("account"); v {
+	case "":
+	case "new":
+		// Nobody is added for a device that cannot be let in.
+		if byCode {
+			err = a.checkCode(ctx, code)
+		} else if _, perr := store.ParseMAC(mac); perr != nil {
+			err = deviceStoreError(perr, mac)
+		}
+		if err == nil {
+			err = checkLabel(r.PostFormValue("label"))
+		}
+		if err != nil {
+			return d, "", err
+		}
+		acct, err := a.addAccount(ctx, r.PostFormValue("new_person"))
+		if err != nil {
+			return d, "", err
+		}
+		account, made = acct.ID, true
+	default:
+		if account, err = strconv.ParseInt(v, 10, 64); err != nil {
+			return d, "", badDevice(http.StatusBadRequest, "no_account", "Choose whose it is.")
+		}
+	}
+	if byCode {
+		if d, err = a.approveCode(ctx, code, account, r.PostFormValue("label")); err == nil {
+			notice = "Let " + deviceName(d) + " in. It starts by itself in a moment."
+		}
+	} else if d, err = a.approveDevice(ctx, mac, account, r.PostFormValue("label")); err == nil {
+		notice = approvedNotice(d)
+	}
+	if err != nil && made {
+		if rerr := a.store.RemoveAccount(ctx, account); rerr != nil {
+			a.log.Warn("cannot take back the account added for a device", "account", account, "error", rerr)
+		}
+	}
+	return d, notice, err
+}
+
+// checkCode returns an error unless a box waits with the code.
+func (a *Admin) checkCode(ctx context.Context, code string) error {
+	if !pairingCode.MatchString(code) {
+		return badDevice(http.StatusBadRequest, "bad_code", "A code has six digits.")
+	}
+	devices, err := a.store.Devices(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(devices, func(d store.Device) bool { return d.PairingCode == code }) {
+		return badDevice(http.StatusNotFound, "no_such_code", "No box is waiting with the code %s.", code)
+	}
+	return nil
+}
+
+// deviceChange is what to change of a device: nil leaves it as it is.
+type deviceChange struct {
+	Label   *string
+	Account *int64
+	Profile *int64
+	Output  *string
+}
+
+// changeDevice changes a device. Everything is checked as it comes, the
+// label first, so that a label which cannot be kept changes nothing.
+func (a *Admin) changeDevice(ctx context.Context, mac string, c deviceChange) (d store.Device, err error) {
+	if c.Label != nil {
+		if err = checkLabel(*c.Label); err != nil {
+			return d, err
+		}
+	}
+	if c.Account != nil {
+		if d, _, err = a.moveDevice(ctx, mac, *c.Account); err != nil {
+			return d, err
+		}
+	}
+	if c.Profile != nil {
+		if d, _, err = a.setDeviceProfile(ctx, mac, *c.Profile); err != nil {
+			return d, err
+		}
+	}
+	if c.Output != nil {
+		if d, err = a.setDeviceOutputProfile(ctx, mac, *c.Output); err != nil {
+			return d, err
+		}
+	}
+	if c.Label != nil {
+		return a.labelDevice(ctx, mac, *c.Label)
+	}
+	return d, nil
+}
+
+// saveDevice makes the changes of a device's panel: its label, whose it is,
+// the profile that it plays as and how it gets live channels. A device that
+// goes to another account plays as that account's first profile.
+func (a *Admin) saveDevice(ctx context.Context, r *http.Request, mac string) (store.Device, error) {
+	old, err := a.store.Device(ctx, mac)
+	if err != nil {
+		return store.Device{}, deviceStoreError(err, mac)
+	}
+	label := r.PostFormValue("label")
+	c := deviceChange{Label: &label}
+	if v := r.PostFormValue("account"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return store.Device{}, badDevice(http.StatusBadRequest, "no_account", "Choose whose it is.")
+		}
+		if id != old.AccountID {
+			c.Account = &id
+		}
+	}
+	if v := r.PostFormValue("profile"); v != "" && c.Account == nil {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return store.Device{}, badDevice(http.StatusBadRequest, "no_such_profile", "Choose a profile.")
+		}
+		if id != old.ProfileID {
+			c.Profile = &id
+		}
+	}
+	if r.PostForm.Has("output_profile") {
+		if v := r.PostFormValue("output_profile"); v != old.OutputProfile {
+			c.Output = &v
+		}
+	}
+	return a.changeDevice(ctx, mac, c)
 }
 
 // deviceName is what the pages call a device: its label and MAC address.
@@ -747,37 +724,8 @@ func (a *Admin) apiChangeDevice(w http.ResponseWriter, r *http.Request, _ store.
 			"Say what to change: label, account_id, profile_id, output_profile, or more than one.")
 		return
 	}
-	ctx := r.Context()
-	mac := r.PathValue("mac")
-	var d store.Device
-	var err error
-	if body.Label != nil {
-		if err = checkLabel(*body.Label); err != nil {
-			a.deviceAnswer(w, r, d, err)
-			return
-		}
-	}
-	if body.AccountID != nil {
-		if d, _, err = a.moveDevice(ctx, mac, *body.AccountID); err != nil {
-			a.deviceAnswer(w, r, d, err)
-			return
-		}
-	}
-	if body.ProfileID != nil {
-		if d, _, err = a.setDeviceProfile(ctx, mac, *body.ProfileID); err != nil {
-			a.deviceAnswer(w, r, d, err)
-			return
-		}
-	}
-	if body.Output != nil {
-		if d, err = a.setDeviceOutputProfile(ctx, mac, *body.Output); err != nil {
-			a.deviceAnswer(w, r, d, err)
-			return
-		}
-	}
-	if body.Label != nil {
-		d, err = a.labelDevice(ctx, mac, *body.Label)
-	}
+	d, err := a.changeDevice(r.Context(), r.PathValue("mac"),
+		deviceChange{Label: body.Label, Account: body.AccountID, Profile: body.ProfileID, Output: body.Output})
 	a.deviceAnswer(w, r, d, err)
 }
 
