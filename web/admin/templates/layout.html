@@ -30,6 +30,7 @@
     {{- end}}
   </nav>
   <div class="bar-end">
+    <a class="bar-search" href="/admin/search" data-search aria-keyshortcuts="/">{{template "i-search"}}<span class="words">Search</span><kbd>/</kbd></a>
     <details class="popover">
       <summary class="button">{{template "i-plus"}}<span class="words">Add</span></summary>
       <div class="menu choices">
@@ -71,6 +72,15 @@
     </div>
   </details>
 </nav>
+{{/* The script opens it from the bar, or by the / key. */}}
+<dialog class="search-over" id="search" aria-label="Search">
+  <form method="get" action="/admin/search" class="search-field" role="search">
+    {{template "i-search"}}
+    <input type="search" name="q" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="A channel, a programme, a film, a device or a setting" aria-label="Search Overscan" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="search-hits" hx-get="/admin/search/hits" hx-trigger="input changed delay:200ms" hx-target="#search-hits" hx-sync="this:replace">
+    <button type="button" class="quiet panel-close" aria-label="Close" data-search-close>{{template "i-close"}}</button>
+  </form>
+  <div id="search-hits" class="search-hits" role="listbox" aria-label="What was found"></div>
+</dialog>
 {{- else}}
 <main class="lone">
 {{template "content" .}}

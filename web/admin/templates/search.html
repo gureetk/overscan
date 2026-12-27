@@ -1,0 +1,33 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+{{/* The search on a page of its own (D195), which the bar's field leads to
+     without the script; the script shows the same over any page. */}}
+{{define "content"}}
+<div class="page-top"><h1>Search</h1></div>
+<form method="get" action="/admin/search" class="search-field" role="search">
+  {{template "i-search"}}
+  <input type="search" name="q" value="{{.Data.Query}}" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="A channel, a programme, a film, a device or a setting" aria-label="Search Overscan"{{if not .Data.Query}} autofocus{{end}}>
+  <button type="submit" class="primary">Search</button>
+</form>
+<div class="search-hits">{{template "search-hits" .}}</div>
+{{end}}
+
+{{/* What was found: . is a view whose Data is the searchData. */}}
+{{define "search-hits"}}
+{{- $n := .Data.Found}}
+{{- range $i, $g := .Data.Groups}}
+<div role="group" aria-labelledby="hits-{{$i}}">
+  <h2 id="hits-{{$i}}">{{.Name}}</h2>
+  {{- range $j, $h := .Hits}}
+  <a class="hit" id="hit-{{$i}}-{{$j}}" href="{{.URL}}"{{if $.Data.Over}} role="option"{{end}}><span class="hit-name">{{.Name}}</span><span class="hit-text">{{.Text}}</span></a>
+  {{- end}}
+  {{- with .More}}
+  <a class="hit more" id="hit-{{$i}}-more" href="{{.}}"{{if $.Data.Over}} role="option"{{end}}><span class="hit-text">All {{count $g.All}}</span></a>
+  {{- end}}
+</div>
+{{- else}}
+{{- if .Data.Query}}
+<p class="empty">Nothing here is called that. Try part of the name, or a channel's number.</p>
+{{- end}}
+{{- end}}
+<p class="sr" role="status">{{if .Data.Query}}{{$n}} found{{end}}</p>
+{{end}}

@@ -271,6 +271,8 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/recordings", a.page(a.recordingsPage))
 	mux.Handle("POST /admin/recordings/{id}/{action}", a.page(a.recordingAction))
 	mux.Handle("POST /admin/recordings/repeats/{id}/stop", a.page(a.stopRepeatForm))
+	mux.Handle("GET /admin/search", a.page(a.searchPage))
+	mux.Handle("GET /admin/search/hits", a.page(a.searchHits))
 	mux.Handle("GET /admin/support-bundle", a.page(a.supportBundle))
 	mux.Handle("GET /admin/{$}", a.page(a.home))
 	mux.HandleFunc("/admin/", a.notFound)
@@ -313,7 +315,7 @@ type view struct {
 // "content" for the layout.
 var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "tvguide", "lineup-new", "groups", "rules", "library", "shelves",
 	"source", "source-new", "source-login", "guides", "guide", "guide-new", "guide-channels", "logos", "pack", "pack-new", "logo-channels", "move", "categories",
-	"group-categories", "names", "capture", "settings", "recordings", "transcoding",
+	"group-categories", "names", "capture", "settings", "recordings", "transcoding", "search",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.

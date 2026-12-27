@@ -4,12 +4,14 @@ package store
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"overscan.gureet.ca/internal/rules"
+	"overscan.gureet.ca/internal/source"
 )
 
 // listed returns the names of a list's entries, in the lineup's order.
@@ -143,5 +145,37 @@ func TestEntriesByNumber(t *testing.T) {
 	}
 	if !slices.Equal([]bool{isNumber("12"), isNumber(""), isNumber("1a")}, []bool{true, false, false}) {
 		t.Error("isNumber")
+	}
+}
+
+// TestEntryPlace finds where an entry is in the order of a lineup's lists.
+func TestEntryPlace(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t, newPath(t))
+	apply(t, s, addSources(t, s, source.Settings{Name: "main"})["main"], time.Now(), []CatalogChannel{{IdentityKey: "a", Name: "Alpha", Category: "News"}, {IdentityKey: "b", Name: "Bravo", Category: "Sports"},
+		{IdentityKey: "c", Name: "Charlie", Category: "News"}, {IdentityKey: "d", Name: "Delta", Category: "Sports"}})
+	all, _, err := s.LineupEntries(ctx, DefaultLineupID, EntryQuery{})
+	if err != nil || len(all) != 4 {
+		t.Fatalf("entries %+v, %v", all, err)
+	}
+	if err := s.SetEntriesVisibility(ctx, DefaultLineupID, []int64{all[1].ID}, Hidden); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []EntryQuery{{}, {List: EntriesShown}, {Group: &all[3].GroupID}, {Text: "a", List: EntriesShown}} {
+		list, _, err := s.LineupEntries(ctx, DefaultLineupID, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, e := range list {
+			if n, err := s.EntryPlace(ctx, DefaultLineupID, q, e.ID); err != nil || n != i {
+				t.Errorf("%s of %+v is at %d, %v, not %d", e.Name, q, n, err, i)
+			}
+		}
+	}
+	if _, err := s.EntryPlace(ctx, DefaultLineupID, EntryQuery{List: EntriesShown}, all[1].ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a hidden one among those shown: %v", err)
+	}
+	if _, err := s.EntryPlace(ctx, DefaultLineupID, EntryQuery{List: "none"}, all[1].ID); err == nil {
+		t.Error("a list that is none")
 	}
 }
