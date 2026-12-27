@@ -66,7 +66,7 @@ func TestLineupFile(t *testing.T) {
 	}
 
 	rec = ta.uploadTo("/admin/lineups/import", "lineups.yaml", file, c, csrf)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Added the lineup Default (2) from the file.") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Added the playlist Default (2) from the file. Nobody gets it yet: choose it for somebody on their page in People.") {
 		t.Fatalf("import: %d %s", rec.Code, rec.Body)
 	}
 	lineups := ta.lineupsByName(c)

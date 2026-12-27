@@ -375,9 +375,9 @@ func (a *Admin) setServerTranscodes(ctx context.Context, on bool) error {
 // transcode films.
 func (a *Admin) serverTranscodeForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	on := r.PostFormValue("server") != ""
-	done := "Films of Jellyfin servers whose video a box cannot play go to it as they are, from their next start."
+	done := "Films of Jellyfin servers whose picture a box cannot play go to it as they are, from their next start."
 	if on {
-		done = "Jellyfin servers transcode their films whose video a box cannot play, from their next start."
+		done = "Jellyfin servers convert their films whose picture a box cannot play, from their next start."
 	}
 	a.convertingDone(w, r, s, a.setServerTranscodes(r.Context(), on), done)
 }

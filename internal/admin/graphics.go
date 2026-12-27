@@ -159,9 +159,9 @@ func (a *Admin) gpuTranscodesForm(w http.ResponseWriter, r *http.Request, s stor
 		n = -1
 	}
 	err = a.setGPUTranscodes(r.Context(), n)
-	notice := fmt.Sprintf("The graphics transcode up to %d %s at a time.", n, map[bool]string{true: "stream", false: "streams"}[n == 1])
+	notice := fmt.Sprintf("The graphics convert up to %d %s at a time.", n, map[bool]string{true: "stream", false: "streams"}[n == 1])
 	if n == 0 {
-		notice = "The graphics transcode nothing: streams are transcoded in software, on the processor, where this page lets them."
+		notice = "The graphics convert nothing: streams are converted on the processor, where this page lets it."
 	}
 	a.transcodingDone(w, r, s, err, notice, transcodeProfileForm{P: newTranscodeProfile()}, false)
 }

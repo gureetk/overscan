@@ -85,13 +85,13 @@
   "Text" "When a box cannot play one as it is. Jellyfin does it on its own processor, whatever this server is set to do.")}}
 <details class="more-about">
   <summary>Which setting wins</summary>
-  <p>Overscan sends a channel as its source sends it, unless something here asks for more. The narrowest wins: a channel's setting over its category's, and a category's over live TV's; a title's over its shelf's, and a shelf's over that of every film and series. A device or an account can also have a profile of its own. A channel set never to be converted goes to every device as its source sends it. One set always reaches devices that would get it as it is with the profile chosen, while a device whose own profile converts keeps its own.</p>
+  <p>Overscan sends a channel as its source sends it, unless something here asks for more. The narrowest wins: a channel's setting over its category's, and a category's over live TV's; a title's over its shelf's, and a shelf's over that of every film and series. A device or a person can also have a profile of their own. A channel set never to be converted goes to every device as its source sends it. One set always reaches devices that would get it as it is with the profile chosen, while a device whose own profile converts keeps its own.</p>
   <p>A series' episodes follow it. Players and Stalker apps get a title converted where these say always, and can seek in it; otherwise they get it as its source sends it.</p>
 </details>
 {{template "graphics-card" .}}
 <section class="card" aria-labelledby="profiles-title">
   <h2 id="profiles-title">Profiles</h2>
-  <p class="hint">What a stream is made into. A transcode that cannot keep up with its stream stutters on the screen. <a href="/admin/">Home</a> shows how fast each one goes, and the log says when one falls behind: a smaller size, at most 30 pictures a second, or H.264 rather than HEVC takes less of the processor.</p>
+  <p class="hint">What a stream is made into. A conversion that cannot keep up with its stream stutters on the screen. <a href="/admin/">Home</a> shows how fast each one goes, and the log says when one falls behind: a smaller size, at most 30 pictures a second, or H.264 rather than HEVC takes less of the processor.</p>
   <div class="table-wrap">
   <table class="list transcode-profiles">
     <thead><tr><th scope="col">Profile</th><th scope="col">Makes</th><th scope="col">Used by</th><th scope="col" class="actions"><span class="sr">Actions</span></th></tr></thead>
@@ -100,7 +100,7 @@
     <tr>
       <td><strong>{{.P.Name}}</strong>{{if not .P.Made}} <span class="muted">Overscan's own</span>{{end}}</td>
       <td>{{if .P.Made}}{{.P.Describe}}{{else}}{{.P.Label}}{{if .P.Transcodes}}, with AAC in stereo{{end}}{{end}}</td>
-      <td>{{if .Uses.Any}}{{.Uses}}{{else}}<span class="muted">Nothing</span>{{end}}</td>
+      <td>{{if .Uses.Any}}{{.UsesText}}{{else}}<span class="muted">Nothing</span>{{end}}</td>
       <td class="actions">
         {{- if .P.Made}}
         <a class="button small" href="/admin/transcoding/profiles/{{.P.Name}}">Change</a>
@@ -135,18 +135,18 @@
   {{- if $g.Testing}}
   <p class="state-line">Overscan is testing the graphics now, with pictures that ffmpeg makes.</p>
   {{- else if not $g.Tested}}
-  <p class="state-line">This server has not tested its graphics, so ffmpeg transcodes in software.</p>
+  <p class="state-line">This server has not tested its graphics, so streams are converted on the processor.</p>
   {{- else if $g.Found.Off}}
-  <p class="state-line">The configuration file turns the graphics off, so ffmpeg transcodes in software.</p>
+  <p class="state-line">The configuration file turns the graphics off, so streams are converted on the processor.</p>
   {{- else if not $g.Usable}}
-  <p class="state-line warn">No graphics to transcode on, so ffmpeg transcodes in software.</p>
+  <p class="state-line warn">There are no graphics to convert on, so streams are converted on the processor.</p>
   <p class="hint">{{$g.Found.Why}} The documentation on transcoding says how to give Overscan the graphics, in a container and under systemd.</p>
   {{- else}}
   <p class="state-line">{{if $g.Found.Driver}}{{$g.Found.Driver}}{{else}}The graphics{{end}}, at {{$g.Found.Device}}</p>
   <dl class="facts-list">
     <div><dt>They make</dt><dd>{{$g.Found.EncodedNames}}</dd></div>
-    <div><dt>They decode</dt><dd>{{with $g.Found.DecodedNames}}{{.}}{{else}}Nothing that the test tried: ffmpeg decodes in software{{end}}{{with $g.Untested}}; not tested: {{.}}{{end}}</dd></div>
-    <div><dt>They also</dt><dd>{{with $g.Filters}}{{.}}{{else}}Nothing: ffmpeg deinterlaces and scales in software{{end}}</dd></div>
+    <div><dt>They decode</dt><dd>{{with $g.Found.DecodedNames}}{{.}}{{else}}Nothing that the test tried: the processor decodes{{end}}{{with $g.Untested}}; not tested: {{.}}{{end}}</dd></div>
+    <div><dt>They also</dt><dd>{{with $g.Filters}}{{.}}{{else}}Nothing: the processor deinterlaces and scales{{end}}</dd></div>
   </dl>
   {{- with $g.Rates}}
   <p class="hint">{{.}}</p>
@@ -155,7 +155,7 @@
     <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
     <div>
       <label for="gpu-at-once">Streams at a time on the graphics</label>
-      <p id="gpu-at-once-text">{{if $g.AtOnce}}Up to {{$g.AtOnce}} {{if eq $g.AtOnce 1}}stream is{{else}}streams are{{end}} transcoded on the graphics; more, and those the graphics cannot make, in software, on the processor, where this page lets it.{{else}}Off: streams are transcoded in software, on the processor, where this page lets it.{{end}}</p>
+      <p id="gpu-at-once-text">{{if $g.AtOnce}}Up to {{$g.AtOnce}} {{if eq $g.AtOnce 1}}stream is{{else}}streams are{{end}} converted on the graphics; more, and those that the graphics cannot make, on the processor, where this page lets it.{{else}}Off: streams are converted on the processor, where this page lets it.{{end}}</p>
       <noscript><button class="small" type="submit">Save</button></noscript>
     </div>
     <select id="gpu-at-once" name="at_once" aria-describedby="gpu-at-once-text">
@@ -194,7 +194,7 @@
     <div class="field">
       <label for="profile-name">Name</label>
       <input id="profile-name" name="name" value="{{$p.Name}}" maxlength="40" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" required spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="Such as hevc-1080p">
-      <p class="hint">Lower-case letters, digits and hyphens. Accounts, devices, categories and channels name the profile by it.</p>
+      <p class="hint">Lower-case letters, digits and hyphens. People, devices, categories and channels name the profile by it.</p>
     </div>
     <div class="field">
       <label for="profile-codec">Codec</label>

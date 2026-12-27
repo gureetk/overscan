@@ -22,7 +22,7 @@ func (ta *testAdmin) expiresAt() time.Time {
 	return acct.ExpiresAt
 }
 
-// Home says that the household's account has ended, and leads to where its
+// Home says that the household's end date has passed, and leads to where its
 // end date is set, with every other account's.
 func TestHomeSaysThatTheHouseholdHasEnded(t *testing.T) {
 	ta := newTestAdmin(t)
@@ -35,13 +35,13 @@ func TestHomeSaysThatTheHouseholdHasEnded(t *testing.T) {
 	if got, want := ta.expiresAt(), time.Date(2028, 1, 1, 0, 0, 0, 0, time.Local); !got.Equal(want) {
 		t.Errorf("status %d: ends at %v, want %v", rec.Code, got, want)
 	}
-	if home := ta.do("GET", "/admin/", nil, c).Body.String(); strings.Contains(home, "account has ended") {
+	if home := ta.do("GET", "/admin/", nil, c).Body.String(); strings.Contains(home, "end date has passed") {
 		t.Error("Home says the account ended before its end date")
 	}
 	// A day that has passed ends the account at once.
 	ta.do("POST", "/admin/accounts/1/expiry", url.Values{"csrf": {csrf}, "date": {"2026-11-01"}}, c)
-	mustContain(t, "Home", ta.do("GET", "/admin/", nil, c).Body.String(), "The household&#39;s account has ended",
-		"Its end date was 1 November 2026.", `href="/admin/accounts/1"`)
+	mustContain(t, "Home", ta.do("GET", "/admin/", nil, c).Body.String(), "The household&#39;s end date has passed",
+		"It was 1 November 2026.", `href="/admin/accounts/1"`)
 	mustContain(t, "where it is set", ta.do("GET", "/admin/accounts/1", nil, c).Body.String(), `id="end-more"`,
 		"The end date was 1 November 2026: the devices and TV apps play nothing.", `<span class="aside bad">Ended</span>`)
 }

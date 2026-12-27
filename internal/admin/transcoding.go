@@ -395,12 +395,12 @@ func (a *Admin) apiRemoveTranscodeProfile(w http.ResponseWriter, r *http.Request
 func liveTranscodeText(t store.Transcode, describe func(string) string) string {
 	switch {
 	case t.Never:
-		return "Never: every channel goes as its source sends it, whatever a device's profile, unless its category or the channel says otherwise."
+		return "Never: every channel goes as its source sends it, whatever a device's profile says, unless its category or the channel says otherwise."
 	case t.Profile != "":
-		return fmt.Sprintf("Always: channels are transcoded with %s (%s) for devices that would get them as their sources send them, unless their category or the channel says otherwise. Devices whose own profile transcodes keep theirs.",
+		return fmt.Sprintf("Always: channels are converted with %s (%s) for devices that would get them as their sources send them, unless their category or the channel says otherwise. Devices whose own profile converts keep theirs.",
 			t.Profile, describe(t.Profile))
 	}
-	return "As needed: a channel is transcoded only when its device's or account's profile says so, as before, unless its category or the channel says otherwise."
+	return "As needed: a channel is converted only when the profile of the device, or of its person, says so, unless its category or the channel says otherwise."
 }
 
 // vodTranscodeText says what films' and series' own setting does, for its
@@ -408,10 +408,10 @@ func liveTranscodeText(t store.Transcode, describe func(string) string) string {
 func vodTranscodeText(t store.Transcode, describe func(string) string) string {
 	switch {
 	case t.Never:
-		return "Never: this server never transcodes a film's or an episode's video, even where the box may not play it, unless its shelf or the title says otherwise. A Jellyfin server still transcodes its own where Let Jellyfin transcode is on, and the sound is still converted where the Settings page says so."
+		return "Never: this server does not convert a film's or an episode's picture, even where the box may not play it, unless its shelf or the title says otherwise. A Jellyfin server still converts its own where this page lets it, and sound is still changed where Playback says so."
 	case t.Profile != "":
-		return fmt.Sprintf("Always: every film and episode is transcoded with %s (%s) for the boxes, the players and the Stalker clients, whether or not they could play it as it is, unless its shelf or the title says otherwise.",
+		return fmt.Sprintf("Always: every film and episode is converted with %s (%s) for boxes, players and Stalker apps, whether or not they could play it as it is, unless its shelf or the title says otherwise.",
 			t.Profile, describe(t.Profile))
 	}
-	return "As needed: a film or an episode is transcoded only when the box cannot play its video, as the number at once allows, unless its shelf or the title says otherwise. Players and Stalker clients get it as its source sends it."
+	return "As needed: a film or an episode is converted only when the box cannot play its picture, as the number at once allows, unless its shelf or the title says otherwise. Players and Stalker apps get it as its source sends it."
 }

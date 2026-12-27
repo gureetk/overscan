@@ -114,7 +114,7 @@ func TestConversionSwitches(t *testing.T) {
 	mustContain(t, "convert off", rec.Body.String(), "Films whose sound or file a box cannot play go to it as they are, from their next start.",
 		`<input class="switch" type="checkbox" role="switch" id="convert" name="convert" value="1" aria-describedby="convert-text">`)
 	rec = ta.do("POST", "/admin/settings/server-transcode", lineupForm(csrf, ""), c, hx...)
-	mustContain(t, "server off", rec.Body.String(), "Films of Jellyfin servers whose video a box cannot play go to it as they are, from their next start.",
+	mustContain(t, "server off", rec.Body.String(), "Films of Jellyfin servers whose picture a box cannot play go to it as they are, from their next start.",
 		`id="server-transcode" name="server" value="1" aria-describedby`)
 	if on, err := ta.st.ConvertsSound(ctx); err != nil || on {
 		t.Errorf("converts %v, %v", on, err)

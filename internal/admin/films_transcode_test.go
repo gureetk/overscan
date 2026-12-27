@@ -35,10 +35,10 @@ func TestFilmsTranscoding(t *testing.T) {
 	// The Converting page's row.
 	page := ta.do("GET", "/admin/settings/converting", nil, c).Body.String()
 	mustContain(t, "the Converting page", page, `<label for="films-transcode">Films and series</label>`, `action="/admin/transcoding/films"`,
-		"As needed: a film or an episode is transcoded only when the box cannot play its video")
+		"As needed: a film or an episode is converted only when the box cannot play its picture")
 	rec = ta.do("POST", "/admin/transcoding/films", lineupForm(csrf, "", "transcode", "always:small"), c, hx...)
-	mustContain(t, "every film", rec.Body.String(), "Films and series are transcoded always, with small, where their shelves and titles say nothing of their own.",
-		"Always: every film and episode is transcoded with small (H.264, up to 720p", `<option value="always:small" selected>`, "every film and series")
+	mustContain(t, "every film", rec.Body.String(), "Films and series are converted always, with small, where their shelves and titles say nothing of their own.",
+		"Always: every film and episode is converted with small (H.264, up to 720p", `<option value="always:small" selected>`, "every film and series")
 	if v, _ := ta.st.VODTranscode(ctx); v.Profile != "small" {
 		t.Errorf("films and series: %+v", v)
 	}

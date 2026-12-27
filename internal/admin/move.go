@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -214,15 +213,6 @@ func targetIDs(values []string) ([]int64, bool) {
 type moveData struct {
 	movePlan
 	CSRF string
-}
-
-// ToQuery is the query that finds the plan's matches again.
-func (d moveData) ToQuery() string {
-	q := url.Values{}
-	for _, t := range d.Targets {
-		q.Add("to", strconv.FormatInt(t.ID, 10))
-	}
-	return q.Encode()
 }
 
 // sourceFor returns the source that the path names, or answers that there

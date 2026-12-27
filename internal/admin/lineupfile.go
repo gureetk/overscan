@@ -134,8 +134,8 @@ func importNotice(got []store.LineupImport) string {
 	if len(got) == 1 {
 		them = "it"
 	}
-	text := "Added the " + plural(len(got), "lineup") + " " + andList(names) + " from the file. No account sees " +
-		them + " yet: choose " + them + " for an account on the Accounts page."
+	text := "Added the " + plural(len(got), "playlist") + " " + andList(names) + " from the file. Nobody gets " +
+		them + " yet: choose " + them + " for somebody on their page in People."
 	if left.Total() == 0 {
 		return text
 	}
@@ -156,8 +156,8 @@ func importNotice(got []store.LineupImport) string {
 		text += " Left out, since this server has no such source or channel: " + andList(parts) + "."
 	}
 	if left.Transcodes > 0 {
-		text += " " + count(left.Transcodes) + " " + plural(left.Transcodes, "group") + " named a profile that this server lacks, and " +
-			map[bool]string{true: "is", false: "are"}[left.Transcodes == 1] + " transcoded as needed: make the profile under Converting, in Settings, and choose it again."
+		text += " " + count(left.Transcodes) + " " + map[bool]string{true: "category", false: "categories"}[left.Transcodes == 1] + " named a profile that this server lacks, and " +
+			map[bool]string{true: "is", false: "are"}[left.Transcodes == 1] + " converted as needed: make the profile under Converting, in Settings, and choose it again."
 	}
 	if left.Logos > 0 {
 		text += " " + count(left.Logos) + " " + plural(left.Logos, "channel") + " had a logo from a logo pack that this server lacks, or that lacks it, and " +

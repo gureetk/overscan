@@ -95,15 +95,15 @@ func TestGraphicsPage(t *testing.T) {
 
 	// Without the hub's graphics, none.
 	mustContain(t, "without graphics", page(), `<h2 id="graphics-title">Graphics card</h2>`,
-		"This server has not tested its graphics, so ffmpeg transcodes in software.")
+		"This server has not tested its graphics, so streams are converted on the processor.")
 
 	g := &fakeGraphics{}
 	ta.UseGraphics(g)
 	g.found, g.tested = gpu.Found{Why: "Overscan sees no graphics: /dev/dri is not there.", At: lowPowerIntel.At}, true
-	mustContain(t, "no graphics", page(), "No graphics to transcode on, so ffmpeg transcodes in software.",
+	mustContain(t, "no graphics", page(), "There are no graphics to convert on, so streams are converted on the processor.",
 		"Overscan sees no graphics: /dev/dri is not there. The documentation on transcoding says how")
 	g.found = gpu.Found{Off: true, Why: "The configuration turns the graphics off.", At: lowPowerIntel.At}
-	mustContain(t, "off", page(), "The configuration file turns the graphics off, so ffmpeg transcodes in software.")
+	mustContain(t, "off", page(), "The configuration file turns the graphics off, so streams are converted on the processor.")
 
 	// Graphics that transcode: what they do, and the number at a time.
 	g.found = lowPowerIntel
@@ -113,7 +113,7 @@ func TestGraphicsPage(t *testing.T) {
 		"<dt>They decode</dt><dd>H.264, HEVC, HEVC at 10 bits, MPEG-2, AV1; not tested: VP9</dd>",
 		"<dt>They also</dt><dd>deinterlace, scale, halve a frame rate and map HDR10 to SDR</dd>",
 		"They keep no highest bit rate for HEVC: a profile&#39;s holds only in software.",
-		`<option value="2" selected>2 at a time</option>`, "Up to 2 streams are transcoded on the graphics",
+		`<option value="2" selected>2 at a time</option>`, "Up to 2 streams are converted on the graphics",
 		"Fails</span> Encode HEVC<code>[hevc_vaapi @ 0x1] No usable encoding entrypoint found for profile VAProfileHEVCMain (17).</code>",
 		"It took 3.2s, and opened no channel.", "Test again")
 	// Transcoding in software is off: the graphics alone.
@@ -126,9 +126,9 @@ func TestGraphicsPage(t *testing.T) {
 
 	// One at a time, then off.
 	rec := ta.do("POST", "/admin/transcoding/graphics", lineupForm(csrf, "", "at_once", "1"), c, hx...)
-	mustContain(t, "one", rec.Body.String(), "The graphics transcode up to 1 stream at a time.", `<option value="1" selected>1 at a time</option>`)
+	mustContain(t, "one", rec.Body.String(), "The graphics convert up to 1 stream at a time.", `<option value="1" selected>1 at a time</option>`)
 	rec = ta.do("POST", "/admin/transcoding/graphics", lineupForm(csrf, "", "at_once", "0"), c, hx...)
-	mustContain(t, "off", rec.Body.String(), "The graphics transcode nothing", "Off: streams are transcoded in software",
+	mustContain(t, "off", rec.Body.String(), "The graphics convert nothing", "Off: streams are converted on the processor",
 		"This server converts up to 1 stream at a time, with its processor")
 	if rec := ta.do("POST", "/admin/transcoding/graphics", lineupForm(csrf, "", "at_once", "9"), c, hx...); rec.Code != http.StatusBadRequest {
 		t.Errorf("9 at a time: %d", rec.Code)
@@ -152,7 +152,7 @@ func TestGraphicsPage(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the test did not run")
 	}
-	mustContain(t, "after the test", page(), "No graphics to transcode on")
+	mustContain(t, "after the test", page(), "There are no graphics to convert on")
 	g.mu.Lock()
 	limit := g.limit
 	g.mu.Unlock()

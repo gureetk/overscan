@@ -34,7 +34,7 @@ func profileText(name string) string {
 	case fixed || name == "":
 		return "as their sources send them"
 	}
-	return "transcoded with " + name + " by this server"
+	return "converted with " + name + " by this server"
 }
 
 // profileOption is an output profile as a form offers it.
@@ -94,13 +94,4 @@ func (a *Admin) setDeviceOutputProfile(ctx context.Context, mac, name string) (s
 	}
 	a.log.Info("a device's output profile set in the admin", "mac", d.MAC, "output_profile", name)
 	return d, nil
-}
-
-// deviceProfileText says how a device gets live channels, after "gets live
-// channels".
-func deviceProfileText(d store.Device) string {
-	if d.OutputProfile == "" {
-		return "as its account's output profile says"
-	}
-	return profileText(d.OutputProfile)
 }
