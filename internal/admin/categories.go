@@ -527,16 +527,7 @@ func (a *Admin) categoriesForm(w http.ResponseWriter, r *http.Request, s store.A
 	}
 	only := r.PostFormValue("bring") == "ticked"
 	tickNew := r.PostFormValue("tick_new") == "1"
-	ticks := map[string]bool{}
-	for _, key := range r.PostForm["listed"] {
-		ticks[key] = false
-	}
-	for _, key := range r.PostForm["tick"] {
-		if _, ok := ticks[key]; ok {
-			ticks[key] = true
-		}
-	}
-	changed, err := a.changeCategories(ctx, src, k, apiCategoriesChange{OnlyTicked: &only, TickNew: &tickNew, Ticked: ticks})
+	changed, err := a.changeCategories(ctx, src, k, apiCategoriesChange{OnlyTicked: &only, TickNew: &tickNew, Ticked: formTicks(r.PostForm)})
 	if err != nil {
 		a.categoriesDone(w, r, s, path, err, "")
 		return

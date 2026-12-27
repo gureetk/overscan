@@ -126,6 +126,9 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/password", a.page(a.passwordPage))
 	mux.Handle("POST /admin/password", a.page(a.changePassword))
 	mux.Handle("GET /admin/devices", a.page(movedTo(accountPath(householdAccount))))
+	mux.Handle("POST /admin/first/source", a.pageWithin(a.uploadForm(), a.firstSourceForm))
+	mux.Handle("POST /admin/first/take", a.pageWithin(maxCategoriesFormBytes, a.firstTakeForm))
+	mux.Handle("POST /admin/first/done", a.page(a.endFirstSteps))
 	mux.Handle("GET /admin/devices/new", a.page(a.peoplePageAt))
 	mux.Handle("GET /admin/devices/away", a.page(a.peoplePageAt))
 	mux.Handle("GET /admin/devices/waiting", a.page(a.devicesWaiting))
@@ -331,13 +334,13 @@ type view struct {
 
 // pageNames are the pages in admin/templates, each of which defines
 // "content" for the layout.
-var pageNames = []string{"sign-in", "home", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "tvguide", "lineup-new", "groups", "rules", "library", "shelves",
+var pageNames = []string{"sign-in", "home", "first-steps", "password", "message", "person", "person-new", "device-new", "devices-away", "messages", "apps", "lineup", "tvguide", "lineup-new", "groups", "rules", "library", "shelves",
 	"source", "source-new", "source-login", "guides", "guide", "guide-new", "guide-channels", "logos", "pack", "pack-new", "logo-channels", "move", "categories",
 	"group-categories", "names", "capture", "settings", "backups", "backup", "backup-restarting", "recordings", "transcoding", "search",
 	"own-channels", "own-channel", "own-block"}
 
 // pageParts are the parts in admin/templates that pages share, by page.
-var pageParts = map[string][]string{"library": {"library-side"}, "shelves": {"library-side", "replace-form"},
+var pageParts = map[string][]string{"home": {"home-parts"}, "first-steps": {"home-parts", "source-form"}, "library": {"library-side"}, "shelves": {"library-side", "replace-form"},
 	"lineup": {"channels-side"}, "tvguide": {"channels-side"}, "lineup-new": {"channels-side"}, "groups": {"channels-side", "replace-form"}, "rules": {"channels-side"},
 	"names": {"channels-side"}, "group-categories": {"channels-side"}, "own-channels": {"channels-side"},
 	"person": {"people-side", "people-parts"}, "person-new": {"people-side"}, "device-new": {"people-side", "people-parts"}, "devices-away": {"people-side"},

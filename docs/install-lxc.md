@@ -38,7 +38,7 @@ It adds the `overscan` user, writes `/etc/overscan/overscan.yaml` from the examp
 
 ## 3. Configure
 
-Set the administrator's password, then sign in to the admin at `http://<container>:8080/admin/` and add your sources there:
+Set the administrator's password, then sign in to the admin at `http://<container>:8080/admin/` whose first page leads you from your first source to your first TV (D200):
 
     runuser -u overscan -- overscan admin password
 

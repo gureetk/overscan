@@ -56,6 +56,7 @@ func count(n int) string {
 // sourceForm is what the form to add or change a source shows.
 type sourceForm struct {
 	ID        int64 // 0 for a new source
+	First     bool  // the first source of a new server, in the first steps (D200)
 	Settings  source.Settings
 	SavedType string // the saved source's type, "" for a new source
 	SavedName string

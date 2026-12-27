@@ -23,7 +23,7 @@ Set the administrator's password, which the command asks for twice without showi
 
     ./overscan -config overscan.yaml admin password
 
-Then open `http://<server>:8080/admin/` in a browser and sign in as `admin` (D44).
+Then open `http://<server>:8080/admin/` in a browser and sign in as `admin` (D44). On a new server the first page leads from the first source to the first TV, a step at a time (D200); what follows says where each step is on the pages for it.
 
 On *Sources*, *Add a source* takes the playlist's address, or a playlist file to upload, how many streams the account allows at once, and how often to read it; the address can also be the path of a playlist file on the server. An uploaded file, up to 256 MB, is kept in the data folder's `playlists` folder, and a new upload on the source's page replaces it (D156). *Test* reads the address or the file without saving anything. Overscan keeps the address encrypted and from then on shows only its host. It reads the source at once, and the log says `source refreshed` with the number of channels. Channels are numbered 1, 2, 3 and so on in the playlist's order; the source's *Channel numbers* setting can use the playlist's own numbers instead (D40). For a provider on the internet, tick *Public addresses only*, under *More about how it is read*: Overscan then refuses any address of the source, or any that it leads to, on your own networks (D121).
 

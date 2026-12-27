@@ -1621,6 +1621,41 @@ div#channel-panel, div#device-panel, div#title-panel { display: none; }
 .source-form:has(input[name="type"][value="stalker"]:checked) .for-catchup { display: none; }
 .source-form .alert { margin: 1.25rem 0 0; }
 
+/* The first steps on a new server (D200): a numbered list, of which one step
+   is open. */
+#home.first-steps { max-width: 50rem; margin: 1.5rem auto 0; }
+#home.first-steps h1 { margin: 0; font-size: 2.125rem; line-height: 1.2; }
+.first-steps > .lead { margin: 0.625rem 0 1.25rem; font-size: 1.0625rem; }
+.steps { margin: 0; padding: 0; list-style: none; }
+.steps > li { display: grid; grid-template-columns: 2.125rem minmax(0, 1fr); gap: 0 1.125rem; padding: 1.125rem 0 1.5rem; border-bottom: 1px solid var(--line); }
+.steps > li:last-child { border-bottom: 0; }
+.steps > .open { padding-bottom: 1.75rem; }
+.step-no { display: flex; align-items: center; justify-content: center; width: 2.125rem; height: 2.125rem; border-radius: 50%; background: var(--fill); color: var(--text2); font-size: 1.0625rem; font-weight: 700; }
+.steps > .open > .step-no { background: var(--button); color: var(--on-button); }
+.steps > .done > .step-no .i { width: 1.25rem; height: 1.25rem; stroke-width: 2.5; }
+.step { min-width: 0; }
+#home .step > h2 { margin: 0.25rem 0 0.25rem; font-size: 1.1875rem; }
+.step .form-buttons { align-items: center; gap: 0.75rem 1rem; }
+.step .form-buttons .hint { margin: 0; }
+.step > p:not(.alert) { margin: 0; color: var(--text2); }
+.step > p + *, .step > .alert { margin-top: 1rem; }
+.step > .state-line { color: var(--bad); }
+.step > .state-line + p { margin-top: 0.25rem; }
+.step > .big-address { margin: 0.625rem 0 1.25rem; color: var(--text); }
+.step .join-form { margin-bottom: 1rem; }
+.step .row-form { max-width: 26rem; margin-top: 1rem; }
+.step .category-list { max-height: 26rem; overflow-y: auto; }
+#first-waiting .need-list { margin-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
+.steps-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; margin-top: 0.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.steps-end p { margin: 0; color: var(--text2); }
+.steps-end form { margin: 0 0 0 auto; }
+@media (max-width: 47.5rem) {
+  #home.first-steps { margin-top: 0.5rem; }
+  #home.first-steps h1 { font-size: 1.625rem; }
+  .steps > li { gap: 0 0.75rem; grid-template-columns: 1.875rem minmax(0, 1fr); }
+  .step-no { width: 1.875rem; height: 1.875rem; font-size: 1rem; }
+}
+
 /* What a source brings (D135): its categories, ticked or not. */
 .bring-tabs { margin-bottom: 1rem; }
 .bring-form .type-choice { margin-bottom: 0.75rem; }

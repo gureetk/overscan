@@ -102,10 +102,14 @@ func (a *Admin) pinForm(w http.ResponseWriter, r *http.Request, s store.AdminSes
 		a.settingsDone(w, r, s, a.setPIN(r.Context(), ""), "Removed the PIN. Locked channels play without one.")
 		return
 	}
+	done := a.settingsDone
+	if fromHome(r) { // the last of the first steps
+		done = a.homeDone
+	}
 	pin := r.PostFormValue("pin")
 	if pin == "" {
-		a.settingsDone(w, r, s, badEdit(http.StatusBadRequest, "bad_pin", "Type the new PIN."), "")
+		done(w, r, s, badEdit(http.StatusBadRequest, "bad_pin", "Type the new PIN."), "")
 		return
 	}
-	a.settingsDone(w, r, s, a.setPIN(r.Context(), pin), "Set the PIN. Boxes ask for it before they play a locked channel.")
+	done(w, r, s, a.setPIN(r.Context(), pin), "Set the PIN. Boxes ask for it before they play a locked channel.")
 }
