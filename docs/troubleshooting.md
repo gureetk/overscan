@@ -106,6 +106,8 @@ What to check when something goes wrong, by what you see. [guide.md](guide.md) s
 
 **A recording failed.** The admin's *Recordings*, and the box's *Recordings* screen, say why for each: the source was at its limit, the folder was full, the account no longer uses the channel's source, or the source refused the stream. On a source that allows one stream, the box and a recording of another channel take turns; with one stream for boxes on the same channel, a recording of the channel that the box watches shares its connection.
 
+**A series that is recorded missed an episode, or recorded one twice.** An episode is recorded once, told apart by its number in the guide, such as S1 E2, or by its subtitle; where the guide gives neither, each showing is recorded (D194). An episode whose recording failed is recorded at its next showing. *Recordings* → *Every week and whole series* says when the next one is: *Not in the guide yet* means that the guide shows none of that name on that channel in the next fourteen days. A series that the guide gives another name from one day to the next needs to be recorded under both.
+
 ## The probe page
 
 **It says that the report was not saved.** Reports are saved only while `probe_reports: true` is in the configuration file, and only from your own networks (D120, [probe.md](probe.md)).

@@ -270,6 +270,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("POST /admin/settings/recordings/end", a.page(a.recordingEndForm))
 	mux.Handle("GET /admin/recordings", a.page(a.recordingsPage))
 	mux.Handle("POST /admin/recordings/{id}/{action}", a.page(a.recordingAction))
+	mux.Handle("POST /admin/recordings/repeats/{id}/stop", a.page(a.stopRepeatForm))
 	mux.Handle("GET /admin/support-bundle", a.page(a.supportBundle))
 	mux.Handle("GET /admin/{$}", a.page(a.home))
 	mux.HandleFunc("/admin/", a.notFound)

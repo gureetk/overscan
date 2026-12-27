@@ -453,6 +453,10 @@ func (a *Admin) bundleLineup(ctx context.Context, _ time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	repeats, err := a.store.RecordingRepeats(ctx, 0)
+	if err != nil {
+		return "", err
+	}
 	timeshift, err := a.store.Timeshift(ctx)
 	if err != nil {
 		return "", err
@@ -552,9 +556,9 @@ func (a *Admin) bundleLineup(ctx context.Context, _ time.Time) (string, error) {
 	fmt.Fprintf(&b, "Details from TMDB: key set: %v; titles found: %d, without a match: %d\n", tmdbKey != "", tmdbFound, tmdbMissed)
 	fmt.Fprintf(&b, "TMDB's pictures for providers' titles (D143): %v; titles showing them: %d; sources' pictures that do not load: %d\n",
 		tmdbPictures, tmdbFilled, picturesFailing)
-	fmt.Fprintf(&b, "Recordings: room: %d GB (0 is off); the server records: %v; to come: %d, under way: %d, made: %d, failed: %d, called off: %d\n",
+	fmt.Fprintf(&b, "Recordings: room: %d GB (0 is off); the server records: %v; to come: %d, under way: %d, made: %d, failed: %d, called off: %d; every week or as a series: %d\n",
 		recordingsCap, a.recorder != nil, recordings[store.RecordingScheduled], recordings[store.RecordingRecording],
-		recordings[store.RecordingDone], recordings[store.RecordingFailed], recordings[store.RecordingCancelled])
+		recordings[store.RecordingDone], recordings[store.RecordingFailed], recordings[store.RecordingCancelled], len(repeats))
 	fmt.Fprintf(&b, "Timeshift: keeps %d minutes of a box's channel (0 is off)\n", timeshift)
 	fmt.Fprintf(&b, "Shared tuner: %v\n", sharedTuner)
 	fmt.Fprintf(&b, "The household's end date: %s\n", ends)

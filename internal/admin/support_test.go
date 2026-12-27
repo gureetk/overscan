@@ -116,7 +116,7 @@ func TestSupportBundle(t *testing.T) {
 		"overscan.txt": {"Version", "test", "Database schema", "Listens on", "7.1.1 at /usr/bin/ffmpeg", "Stream repair", "available", "Transcoding", "available, with tone mapping; off\n", "Sound conversion", "Jellyfin transcodes"},
 		"sources.txt":  {"main (m3u, ID ", "Channels", "Last error", "dial tcp [address]:8080", "live: every category; films: every category; series: every category"},
 		"lineup.txt": {"Channels: 4, 4 shown", "Stream repair: every channel by default: false; HLS too: false; 0 channels set to be repaired, 0 set not to be; 0 repaired in all", "Groups: 2",
-			"Recordings: room: 0 GB (0 is off); the server records: false; to come: 0, under way: 0, made: 0, failed: 0, called off: 0",
+			"Recordings: room: 0 GB (0 is off); the server records: false; to come: 0, under way: 0, made: 0, failed: 0, called off: 0; every week or as a series: 0",
 			"Timeshift: keeps 0 minutes of a box's channel (0 is off)",
 			fmt.Sprintf("Themes: 1 installed; the household's: theme %d; profiles with their own: 0", th.ID),
 			"Messages: 0 in the admin's list, waiting on 0 boxes",

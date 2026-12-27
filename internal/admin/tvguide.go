@@ -5,6 +5,7 @@ package admin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -268,8 +269,32 @@ type programmeCard struct {
 	People      []store.Account  // those who can have it recorded
 	CanRecord   bool             // this server records
 	RecordingOn bool             // recordings have room
+	Repeat      *cardRepeat      // the recording that repeats which takes it, nil for none
+	ToRepeat    []repeatChoice   // how it can be recorded again and again
 	CSRF        string
 }
+
+// cardRepeat is a recording that repeats, as the card of a programme that it
+// takes says it.
+type cardRepeat struct {
+	store.RecordingRepeat
+	For string
+}
+
+// Text says what it records, and for whom.
+func (r cardRepeat) Text() string {
+	text := fmt.Sprintf("Recorded every %s", r.Weekday)
+	if r.Kind == store.RepeatSeries {
+		text = "The whole series is recorded"
+	}
+	if r.For != "" {
+		text += ", for " + r.For
+	}
+	return text + "."
+}
+
+// repeatChoice is a way to record a programme again and again.
+type repeatChoice struct{ Kind, Text string }
 
 // When says when it is on, and on which channel's number.
 func (c programmeCard) When() string {
@@ -476,17 +501,53 @@ func (a *Admin) programmeCard(ctx context.Context, gv tvView, csrf string) (prog
 			}
 		}
 	}
-	if c.CanRecord && c.RecordingOn && c.Recordable() {
-		entry, err := a.store.PlayableEntry(ctx, gv.Entry)
-		if err != nil {
-			return c, err
-		}
-		if c.People, err = a.recordersOf(ctx, entry); err != nil {
-			return c, err
-		}
+	if !c.CanRecord || !c.RecordingOn {
+		return c, nil
 	}
-	return c, nil
+	entry, err := a.store.PlayableEntry(ctx, gv.Entry)
+	if err != nil {
+		return c, err
+	}
+	if c.People, err = a.recordersOf(ctx, entry); err != nil {
+		return c, err
+	}
+	return c, a.cardRepeats(ctx, &c, lineup)
 }
+
+// cardRepeats reads which recording that repeats takes the programme of a
+// card, or else how it can be recorded again and again.
+func (a *Admin) cardRepeats(ctx context.Context, c *programmeCard, lineup int64) error {
+	repeats, err := a.store.RecordingRepeats(ctx, c.E.ID)
+	if err != nil {
+		return err
+	}
+	for _, r := range repeats {
+		if !r.Takes(c.Programme, time.Local) {
+			continue
+		}
+		c.Repeat = &cardRepeat{RecordingRepeat: r}
+		acct, err := a.store.Account(ctx, r.AccountID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		c.Repeat.For = acct.Name
+		return nil
+	}
+	ps, err := a.store.EntryProgrammes(ctx, lineup, c.E.ID, c.Now, c.Now.Add(seriesAhead))
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	series := "The whole series"
+	if n := len(repeatOf(store.RepeatSeries, c.E.ID, "", c.Programme, c.Now).Showings(ps, nil, c.Now, time.Local)); n > 1 {
+		series += fmt.Sprintf(" (%d in the guide)", n)
+	}
+	c.ToRepeat = []repeatChoice{{store.RepeatWeekly, "Every " + c.Start.Local().Weekday().String()}, {store.RepeatSeries, series}}
+	return nil
+}
+
+// seriesAhead is how far ahead in the guide a series is counted, as far as
+// the recorder looks.
+const seriesAhead = 14 * 24 * time.Hour
 
 // tvPage shows the TV guide of a playlist.
 func (a *Admin) tvPage(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
@@ -537,8 +598,8 @@ func (a *Admin) programmePanel(w http.ResponseWriter, r *http.Request, s store.A
 	a.fragment(w, r, http.StatusOK, "tvguide", "programme-fragment", view{Session: &s, Data: &c})
 }
 
-// tvAction records the programme that is open in the guide, or calls its
-// recording off.
+// tvAction records the programme that is open in the guide, by itself or
+// again and again, or calls that off.
 func (a *Admin) tvAction(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	ctx, gv := r.Context(), parseTVView(backValues(r), a.now())
 	var err error
@@ -549,7 +610,13 @@ func (a *Admin) tvAction(w http.ResponseWriter, r *http.Request, s store.AdminSe
 			err = errNoRecorder
 			break
 		}
-		_, err = a.schedule(ctx, account, gv.Entry, gv.Start)
+		if kind := r.PostFormValue("repeat"); kind != "" {
+			_, err = a.repeat(ctx, account, gv.Entry, gv.Start, kind)
+		} else {
+			_, err = a.schedule(ctx, account, gv.Entry, gv.Start)
+		}
+	case "norepeat":
+		_, _, err = a.stopRepeat(ctx, r.PostFormValue("repeat"))
 	case "calloff":
 		_, err = a.cancelRecording(ctx, r.PostFormValue("recording"))
 	default:

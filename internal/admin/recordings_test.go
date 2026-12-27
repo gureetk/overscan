@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"overscan.gureet.ca/internal/hub"
+	"overscan.gureet.ca/internal/recorder"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
 )
@@ -24,10 +26,16 @@ type fakeRecorder struct {
 	cancelled []int64
 	changed   int
 	woken     int
+	st        *store.Store // what RepeatFrom schedules in
 }
 
 func (f *fakeRecorder) Changed() { f.changed++ }
 func (f *fakeRecorder) Wake()    { f.woken++ }
+
+// RepeatFrom schedules as the recorder does.
+func (f *fakeRecorder) RepeatFrom(ctx context.Context, repeat store.RecordingRepeat, from, now time.Time) error {
+	return recorder.New(f.st, nil, slog.New(slog.DiscardHandler), f.dir).RepeatFrom(ctx, repeat, from, now)
+}
 
 func (f *fakeRecorder) Dir() string { return f.dir }
 func (f *fakeRecorder) Used() int64 { return 3 << 20 }

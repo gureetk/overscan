@@ -739,6 +739,8 @@ table.list { width: 100%; border-collapse: collapse; }
   table.coming-up td:nth-child(2) { grid-row: 1; color: var(--text); font-size: 1rem; }
   table.coming-up td:first-child { grid-row: 2; font-size: 0.9375rem; }
   table.coming-up td:first-child > * { display: inline; margin: 0; font-size: inherit; font-weight: 400; color: var(--text2); }
+  table.coming-up td:nth-child(4) .note { display: inline; font-size: inherit; }
+  table.coming-up td:nth-child(4) .note::before { content: ", "; margin-left: -0.25em; }
   table.coming-up td:last-child { grid-area: 1 / 2 / span 4; align-self: center; }
   table.transcode-profiles td:nth-child(2), table.guide-channels td { flex: 1 1 100%; }
   table.guide-channels td:nth-child(3) { flex: 1 1 0; min-width: 0; }
@@ -1821,8 +1823,10 @@ div#channel-panel, div#device-panel, div#title-panel { display: none; }
 .programme .rec-text { color: var(--bad); font-weight: 600; }
 .programme .row-buttons { margin-top: 0.875rem; }
 .programme .hint { margin: 0.75rem 0 0; }
-.record-form { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
-.record-form select { width: auto; max-width: 10rem; }
+.record-form { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.5rem 0.75rem; margin: 0.875rem 0 0; }
+.record-form label { margin: 0; color: var(--text2); }
+.record-form select { width: 100%; }
+.record-form button { grid-column: 1 / -1; justify-self: start; margin-top: 0.25rem; }
 @media (max-width: 75rem) {
   .tv-hours, .tv-rows > li { grid-template-columns: 10.5rem minmax(0, 1fr); }
   .tv-shown { display: none; }

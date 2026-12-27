@@ -2955,7 +2955,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [cap_gb, used_bytes, upcoming, recent]
+                required: [cap_gb, used_bytes, upcoming, recent, repeats]
                 properties:
                   cap_gb:
                     type: integer
@@ -2971,6 +2971,11 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Recording"
+                  repeats:
+                    type: array
+                    description: What is recorded every week, and the whole series (D194), by title.
+                    items:
+                      $ref: "#/components/schemas/Repeat"
         "401":
           $ref: "#/components/responses/Unauthenticated"
 
@@ -3076,6 +3081,101 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+
+  /recordings/repeats:
+    post:
+      tags: [recordings]
+      operationId: addRepeat
+      summary: Record a programme every week, or a whole series
+      description: >-
+        Records a programme of a channel of the lineup, the household's
+        unless the request names another, every week on its day at about its
+        time, or each time that the channel shows it, each episode once
+        (D194). The programme, found by when it begins, may have ended. What
+        the guide has of it to come is scheduled at once, and what it has
+        later as it is read.
+      parameters:
+        - $ref: "#/components/parameters/Lineup"
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entry_id, start, repeat]
+              properties:
+                entry_id:
+                  type: integer
+                  description: The lineup entry, as the channels' list gives it.
+                start:
+                  type: string
+                  format: date-time
+                repeat:
+                  type: string
+                  enum: [weekly, series]
+                account_id:
+                  type: integer
+                  description: Who it is for, as for one recording.
+      responses:
+        "200":
+          description: What is recorded again and again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repeat"
+        "400":
+          description: The request is not valid JSON (`bad_json`), or `repeat` is neither (`bad_repeat`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          description: The lineup has no such channel, or its guide no programme that starts then (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >-
+            Recording is off (`recording_off`), it is recorded so already
+            (`repeats`), or the account, or every account that has the
+            lineup, uses no source of the channel (`no_account`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          $ref: "#/components/responses/NotJSON"
+
+  /recordings/repeats/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    delete:
+      tags: [recordings]
+      operationId: deleteRepeat
+      summary: Stop recording a programme every week, or a series
+      description: >-
+        What it has scheduled is called off. What was recorded, or is being
+        recorded, is kept.
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "204":
+          description: Stopped.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CSRF"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /recordings/{id}:
     parameters:
@@ -7619,6 +7719,41 @@ components:
         error:
           type: string
           description: Why it failed, as a sentence.
+        repeat_id:
+          type: integer
+          description: What is recorded every week, or the series, that scheduled it (D194). Absent for one that somebody asked for by itself.
+    Repeat:
+      type: object
+      required: [id, account_id, entry_id, channel, title, repeat, created_at]
+      properties:
+        id:
+          type: integer
+        account_id:
+          type: integer
+          description: The account that it is for.
+        entry_id:
+          type: integer
+          description: The lineup entry it records.
+        channel:
+          type: string
+          description: The channel's name when it was asked for.
+        title:
+          type: string
+          description: The programme's, as the guide had it.
+        repeat:
+          type: string
+          enum: [weekly, series]
+        weekday:
+          type: string
+          enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+          description: Of a weekly one, by the server's clock.
+        time:
+          type: string
+          description: Of a weekly one, about when it begins, by the server's clock.
+          examples: ["20:30"]
+        created_at:
+          type: string
+          format: date-time
     Capture:
       type: object
       required: [module, action, params, example, user_agent, device_id, count, first_seen, last_seen]

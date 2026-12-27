@@ -125,7 +125,7 @@ VLC, Kodi, TiviMate and other apps sign in with a person's login, as to an Xtrea
 
 ## Record and pause
 
-- **Recordings:** *Recordings*, give them room. Then pick a programme in *Channels* → *TV guide*, and *Record it* (D193); where several people have the playlist, choose who it is for. A programme that will be recorded has a red dot there, and *Call it off*. A box records from the guide, from *Live TV* and full screen (green or REC), or by time from its *Recordings* screen. They play on *Movies* → *Recordings*.
+- **Recordings:** *Recordings*, give them room. Then pick a programme in *Channels* → *TV guide*, and *Record* (D193): *Just this one*, *Every Friday*, on the day that it is on, or *The whole series*, each episode once (D194). Where several people have the playlist, choose who it is for. A programme that will be recorded has a red dot there, and *Call it off*. What is recorded every week or as a series is listed on *Recordings*, with when the next one is, and *Stop*. A box records from the guide, from *Live TV* and full screen (green or REC), or by time from its *Recordings* screen. They play on *Movies* → *Recordings*.
 - **Pause live TV:** *Settings* → *Playback* → *Pause live TV*, how much to keep.
 - **The shared tuner:** *Settings* → *Playback* → *One stream for boxes on the same channel* lets screens and recordings on the same channel share one connection to its source, which matters for a source that allows one stream. Whether your provider allows it is between you and them.
 

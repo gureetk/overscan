@@ -30,6 +30,9 @@ type Recorder interface {
 	Changed()
 	// Wake starts the recordings that are due now without waiting.
 	Wake()
+	// RepeatFrom schedules what the guide shows of a recording that repeats,
+	// from a time on (D194).
+	RepeatFrom(ctx context.Context, repeat store.RecordingRepeat, from, now time.Time) error
 }
 
 // UseRecorder gives the admin the recorder; without it, the server does not
@@ -343,12 +346,14 @@ type apiRecording struct {
 	File  string `json:"file,omitempty"`
 	Bytes int64  `json:"bytes"`
 	Error string `json:"error,omitempty"`
+	// Repeat is the recording that repeats which it is one of (D194).
+	Repeat int64 `json:"repeat_id,omitempty"`
 }
 
 func apiRecordingOf(r store.Recording) apiRecording {
 	return apiRecording{ID: r.ID, Account: r.AccountID, DeviceID: r.DeviceID, EntryID: r.EntryID, Channel: r.Channel, Title: r.Title,
 		Start: r.Start.UTC(), Stop: r.Stop.UTC(), UntilStopped: r.UntilStopped, Timed: r.Timed, State: r.State, File: r.File,
-		Bytes: r.Size, Error: r.Error}
+		Bytes: r.Size, Error: r.Error, Repeat: r.RepeatID}
 }
 
 // apiRecordings lists the recordings to come and under way, and the last
@@ -363,6 +368,10 @@ func (a *Admin) apiRecordings(w http.ResponseWriter, r *http.Request, _ store.Ad
 	if a.editAnswer(w, err) {
 		return
 	}
+	repeats, err := a.store.RecordingRepeats(ctx, 0)
+	if a.editAnswer(w, err) {
+		return
+	}
 	room, err := a.store.RecordingsCap(ctx)
 	if a.editAnswer(w, err) {
 		return
@@ -372,7 +381,8 @@ func (a *Admin) apiRecordings(w http.ResponseWriter, r *http.Request, _ store.Ad
 		UsedBytes int64          `json:"used_bytes"`
 		Upcoming  []apiRecording `json:"upcoming"`
 		Recent    []apiRecording `json:"recent"`
-	}{CapGB: room, Upcoming: []apiRecording{}, Recent: []apiRecording{}}
+		Repeats   []apiRepeat    `json:"repeats"`
+	}{CapGB: room, Upcoming: []apiRecording{}, Recent: []apiRecording{}, Repeats: []apiRepeat{}}
 	if a.recorder != nil {
 		out.UsedBytes = a.recorder.Used()
 	}
@@ -381,6 +391,9 @@ func (a *Admin) apiRecordings(w http.ResponseWriter, r *http.Request, _ store.Ad
 	}
 	for _, rec := range recent {
 		out.Recent = append(out.Recent, apiRecordingOf(rec))
+	}
+	for _, repeat := range repeats {
+		out.Repeats = append(out.Repeats, apiRepeatOf(repeat))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -444,48 +457,61 @@ func (a *Admin) recordersOf(ctx context.Context, entry store.PlayableEntry) ([]s
 	return out, nil
 }
 
-// schedule records a programme of a lineup entry that has not ended, for an
-// account, or, if account is 0, for the first that can have it.
-func (a *Admin) schedule(ctx context.Context, account, entryID int64, start time.Time) (store.Recording, error) {
+// toRecord looks up a programme of a lineup entry, for an account to have it
+// recorded, or, if account is 0, for the first that can: it returns the
+// entry, the programme and the account.
+func (a *Admin) toRecord(ctx context.Context, account, entryID int64, start time.Time) (store.PlayableEntry, store.Programme, int64, error) {
+	var entry store.PlayableEntry
+	var p store.Programme
 	gb, err := a.store.RecordingsCap(ctx)
 	if err != nil {
-		return store.Recording{}, err
+		return entry, p, 0, err
 	}
 	if gb == 0 || a.recorder == nil {
-		return store.Recording{}, badEdit(http.StatusConflict, "recording_off", "Recording is off: give recordings room first.")
+		return entry, p, 0, badEdit(http.StatusConflict, "recording_off", "Recording is off: give recordings room first.")
 	}
 	lineup, err := a.lineupID(ctx)
 	if err != nil {
-		return store.Recording{}, err
+		return entry, p, 0, err
 	}
 	noSuch := badEdit(http.StatusNotFound, "not_found", "The playlist has no such channel, or its guide no programme that starts then.")
-	entry, err := a.store.PlayableEntry(ctx, entryID)
+	entry, err = a.store.PlayableEntry(ctx, entryID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && entry.LineupID != lineup {
-		return store.Recording{}, noSuch
+		return entry, p, 0, noSuch
 	}
 	if err != nil {
-		return store.Recording{}, err
+		return entry, p, 0, err
 	}
-	p, err := a.store.ProgrammeAt(ctx, lineup, entryID, start)
+	p, err = a.store.ProgrammeAt(ctx, lineup, entryID, start)
 	if errors.Is(err, store.ErrNotFound) {
-		return store.Recording{}, noSuch
+		return entry, p, 0, noSuch
 	}
+	if err != nil {
+		return entry, p, 0, err
+	}
+	people, err := a.recordersOf(ctx, entry)
+	if err != nil {
+		return entry, p, 0, err
+	}
+	if account == 0 && len(people) > 0 {
+		account = people[0].ID
+	}
+	if !slices.ContainsFunc(people, func(acct store.Account) bool { return acct.ID == account }) {
+		return entry, p, 0, errNoRecorder
+	}
+	return entry, p, account, nil
+}
+
+// schedule records a programme of a lineup entry that has not ended, for an
+// account, or, if account is 0, for the first that can have it.
+func (a *Admin) schedule(ctx context.Context, account, entryID int64, start time.Time) (store.Recording, error) {
+	entry, p, account, err := a.toRecord(ctx, account, entryID, start)
 	if err != nil {
 		return store.Recording{}, err
 	}
 	now := a.now()
 	if !p.Stop.After(now) {
 		return store.Recording{}, badEdit(http.StatusConflict, "programme_ended", "The programme has ended.")
-	}
-	people, err := a.recordersOf(ctx, entry)
-	if err != nil {
-		return store.Recording{}, err
-	}
-	if account == 0 && len(people) > 0 {
-		account = people[0].ID
-	}
-	if !slices.ContainsFunc(people, func(acct store.Account) bool { return acct.ID == account }) {
-		return store.Recording{}, errNoRecorder
 	}
 	rec, err := a.store.ScheduleProgramme(ctx, store.Recording{AccountID: account, EntryID: entryID,
 		Channel: entry.Name, Title: p.Title, Start: p.Start, Stop: p.Stop, CreatedAt: now}, now)

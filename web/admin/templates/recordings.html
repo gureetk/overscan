@@ -29,7 +29,7 @@
           <td><span class="strong">{{.Day}}</span> <div class="note">{{.Hours}}</div></td>
           <td><span class="strong">{{.Title}}</span>{{with .Soon}}<div class="note{{if $r.Now}} now{{end}}">{{.}}</div>{{end}}</td>
           <td>{{.Channel}}</td>
-          <td class="muted">{{.For}}</td>
+          <td class="muted">{{.For}}{{with .Repeat}}<div class="note">{{.}}</div>{{end}}</td>
           <td class="actions">
             <form method="post" action="/admin/recordings/{{.ID}}/cancel" hx-post="/admin/recordings/{{.ID}}/cancel" hx-target="#recordings-main" hx-select="#recordings-main" hx-swap="outerHTML" hx-confirm="{{if .Now}}Stop {{.Title}}? What it has recorded so far is kept.{{else}}Call off {{.Title}}?{{end}}">
               <input type="hidden" name="csrf" value="{{$csrf}}">
@@ -45,6 +45,31 @@
     <p class="empty">{{if $d.Cap}}Nothing yet. Pick a programme in the <a href="/admin/lineup/guide">TV guide</a>, or press the green key on a box: it records a programme from its guide, or the channel it shows.{{else}}Recording is off: give it room first.{{end}}</p>
     {{- end}}
   </section>
+  {{- if $d.Repeats}}
+  <section class="card" aria-labelledby="repeats-title">
+    <h2 id="repeats-title">Every week and whole series</h2>
+    <div class="table-wrap">
+    <table class="list recordings repeats">
+      <thead><tr><th>Programme</th><th>Next one</th><th>For</th><th class="actions"><span class="sr">Actions</span></th></tr></thead>
+      <tbody>
+      {{- range $d.Repeats}}
+        <tr>
+          <td><span class="strong">{{.Title}}</span><div class="note">{{.When}}, from {{.Channel}}</div></td>
+          <td>{{if .NextText}}{{.NextText}}{{with .More}}<div class="note">and {{.}} more</div>{{end}}{{else if .Gone}}<span class="bad">Its channel is no longer in the playlist</span>{{else}}<span class="muted">Not in the guide yet</span>{{end}}</td>
+          <td class="muted">{{.For}}</td>
+          <td class="actions">
+            <form method="post" action="/admin/recordings/repeats/{{.ID}}/stop" hx-post="/admin/recordings/repeats/{{.ID}}/stop" hx-target="#recordings-main" hx-select="#recordings-main" hx-swap="outerHTML" hx-confirm="Stop recording {{.Title}}{{if eq .Kind "weekly"}} every week{{end}}? Those to come are called off, and what was recorded is kept.">
+              <input type="hidden" name="csrf" value="{{$csrf}}">
+              <button class="small quiet" type="submit">Stop</button>
+            </form>
+          </td>
+        </tr>
+      {{- end}}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  {{- end}}
   <section class="card" aria-labelledby="recorded-title">
     <h2 id="recorded-title">Recorded</h2>
     {{- if $d.Recent}}

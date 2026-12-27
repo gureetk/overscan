@@ -169,7 +169,7 @@ func TestTVGuideRecords(t *testing.T) {
 
 	// The household alone needs no choice of who it is for.
 	page := ta.do("GET", "/admin/lineup/guide?"+evening, nil, c).Body.String()
-	mustContain(t, "to record", page, ">Record it</button>")
+	mustContain(t, "to record", page, ">Record</button>", `<option value="">Just this one</option><option value="weekly">Every `, `<option value="series">The whole series</option>`)
 	mustNotContain(t, "to record", page, `name="account"`, "Will be recorded")
 	page = ta.do("POST", "/admin/lineup/guide/record", lineupForm(csrf, evening), c, hx...).Body.String()
 	mustContain(t, "recorded", page, "Will be recorded, for Household.", ">Call it off</button>", `<i class="rec-dot" title="Will be recorded">`)
@@ -183,7 +183,7 @@ func TestTVGuideRecords(t *testing.T) {
 		t.Errorf("without htmx: status %d, to %q", rec.Code, rec.Header().Get("Location"))
 	}
 	page = ta.do("GET", "/admin/lineup/guide?"+evening, nil, c).Body.String()
-	mustContain(t, "called off", page, ">Record it</button>")
+	mustContain(t, "called off", page, `<option value="">Just this one</option>`)
 	mustNotContain(t, "called off", page, "rec-dot")
 
 	// Somebody else has the playlist too, and somebody has none of the
@@ -204,7 +204,7 @@ func TestTVGuideRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	page = ta.do("GET", "/admin/lineup/guide?"+noon, nil, c).Body.String()
-	mustContain(t, "one on now", page, ">Record the rest</button>", `<option value="1">Household</option><option value="`+itoa(upstairs.ID)+`">Upstairs</option>`)
+	mustContain(t, "one on now", page, `<option value="">The rest of it</option>`, `<option value="1">Household</option><option value="`+itoa(upstairs.ID)+`">Upstairs</option>`)
 	mustNotContain(t, "one on now", page, ">Away</option>")
 	page = ta.do("POST", "/admin/lineup/guide/record", lineupForm(csrf, noon, "account", itoa(upstairs.ID)), c, hx...).Body.String()
 	mustContain(t, "for somebody", page, "Will be recorded, for Upstairs.")
@@ -223,7 +223,8 @@ func TestTVGuideRecords(t *testing.T) {
 	if err := ta.st.SetRecordingState(ctx, list[0].ID, store.RecordingFailed, "", "Noon.ts", 188, "the recordings folder is full"); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, "cut short", ta.do("GET", "/admin/lineup/guide?"+noon, nil, c).Body.String(), "Recorded in part: the recordings folder is full.", ">Record the rest</button>")
+	mustContain(t, "cut short", ta.do("GET", "/admin/lineup/guide?"+noon, nil, c).Body.String(), "Recorded in part: the recordings folder is full.",
+		`<option value="">The rest of it</option>`)
 
 	for what, form := range map[string]url.Values{"for one who cannot": lineupForm(csrf, evening, "account", itoa(away.ID)),
 		"for nobody": lineupForm(csrf, evening, "account", "x"), "one that ended": lineupForm(csrf, ta.tvAt(alpha, -60))} {
@@ -260,6 +261,121 @@ func TestTVGuideRecords(t *testing.T) {
 	if err := json.Unmarshal(got.Body.Bytes(), &booked); err != nil || got.Code != http.StatusOK || booked.Title != "Evening" || booked.Account != upstairs.ID {
 		t.Errorf("in the API: status %d, %s", got.Code, got.Body)
 	}
+}
+
+// TestTVGuideRepeats records a programme every week and a whole series from
+// the guide, shows them on the Recordings page, and stops them there, in the
+// guide and in the API (D194).
+func TestTVGuideRepeats(t *testing.T) {
+	inZone(t, "UTC")
+	ta := newTestAdmin(t)
+	c, h := ta.withLineup()
+	csrf, ctx := h[1], context.Background()
+	hx := []string{"HX-Request", "true"}
+	ta.clock = time.Date(2026, 11, 13, 18, 0, 0, 0, time.UTC) // a Friday
+	const day, week = 24 * 60, 7 * 24 * 60
+	ta.withProgrammes(guideHour{"Alpha", -60, -10, "Newsline"}, guideHour{"Alpha", -10, 50, "Rowing"}, guideHour{"Alpha", 120, 180, "Newsline"},
+		guideHour{"Alpha", day, day + 60, "Rowing"}, guideHour{"Alpha", week - 10, week + 50, "Rowing (New)"}, guideHour{"Alpha", week + 120, week + 180, "Newsline"},
+		guideHour{"Bravo", 120, 180, "Bowls"})
+	ids := ta.entryIDs()
+	alpha := ids["Alpha"]
+	ta.UseRecorder(&fakeRecorder{dir: t.TempDir(), st: ta.st})
+	ended, rowing, tonight, bowls := ta.tvAt(alpha, -60), ta.tvAt(alpha, -10), ta.tvAt(alpha, 120), ta.tvAt(ids["Bravo"], 120)
+	record := func(back, kind string) string {
+		t.Helper()
+		return ta.do("POST", "/admin/lineup/guide/record", lineupForm(csrf, back, "repeat", kind), c, hx...).Body.String()
+	}
+	toCome := func(want ...string) []store.Recording {
+		t.Helper()
+		recs, err := ta.st.Recordings(ctx, 0, store.RecordingScheduled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, rec := range recs {
+			got = append(got, rec.Start.UTC().Format("Mon 2 15:04 ")+rec.Title)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("to come: %q, not %q", got, want)
+		}
+		return recs
+	}
+	mustContain(t, "while recording is off", record(rowing, "series"), "Recording is off: give recordings room first.")
+	if err := ta.st.SetRecordingsCap(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+
+	// The one on now begins a series, which is counted in the guide.
+	page := ta.do("GET", "/admin/lineup/guide?"+rowing, nil, c).Body.String()
+	mustContain(t, "one on now", page, `<option value="weekly">Every Friday</option>`, `<option value="series">The whole series (2 in the guide)</option>`)
+	page = record(rowing, "series")
+	mustContain(t, "a series", page, "Will be recorded, for Household.", "The whole series is recorded, for Household.", ">Call this one off</button>",
+		">Stop the series</button>")
+	mustNotContain(t, "a series", page, `name="account"`, "record-repeat")
+	recs := toCome("Fri 13 17:50 Rowing", "Sat 14 18:00 Rowing", "Fri 20 17:50 Rowing (New)")
+
+	// One that has ended begins what is to come of it every week: the one of
+	// that hour is an hour and more away tonight.
+	page = ta.do("GET", "/admin/lineup/guide?"+ended, nil, c).Body.String()
+	mustContain(t, "one that ended", page, `<select id="record-repeat" name="repeat"><option value="weekly">Every Friday</option>`)
+	page = record(tonight, "weekly")
+	mustContain(t, "every week", page, "Recorded every Friday, for Household.", ">Stop every week</button>")
+	recs = toCome("Fri 13 17:50 Rowing", "Fri 13 20:00 Newsline", "Sat 14 18:00 Rowing", "Fri 20 17:50 Rowing (New)", "Fri 20 20:00 Newsline")
+	mustNotContain(t, "one of another hour", ta.do("GET", "/admin/lineup/guide?"+ended, nil, c).Body.String(), "Recorded every Friday")
+
+	// One of them can be called off by itself, and recorded after all.
+	page = ta.do("POST", "/admin/lineup/guide/calloff", lineupForm(csrf, tonight, "recording", itoa(recs[1].ID)), c, hx...).Body.String()
+	mustContain(t, "one called off", page, ">Record</button>", "Recorded every Friday, for Household.", ">Stop every week</button>")
+	mustNotContain(t, "one called off", page, "Will be recorded, for", "record-repeat")
+	toCome("Fri 13 17:50 Rowing", "Sat 14 18:00 Rowing", "Fri 20 17:50 Rowing (New)", "Fri 20 20:00 Newsline")
+	mustContain(t, "after all", record(tonight, ""), "Will be recorded, for Household.")
+
+	// One to be recorded by itself can become a series, and stays when that
+	// is stopped.
+	mustContain(t, "by itself", record(bowls, ""), "Will be recorded, for Household.", `<select id="record-repeat" name="repeat"><option value="weekly">`)
+	mustContain(t, "and then a series", record(bowls, "series"), "The whole series is recorded, for Household.")
+
+	page = ta.do("GET", "/admin/recordings", nil, c).Body.String()
+	mustContain(t, "the page", page, "Every week and whole series", "Every Friday at about 20:00, from Alpha", "The whole series, from Alpha",
+		"<td>Tonight at 20:00</td>", "and 1 more", "<td>Today at 17:50", "and 2 more", `<td class="muted">Household<div class="note">whole series</div></td>`)
+	inOrder(t, "the page", page, ">Coming up<", ">Every week and whole series<", ">Recorded<")
+
+	var listed struct {
+		Upcoming []apiRecording `json:"upcoming"`
+		Repeats  []apiRepeat    `json:"repeats"`
+	}
+	if err := json.Unmarshal(ta.apiDo("GET", "recordings", "", c, h...).Body.Bytes(), &listed); err != nil || len(listed.Repeats) != 3 {
+		t.Fatalf("in the API: %+v, %v", listed, err)
+	}
+	news, series := listed.Repeats[1], listed.Repeats[2]
+	if news.Title != "Newsline" || news.Kind != "weekly" || news.Weekday != "friday" || news.Time != "20:00" || news.Account != householdAccount ||
+		series.Title != "Rowing" || series.Kind != "series" || series.Weekday != "" || listed.Upcoming[0].Repeat != series.ID {
+		t.Errorf("in the API: %+v", listed)
+	}
+
+	// Stopping a series calls off what is to come of it.
+	page = ta.do("POST", "/admin/recordings/repeats/"+itoa(series.ID)+"/stop", lineupForm(csrf, ""), c, hx...).Body.String()
+	mustContain(t, "stopped", page, "The series Rowing is no longer recorded. The 3 to come are called off.")
+	page = ta.do("POST", "/admin/lineup/guide/norepeat", lineupForm(csrf, bowls, "repeat", itoa(listed.Repeats[0].ID)), c, hx...).Body.String()
+	mustContain(t, "stopped in the guide", page, "Will be recorded, for Household.", ">Call it off</button>")
+	mustNotContain(t, "stopped in the guide", page, "The whole series is recorded")
+	toCome("Fri 13 20:00 Newsline", "Fri 13 20:00 Bowls", "Fri 20 20:00 Newsline")
+	if rec := ta.apiDo("DELETE", "recordings/repeats/"+itoa(news.ID), "", c, h...); rec.Code != http.StatusNoContent {
+		t.Errorf("stopped in the API: status %d", rec.Code)
+	}
+	toCome("Fri 13 20:00 Newsline", "Fri 13 20:00 Bowls")
+	apiErrorOf(t, ta.apiDo("DELETE", "recordings/repeats/"+itoa(news.ID), "", c, h...), http.StatusNotFound, "not_found")
+
+	body := func(kind string) string {
+		return fmt.Sprintf(`{"entry_id": %d, "start": %q, "repeat": %q}`, alpha, ta.clock.Add(120*time.Minute).Format(time.RFC3339), kind)
+	}
+	var added apiRepeat
+	got := ta.apiDo("POST", "recordings/repeats", body("weekly"), c, h...)
+	if err := json.Unmarshal(got.Body.Bytes(), &added); err != nil || got.Code != http.StatusOK || added.Title != "Newsline" || added.Channel != "Alpha" {
+		t.Errorf("in the API: status %d, %s", got.Code, got.Body)
+	}
+	apiErrorOf(t, ta.apiDo("POST", "recordings/repeats", body("weekly"), c, h...), http.StatusConflict, "repeats")
+	apiErrorOf(t, ta.apiDo("POST", "recordings/repeats", body("daily"), c, h...), http.StatusBadRequest, "bad_repeat")
 }
 
 // TestRecordingOf picks the recording of a programme among its channel's.

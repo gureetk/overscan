@@ -138,6 +138,9 @@ type Recording struct {
 	// Timed is set for a recording of a channel at a time that a box set,
 	// which runs exactly from Start to Stop (D101, schema 35).
 	Timed bool
+	// RepeatID is the repeat that scheduled it, 0 for one that somebody
+	// asked for by itself (D194, schema 70).
+	RepeatID int64
 }
 
 // Exact reports whether a recording runs exactly from its start to its
@@ -154,13 +157,13 @@ func (r Recording) Kept() bool {
 // ErrRecorded says that a programme to come has been recorded already.
 var ErrRecorded = errors.New("store: recorded already")
 
-const recordingColumns = `id, account_id, device_id, entry_id, channel, title, start, stop, state, file, size, error, created_at, dir, until_stopped, timed`
+const recordingColumns = `id, account_id, device_id, entry_id, channel, title, start, stop, state, file, size, error, created_at, dir, until_stopped, timed, repeat_id`
 
 func scanRecording(row rowScanner) (Recording, error) {
 	var r Recording
 	var start, stop, created int64
 	err := row.Scan(&r.ID, &r.AccountID, &r.DeviceID, &r.EntryID, &r.Channel, &r.Title, &start, &stop, &r.State,
-		&r.File, &r.Size, &r.Error, &created, &r.Dir, &r.UntilStopped, &r.Timed)
+		&r.File, &r.Size, &r.Error, &created, &r.Dir, &r.UntilStopped, &r.Timed, &r.RepeatID)
 	r.Start, r.Stop, r.CreatedAt = time.Unix(start, 0), time.Unix(stop, 0), time.Unix(created, 0)
 	return r, err
 }
@@ -171,15 +174,16 @@ func scanRecording(row rowScanner) (Recording, error) {
 // failed with no file, or was called off, is scheduled again.
 func (s *Store) ScheduleRecording(ctx context.Context, r Recording) (Recording, error) {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO recordings (account_id, device_id, entry_id, channel, title, start, stop, state, created_at, until_stopped, timed)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO recordings (account_id, device_id, entry_id, channel, title, start, stop, state, created_at, until_stopped, timed, repeat_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (entry_id, start) DO UPDATE SET
 			account_id = excluded.account_id, device_id = excluded.device_id, channel = excluded.channel,
 			title = excluded.title, stop = excluded.stop, state = excluded.state, error = '', size = 0, file = '', dir = '',
-			created_at = excluded.created_at, until_stopped = excluded.until_stopped, timed = excluded.timed
+			created_at = excluded.created_at, until_stopped = excluded.until_stopped, timed = excluded.timed,
+			repeat_id = excluded.repeat_id
 		WHERE recordings.state IN (?, ?) AND recordings.file = ''`,
 		r.AccountID, r.DeviceID, r.EntryID, r.Channel, r.Title, r.Start.Unix(), r.Stop.Unix(), RecordingScheduled,
-		r.CreatedAt.Unix(), r.UntilStopped, r.Timed, RecordingFailed, RecordingCancelled)
+		r.CreatedAt.Unix(), r.UntilStopped, r.Timed, r.RepeatID, RecordingFailed, RecordingCancelled)
 	if err != nil {
 		return Recording{}, fmt.Errorf("store: schedule a recording: %w", err)
 	}
@@ -357,21 +361,31 @@ func (s *Store) recordings(ctx context.Context, order string, limit int, states 
 
 // SetRecordingState records what became of a recording: its state, the
 // folder its file is in and the file's name, its size and, for one that
-// failed, why.
+// failed, why. A repeat records the episode of one that failed when it is on
+// again (D194).
 func (s *Store) SetRecordingState(ctx context.Context, id int64, state, dir, file string, size int64, why string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE recordings SET state = ?, dir = ?, file = ?, size = ?, error = ? WHERE id = ?`,
-		state, dir, file, size, why, id)
-	if err != nil {
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE recordings SET state = ?, dir = ?, file = ?, size = ?, error = ? WHERE id = ?`,
+			state, dir, file, size, why, id)
+		if err != nil {
+			return err
+		}
+		if err := mustAffect(res); err != nil || state != RecordingFailed {
+			return err
+		}
+		return forgetEpisodes(ctx, tx, id)
+	})
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("store: recording %d: %w", id, err)
 	}
-	return mustAffect(res)
+	return err
 }
 
 // UpcomingRecordings counts an account's recordings that are to come or
-// under way.
+// under way, without those that a repeat scheduled (D194).
 func (s *Store) UpcomingRecordings(ctx context.Context, accountID int64) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM recordings WHERE account_id = ? AND state IN (?, ?)`,
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM recordings WHERE account_id = ? AND repeat_id = 0 AND state IN (?, ?)`,
 		accountID, RecordingScheduled, RecordingRecording).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("store: count an account's recordings: %w", err)
@@ -400,20 +414,40 @@ func (s *Store) RecordingCounts(ctx context.Context) (map[string]int, error) {
 
 // PruneRecordings forgets the recordings that failed with no file or were
 // called off, and that ended before a time; it returns how many.
-func (s *Store) PruneRecordings(ctx context.Context, before time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM recordings WHERE state IN (?, ?) AND file = '' AND stop < ?`,
-		RecordingFailed, RecordingCancelled, before.Unix())
+func (s *Store) PruneRecordings(ctx context.Context, before time.Time) (int, error) {
+	n := 0
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM recordings WHERE state IN (?, ?) AND file = '' AND stop < ?`,
+			RecordingFailed, RecordingCancelled, before.Unix())
+		if err != nil {
+			return err
+		}
+		if n, err = rowsAffected(res); err != nil {
+			return err
+		}
+		return tidyEpisodes(ctx, tx, before)
+	})
 	if err != nil {
 		return 0, fmt.Errorf("store: prune recordings: %w", err)
 	}
-	return res.RowsAffected()
+	return n, nil
 }
 
 // DeleteRecording forgets a recording; its file is the caller's to remove.
+// A repeat keeps in mind that it recorded the episode (D194).
 func (s *Store) DeleteRecording(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM recordings WHERE id = ?`, id)
-	if err != nil {
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM recordings WHERE id = ?`, id)
+		if err != nil {
+			return err
+		}
+		if err := mustAffect(res); err != nil {
+			return err
+		}
+		return untieEpisodes(ctx, tx)
+	})
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("store: delete recording %d: %w", id, err)
 	}
-	return mustAffect(res)
+	return err
 }
