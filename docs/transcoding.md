@@ -1,19 +1,46 @@
 # Transcoding
 
-Overscan sends a channel as its source sends it, unless something says to make it anew: a device's or an account's output profile, or what the household sets on live TV, a group or a channel. It sends a film or an episode to a box as its source sends it, unless the box cannot play its video, or what the household sets on films and series, a shelf or a title says otherwise. This page says how to set that up, and how to let Overscan use the server's graphics. [guide.md](guide.md) says where each setting is; the decisions behind it are D73, D110, D146 to D150 in [decisions.md](decisions.md).
+Overscan sends a channel as its source sends it, unless something says to make it anew: a device's or an account's output profile, or what the household sets on live TV, a group or a channel. It sends a film or an episode to a box as its source sends it, unless the box cannot play its video, or what the household sets on films and series, a shelf or a title says otherwise. This page says how to set that up, and how to let Overscan use the server's graphics. [guide.md](guide.md) says where each setting is; the decisions behind it are D73, D110, D146 to D151 and D206 in [decisions.md](decisions.md).
 
 ## Profiles
 
-A profile says what a transcode makes. Overscan has three of its own, which never change: *source* (as the source sends it), *h264-720p* and *h264-1080p*. *Settings* → *Converting* → *Make a profile* makes others, of:
+A profile says what a transcode makes. Overscan has some of its own, which never change:
+
+| Profile | Makes | Needs, in software |
+| --- | --- | --- |
+| *source* | the stream as its source sends it | nothing |
+| *h264-720p*, *h264-1080p* | H.264 up to that size, at most 3 or 6 Mbit/s, which plays nearly everywhere | libx264 |
+| *hevc-1080p* | HEVC up to 1080p, at most 5 Mbit/s | libx265 |
+| *hevc-4k* | HEVC up to 4K, at most 16 Mbit/s | libx265, and far more processor than most servers have |
+| *hevc-4k-10bit* | the same at 10 bits, which keeps HDR | libx265 that makes 10 bits, and more processor still |
+
+The last three came with D206. A profile that you made before by one of their names is still yours, and is the one that the name means; Overscan's own shows once yours is renamed or removed. *Settings* → *Converting* → *Make a profile* makes others, of:
 
 - a codec: H.264, which plays nearly everywhere, or HEVC, which takes about half the bit rate for the same picture, and far more of a processor to make;
-- a largest size: the source's, or at most 1080, 720 or 576 lines; a picture is never made larger;
+- a largest size: the source's, or at most 4K (3840×2160), 1440p, 1080p, 720p or 576p; a picture is never made larger, except on [a channel of your own](channels.md), whose picture is always the profile's size;
 - a quality, high, medium or low, and, for a slow network, a highest bit rate;
 - the pictures a second: as the source sends them, which makes a picture of each half of an interlaced picture (50 a second from a 25-a-second channel), or at most 30, which takes about half the work;
 - deinterlacing of a picture that is interlaced, and HDR made SDR. Overscan learns whether a channel is interlaced the first time that it plays, and from then on a channel that is not keeps the pictures a second that it has, where the filter would say that there are twice as many;
+- 10 bits a colour sample, with HEVC only (*HDR and 10 bits*, below);
 - the sound: the first track as AAC in stereo or as Dolby Digital, or every track as the source sends it.
 
-Accounts and devices choose profiles on their own pages, as before.
+Accounts and devices choose profiles on their own pages, as before. What Overscan chooses by itself, for a film that a box cannot play, is always H.264 up to 1080p.
+
+### 4K
+
+4K is four times the picture of 1080p. On four cores of a cloud machine, ffmpeg made a 4K stream HEVC up to 1080p at 1.2 times the speed that it plays at, up to 1440p at 0.7 times, and at 4K at 0.4 times, or 0.3 at 10 bits, with 1.5 to 2.4 GB of memory ([testing.md](testing.md)). A live channel needs 1.0. So set 4K where the server has graphics that make HEVC, which Intel's do from Skylake on, and at 10 bits from Kaby Lake on (some with the non-free driver alone), or try it on one channel and see on *Home* whether it keeps up. At most 30 pictures a second halves the work of a channel at 50 or 60.
+
+HEVC above 1080p, and at 10 bits, is marked for the Main tier, and for level 5.1 at the most up to 60 pictures a second, so that a device that plays 4K takes it.
+
+### HDR and 10 bits
+
+HDR is made for 10 bits a colour sample. Three ways to treat it:
+
+- **Keep it:** *hevc-4k-10bit*, or a profile with *10 bits* ticked and *Make an HDR picture SDR* not. The picture keeps its curve (HDR10's or HLG's) and its colours. The mastering display's levels go along where ffmpeg passes them on, which version 8.0 does and 6.1 does not; Dolby Vision's and HDR10+'s own data may be lost, and such a picture then plays as plain HDR10 where it holds one.
+- **Make it SDR:** *Make an HDR picture SDR* ticked, for a screen without HDR. Films' transcodes do it, and live channels' only on graphics that can.
+- **At 8 bits, without making it SDR:** it stays HDR, but skies and shadows show bands. Live channels in software come out so with any 8-bit profile.
+
+The device must play HEVC at 10 bits, as most that show 4K do. H.264 at 10 bits is not offered, since few devices play it. A server that cannot make 10 bits, on its graphics or with its ffmpeg, sends the stream as its source sends it, and the log says `needs="libx265 at 10 bits"`; the profiles on *Converting* say so too.
 
 ## What is transcoded
 
@@ -55,7 +82,7 @@ A transcode that cannot keep up with its stream stutters on the screen for as lo
 
 Where the server has graphics that VA-API drives, which covers Intel graphics from Broadwell on and AMD graphics, ffmpeg can transcode on them, which takes far less of the processor. NVIDIA graphics are not used yet.
 
-When it starts, Overscan tests what the graphics can do, with pictures that ffmpeg makes and never a channel: which codecs they make, in which mode, and whether they keep to a bit rate; which codecs they decode; and whether they deinterlace, scale and map HDR10 to SDR. *Settings* → *Converting* → *Graphics* says what it found, step by step, and *Test again* tests again, after a change to the server. On the command line, `overscan gpu`, run as the user that the server runs as, does the same test and prints it.
+When it starts, Overscan tests what the graphics can do, with pictures that ffmpeg makes and never a channel: which codecs they make, HEVC at 8 and at 10 bits, in which mode, and whether they keep to a bit rate; which codecs they decode; and whether they deinterlace, scale, at 10 bits too, and map HDR10 to SDR. *Settings* → *Converting* → *Graphics* says what it found, step by step, and *Test again* tests again, after a change to the server. On the command line, `overscan gpu`, run as the user that the server runs as, does the same test and prints it.
 
 Then:
 

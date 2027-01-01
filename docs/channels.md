@@ -15,7 +15,7 @@ This is M12 as far as it goes in v2.0.0: channels, their guide, orders and block
 
 - a **name**;
 - the **number** it would like in each lineup; where another channel has it, it goes after the highest;
-- a **profile**, which makes its stream ([transcoding.md](transcoding.md), *Profiles*): its codec, its quality, and its largest size, which is the channel's picture, 1080 lines where the profile keeps the source's size. Its sound is AAC in stereo, or Dolby Digital where the profile says so;
+- a **profile**, which makes its stream ([transcoding.md](transcoding.md), *Profiles*): its codec, its quality, and its largest size, which is the channel's picture, 1080 lines where the profile keeps the source's size. With a 4K profile the whole channel is 4K, smaller films made larger to fit, and takes the work of 4K for as long as it is watched. Its sound is AAC in stereo, or Dolby Digital where the profile says so;
 - the **pictures a second**: 23.976, which suits most films and series, or 25 or 29.97, which suit programmes made for television. Every programme is made at that rate;
 - a **logo**, if you like: an address, or one of your logo packs with *Choose from a pack*, shown with the channel in the lineups and on its card. The card draws PNG, JPEG and GIF logos. A WebP logo (a small one) can show in the lineups, but not on the card, which then has its plain ground.
 

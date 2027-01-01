@@ -205,7 +205,7 @@ func (h *Hub) ownHardware(p streamprofile.Profile) (streamprofile.Hardware, bool
 	if f == nil || !f.Usable() {
 		return streamprofile.Hardware{}, false
 	}
-	e := f.Encodes[p.VideoCodec()]
+	e := f.Makes(p)
 	if !e.OK {
 		return streamprofile.Hardware{}, false
 	}
@@ -229,7 +229,7 @@ func (h *Hub) takeOwnSlot(ctx context.Context, t *session) bool {
 		}
 	}
 	softMost := 0
-	if h.ffmpeg != "" && h.encoder.Has(p.Encoder()) {
+	if h.ffmpeg != "" && h.encoder.Makes(p) {
 		if softMost = h.transcodeCap(ctx); softMost > 0 && h.takeEncode(o.device, softMost) {
 			t.encoding.Add(1)
 			return true
@@ -237,7 +237,7 @@ func (h *Hub) takeOwnSlot(ctx context.Context, t *session) bool {
 	}
 	if gpuMost == 0 && softMost == 0 {
 		h.log.Warn("a channel of the household's own cannot start: this server cannot transcode with its profile now",
-			append(about, "needs", p.Encoder())...)
+			append(about, "needs", p.Needs())...)
 		return false
 	}
 	h.log.Warn("a channel of the household's own cannot start: the server transcodes as many streams as it may",
@@ -261,7 +261,7 @@ func (h *Hub) giveOwnSlot(t *session) {
 // if one of its numbers at a time is free, and reports whether it did.
 func (h *Hub) toSoftware(t *session) bool {
 	o := t.own
-	if o.hw == nil || h.ffmpeg == "" || !h.encoder.Has(o.form.Profile.Encoder()) {
+	if o.hw == nil || h.ffmpeg == "" || !h.encoder.Makes(o.form.Profile) {
 		return false
 	}
 	most := h.transcodeCap(t.ctx)

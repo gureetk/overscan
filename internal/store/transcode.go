@@ -121,11 +121,11 @@ func resolveTranscode(channel, group, live sql.NullString) (Transcode, string) {
 // liveTranscodeSQL is live TV's own setting as SQL: NULL for as needed.
 const liveTranscodeSQL = `(SELECT NULLIF(value, '') FROM settings WHERE key = '` + settingLiveTranscode + `')`
 
-const transcodeProfileColumns = `name, codec, max_lines, quality, max_kbps, frame_rate, deinterlace, tone_map, sound`
+const transcodeProfileColumns = `name, codec, max_lines, quality, max_kbps, frame_rate, deinterlace, tone_map, ten_bit, sound`
 
 func scanTranscodeProfile(row rowScanner) (streamprofile.Profile, error) {
 	var p streamprofile.Profile
-	err := row.Scan(&p.Name, &p.Codec, &p.MaxLines, &p.Quality, &p.MaxKbps, &p.FrameRate, &p.Deinterlace, &p.ToneMap, &p.Sound)
+	err := row.Scan(&p.Name, &p.Codec, &p.MaxLines, &p.Quality, &p.MaxKbps, &p.FrameRate, &p.Deinterlace, &p.ToneMap, &p.TenBit, &p.Sound)
 	p.Made, p.Label = true, p.Name
 	return p, err
 }
@@ -152,8 +152,9 @@ func (s *Store) TranscodeProfiles(ctx context.Context) ([]streamprofile.Profile,
 	return out, nil
 }
 
-// TranscodeProfile returns the profile with a name: a fixed one (D110), or
-// one that the administrator made. Otherwise it returns ErrNoSuchProfile.
+// TranscodeProfile returns the profile with a name: a fixed one, or one that
+// the administrator made, which comes before a fixed one that gives way to it
+// (D206). Otherwise it returns ErrNoSuchProfile.
 func (s *Store) TranscodeProfile(ctx context.Context, name string) (streamprofile.Profile, error) {
 	return profileNamed(ctx, s.db, name)
 }
@@ -161,11 +162,15 @@ func (s *Store) TranscodeProfile(ctx context.Context, name string) (streamprofil
 // profileNamed returns the profile with a name, as TranscodeProfile does,
 // with q.
 func profileNamed(ctx context.Context, q querier, name string) (streamprofile.Profile, error) {
-	if p, ok := streamprofile.Find(name); ok {
-		return p, nil
+	fixed, ok := streamprofile.Find(name)
+	if ok && !streamprofile.GivesWay(name) {
+		return fixed, nil
 	}
 	p, err := scanTranscodeProfile(q.QueryRowContext(ctx, "SELECT "+transcodeProfileColumns+" FROM transcode_profiles WHERE name = ?", name))
 	if errors.Is(err, sql.ErrNoRows) {
+		if ok {
+			return fixed, nil
+		}
 		return streamprofile.Profile{}, ErrNoSuchProfile
 	}
 	if err != nil {
@@ -175,12 +180,13 @@ func profileNamed(ctx context.Context, q querier, name string) (streamprofile.Pr
 }
 
 // AddTranscodeProfile adds a profile that the administrator made, which
-// streamprofile.Check has checked.
+// streamprofile.Check has checked: that keeps it from taking a name that a
+// fixed profile gives way with (D206), which only one from before has.
 func (s *Store) AddTranscodeProfile(ctx context.Context, p streamprofile.Profile) error {
 	if !p.Made {
 		return ErrProfileFixed
 	}
-	if _, fixed := streamprofile.Find(p.Name); fixed {
+	if _, fixed := streamprofile.Find(p.Name); fixed && !streamprofile.GivesWay(p.Name) {
 		return ErrProfileExists
 	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
@@ -192,8 +198,8 @@ func (s *Store) AddTranscodeProfile(ctx context.Context, p streamprofile.Profile
 			return ErrTooManyTranscodeProfiles
 		}
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO transcode_profiles (`+transcodeProfileColumns+`, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.Name, p.Codec, p.MaxLines, p.Quality, p.MaxKbps, p.FrameRate, p.Deinterlace, p.ToneMap, p.Sound,
+			INSERT INTO transcode_profiles (`+transcodeProfileColumns+`, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.Name, p.Codec, p.MaxLines, p.Quality, p.MaxKbps, p.FrameRate, p.Deinterlace, p.ToneMap, p.TenBit, p.Sound,
 			formatTime(time.Now()))
 		if isUniqueViolation(err) {
 			return ErrProfileExists
@@ -205,20 +211,22 @@ func (s *Store) AddTranscodeProfile(ctx context.Context, p streamprofile.Profile
 // ChangeTranscodeProfile changes the profile named name to p, which
 // streamprofile.Check has checked. A new name carries over to everything
 // that names the profile: accounts, devices, channels, groups, live TV and
-// the household's own channels.
+// the household's own channels. One whose name a fixed profile gives way to
+// (D206) may keep it, but no other may take it.
 func (s *Store) ChangeTranscodeProfile(ctx context.Context, name string, p streamprofile.Profile) error {
-	if _, fixed := streamprofile.Find(name); fixed {
+	_, fixed := streamprofile.Find(name)
+	if fixed && !streamprofile.GivesWay(name) {
 		return ErrProfileFixed
 	}
-	if _, fixed := streamprofile.Find(p.Name); fixed || !p.Made {
+	if _, taken := streamprofile.Find(p.Name); taken && p.Name != name || !p.Made {
 		return ErrProfileExists
 	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE transcode_profiles SET name = ?, codec = ?, max_lines = ?, quality = ?, max_kbps = ?, frame_rate = ?,
-				deinterlace = ?, tone_map = ?, sound = ?
+				deinterlace = ?, tone_map = ?, ten_bit = ?, sound = ?
 			WHERE name = ?`,
-			p.Name, p.Codec, p.MaxLines, p.Quality, p.MaxKbps, p.FrameRate, p.Deinterlace, p.ToneMap, p.Sound, name)
+			p.Name, p.Codec, p.MaxLines, p.Quality, p.MaxKbps, p.FrameRate, p.Deinterlace, p.ToneMap, p.TenBit, p.Sound, name)
 		if isUniqueViolation(err) {
 			return ErrProfileExists
 		}
@@ -226,6 +234,9 @@ func (s *Store) ChangeTranscodeProfile(ctx context.Context, name string, p strea
 			return err
 		}
 		if err := mustAffect(res); err != nil {
+			if fixed && errors.Is(err, ErrNotFound) {
+				return ErrProfileFixed
+			}
 			return err
 		}
 		if p.Name == name {
@@ -324,10 +335,12 @@ func (s *Store) TranscodeProfileUses(ctx context.Context, name string) (ProfileU
 // RemoveTranscodeProfile removes a profile that the administrator made, if
 // nothing names it; otherwise it returns ErrProfileInUse.
 func (s *Store) RemoveTranscodeProfile(ctx context.Context, name string) error {
-	if _, fixed := streamprofile.Find(name); fixed {
-		return ErrProfileFixed
-	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if p, err := profileNamed(ctx, tx, name); err == nil && !p.Made {
+			return ErrProfileFixed
+		} else if err != nil && !errors.Is(err, ErrNoSuchProfile) {
+			return err
+		}
 		var used bool
 		err := tx.QueryRowContext(ctx, `
 			SELECT EXISTS (SELECT 1 FROM accounts WHERE output_profile = ?1)

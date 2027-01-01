@@ -15,6 +15,7 @@ import (
 
 	"overscan.gureet.ca/internal/media"
 	"overscan.gureet.ca/internal/store"
+	"overscan.gureet.ca/internal/streamprofile"
 )
 
 // Films and episodes whose video a box cannot play, from a source whose
@@ -47,17 +48,19 @@ var ErrBusy = errors.New("the server transcodes as many titles as it may at once
 type Encoder struct {
 	H264    bool // it encodes H.264, with libx264
 	HEVC    bool // it encodes HEVC, with libx265
+	HEVC10  bool // its libx265 makes HEVC at 10 bits too (D206)
 	ToneMap bool // it maps a high dynamic range to the standard one, with the zscale and tonemap filters
 }
 
-// Has reports whether the hub's ffmpeg has a software encoder, by its name:
-// libx264 or libx265.
-func (e Encoder) Has(name string) bool {
-	switch name {
+// Makes reports whether the hub's ffmpeg makes what a profile does in
+// software: it has the profile's encoder, and for a 10-bit profile one that
+// makes 10 bits.
+func (e Encoder) Makes(p streamprofile.Profile) bool {
+	switch p.Encoder() {
 	case "libx264":
 		return e.H264
 	case "libx265":
-		return e.HEVC
+		return e.HEVC && (e.HEVC10 || !p.TenBit)
 	}
 	return false
 }
@@ -262,7 +265,11 @@ func formatSpeed(speed float64) string {
 // encodeSummary describes what a transcode makes of the video for the log,
 // such as "h264 1920x800, mapped to the standard dynamic range".
 func encodeSummary(plan media.Plan) string {
-	d := plan.EncodeProfile().VideoCodec()
+	prof := plan.EncodeProfile()
+	d := prof.VideoCodec()
+	if prof.TenBit {
+		d += " at 10 bits"
+	}
 	if plan.Width > 0 && plan.Height > 0 {
 		d += " " + strconv.Itoa(plan.Width) + "x" + strconv.Itoa(plan.Height)
 	}

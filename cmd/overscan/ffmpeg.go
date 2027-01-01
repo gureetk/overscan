@@ -115,10 +115,24 @@ func ffmpegList(ctx context.Context, path, list string) (map[string]bool, error)
 	return names, nil
 }
 
+// makesTenBit reports whether the ffmpeg at path makes HEVC at 10 bits with
+// its libx265, which some are built without. It has it make one picture:
+// with a + before the pixel format, ffmpeg fails rather than take another.
+func makesTenBit(ctx context.Context, path string) bool {
+	ctx, cancel := context.WithTimeout(ctx, ffmpegCheckTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "-hide_banner", "-nostdin", "-loglevel", "error",
+		"-f", "lavfi", "-i", "testsrc2=s=320x240:r=25,format=yuv420p10le", "-frames:v", "1",
+		"-c:v", "libx265", "-pix_fmt", "+yuv420p10le", "-profile:v", "main10", "-x265-params", "log-level=error",
+		"-f", "null", "-")
+	cmd.Env = []string{}
+	return cmd.Run() == nil
+}
+
 // encoderOf returns what the ffmpeg at path can do to transcode video
-// (D73, D147): encode H.264 with libx264 and HEVC with libx265, and map a
-// high dynamic range to the standard one with the zscale and tonemap
-// filters.
+// (D73, D147, D206): encode H.264 with libx264 and HEVC with libx265, at 8
+// bits and at 10, and map a high dynamic range to the standard one with the
+// zscale and tonemap filters.
 func encoderOf(ctx context.Context, path string) (hub.Encoder, error) {
 	encoders, err := ffmpegList(ctx, path, "encoders")
 	if err != nil {
@@ -128,7 +142,8 @@ func encoderOf(ctx context.Context, path string) (hub.Encoder, error) {
 	if err != nil {
 		return hub.Encoder{}, err
 	}
-	return hub.Encoder{H264: encoders["libx264"], HEVC: encoders["libx265"], ToneMap: filters["zscale"] && filters["tonemap"]}, nil
+	return hub.Encoder{H264: encoders["libx264"], HEVC: encoders["libx265"], HEVC10: encoders["libx265"] && makesTenBit(ctx, path),
+		ToneMap: filters["zscale"] && filters["tonemap"]}, nil
 }
 
 // useEncoder tells the hub what the ffmpeg at ffmpegPath can do to
@@ -153,6 +168,9 @@ func useEncoder(ctx context.Context, h *hub.Hub, ffmpegPath string, log *slog.Lo
 	}
 	if e.H264 && !e.HEVC {
 		log.Info("this ffmpeg has no libx265, so profiles that make HEVC send streams as their sources send them")
+	}
+	if e.HEVC && !e.HEVC10 {
+		log.Info("this ffmpeg's libx265 makes no HEVC at 10 bits, so on the processor profiles at 10 bits send streams as their sources send them")
 	}
 	h.UseEncoder(e)
 }

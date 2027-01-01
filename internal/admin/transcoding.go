@@ -124,6 +124,7 @@ type apiTranscodeProfile struct {
 	FrameRate   *string          `json:"frame_rate"`
 	Deinterlace *bool            `json:"deinterlace"`
 	HDRToSDR    *bool            `json:"hdr_to_sdr"`
+	TenBit      *bool            `json:"ten_bit"`
 	Sound       *string          `json:"sound"`
 	Uses        apiTranscodeUses `json:"uses"`
 }
@@ -150,7 +151,7 @@ func transcodeProfileBody(p streamprofile.Profile, u store.ProfileUses) apiTrans
 		Uses: apiTranscodeUses{u.Accounts, u.Devices, u.Channels, u.Groups, u.LiveTV, u.Titles, u.Shelves, u.FilmsAndSeries, u.OwnChannels}}
 	if p.Made {
 		out.Codec, out.MaxLines, out.Quality, out.MaxKbps = &p.Codec, &p.MaxLines, &p.Quality, &p.MaxKbps
-		out.FrameRate, out.Deinterlace, out.HDRToSDR, out.Sound = &p.FrameRate, &p.Deinterlace, &p.ToneMap, &p.Sound
+		out.FrameRate, out.Deinterlace, out.HDRToSDR, out.TenBit, out.Sound = &p.FrameRate, &p.Deinterlace, &p.ToneMap, &p.TenBit, &p.Sound
 	}
 	return out
 }
@@ -158,8 +159,8 @@ func transcodeProfileBody(p streamprofile.Profile, u store.ProfileUses) apiTrans
 // apiTranscodeProfileChange is the body of a request that makes or changes a
 // profile. What it leaves out stays as it is, or takes its default for a
 // new profile: H.264, the source's size, medium quality, no highest bit
-// rate, the source's frame rate, deinterlacing, HDR made SDR, and AAC in
-// stereo.
+// rate, the source's frame rate, deinterlacing, HDR made SDR, 8 bits, and
+// AAC in stereo.
 type apiTranscodeProfileChange struct {
 	Name        *string `json:"name"`
 	Codec       *string `json:"codec"`
@@ -169,6 +170,7 @@ type apiTranscodeProfileChange struct {
 	FrameRate   *string `json:"frame_rate"`
 	Deinterlace *bool   `json:"deinterlace"`
 	HDRToSDR    *bool   `json:"hdr_to_sdr"`
+	TenBit      *bool   `json:"ten_bit"`
 	Sound       *string `json:"sound"`
 }
 
@@ -196,6 +198,9 @@ func (c apiTranscodeProfileChange) apply(p streamprofile.Profile) streamprofile.
 	if c.HDRToSDR != nil {
 		p.ToneMap = *c.HDRToSDR
 	}
+	if c.TenBit != nil {
+		p.TenBit = *c.TenBit
+	}
 	return p
 }
 
@@ -206,13 +211,23 @@ func newTranscodeProfile() streamprofile.Profile {
 }
 
 // allTranscodeProfiles returns the fixed profiles and those that the
-// administrator made, in the order that forms offer them.
+// administrator made, in the order that forms offer them, without a fixed
+// one that gives way to one of the administrator's (D206).
 func (a *Admin) allTranscodeProfiles(ctx context.Context) ([]streamprofile.Profile, error) {
 	made, err := a.store.TranscodeProfiles(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return append(append([]streamprofile.Profile{}, streamprofile.Profiles...), made...), nil
+	return streamprofile.Offered(made), nil
+}
+
+// isFixed reports whether the profile with a name is one of Overscan's own.
+func (a *Admin) isFixed(ctx context.Context, name string) (bool, error) {
+	if _, fixed := streamprofile.Find(name); !fixed {
+		return false, nil
+	}
+	p, err := a.store.TranscodeProfile(ctx, name)
+	return err == nil && !p.Made, err
 }
 
 // addTranscodeProfile makes a profile.
@@ -230,10 +245,13 @@ func (a *Admin) addTranscodeProfile(ctx context.Context, p streamprofile.Profile
 
 // changeTranscodeProfile changes the profile named name to p.
 func (a *Admin) changeTranscodeProfile(ctx context.Context, name string, p streamprofile.Profile) (streamprofile.Profile, error) {
-	if _, fixed := streamprofile.Find(name); fixed {
+	switch fixed, err := a.isFixed(ctx, name); {
+	case err != nil:
+		return p, err
+	case fixed:
 		return p, transcodeError(store.ErrProfileFixed, name)
 	}
-	p, err := streamprofile.Check(p)
+	p, err := streamprofile.CheckChange(name, p)
 	if err != nil {
 		return p, transcodeError(err, p.Name)
 	}
@@ -246,9 +264,6 @@ func (a *Admin) changeTranscodeProfile(ctx context.Context, name string, p strea
 
 // removeTranscodeProfile removes a profile that nothing names.
 func (a *Admin) removeTranscodeProfile(ctx context.Context, name string) error {
-	if _, fixed := streamprofile.Find(name); fixed {
-		return transcodeError(store.ErrProfileFixed, name)
-	}
 	err := a.store.RemoveTranscodeProfile(ctx, name)
 	if errors.Is(err, store.ErrProfileInUse) {
 		u, uerr := a.store.TranscodeProfileUses(ctx, name)
@@ -366,13 +381,12 @@ func (a *Admin) apiChangeTranscodeProfile(w http.ResponseWriter, r *http.Request
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if _, fixed := streamprofile.Find(name); fixed {
-		a.editAnswer(w, transcodeError(store.ErrProfileFixed, name))
-		return
-	}
 	old, err := a.store.TranscodeProfile(r.Context(), name)
-	if errors.Is(err, store.ErrNoSuchProfile) {
+	switch {
+	case errors.Is(err, store.ErrNoSuchProfile):
 		err = transcodeError(store.ErrNotFound, name)
+	case err == nil && !old.Made:
+		err = transcodeError(store.ErrProfileFixed, name)
 	}
 	if a.editAnswer(w, err) {
 		return

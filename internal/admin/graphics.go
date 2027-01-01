@@ -67,6 +67,9 @@ func (g graphicsData) Filters() string {
 	if g.Found.Scale {
 		do = append(do, "scale")
 	}
+	if g.Found.TenBitFilters {
+		do = append(do, "do both at 10 bits")
+	}
 	if g.Found.Rate {
 		do = append(do, "halve a frame rate")
 	}
@@ -193,6 +196,7 @@ type apiGraphics struct {
 	DecodeUntested []string           `json:"decode_untested"`
 	Deinterlace    bool               `json:"deinterlace"`
 	Scale          bool               `json:"scale"`
+	TenBitFilters  bool               `json:"ten_bit_filters"`
 	FrameRate      bool               `json:"frame_rate"`
 	HDRToSDR       bool               `json:"hdr_to_sdr"`
 	HDRUntested    bool               `json:"hdr_to_sdr_untested"`
@@ -219,7 +223,7 @@ func graphicsBody(g graphicsData) apiGraphics {
 	f := g.Found
 	out := apiGraphics{Tested: g.Tested, Testing: g.Testing, Usable: g.Usable(), Off: f.Off, Device: f.Device, Driver: f.Driver,
 		Why: f.Why, Encodes: []apiGraphicsCodec{}, Decodes: []string{}, DecodeUntested: []string{}, Deinterlace: f.Deinterlace,
-		Scale: f.Scale, FrameRate: f.Rate, HDRToSDR: f.ToneMap, HDRUntested: f.ToneMapUntested, Steps: []apiGraphicsStep{},
+		Scale: f.Scale, TenBitFilters: f.TenBitFilters, FrameRate: f.Rate, HDRToSDR: f.ToneMap, HDRUntested: f.ToneMapUntested, Steps: []apiGraphicsStep{},
 		TookMS: f.Took.Milliseconds(), AtOnce: g.AtOnce}
 	for _, c := range gpu.Encoded {
 		if e := f.Encodes[c]; e.OK {

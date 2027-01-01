@@ -47,6 +47,7 @@ func TestNewForm(t *testing.T) {
 			Sound: streamprofile.SoundCopy}, Rate30, "1920x1080 29.97", streamprofile.SoundAAC},
 		{streamprofile.Profile{Name: "ac3", Made: true, Codec: streamprofile.H264, MaxLines: 720,
 			Quality: streamprofile.High, Sound: streamprofile.SoundAC3}, Rate24, "1280x720 23.976", streamprofile.SoundAC3},
+		{streamprofile.Profiles[5], Rate25, "3840x2160 25", streamprofile.SoundAAC},
 	} {
 		f := NewForm(c.p, c.rate)
 		if got := f.Size() + " " + f.Rate; got != c.want || f.Profile.Sound != c.sound {
@@ -318,4 +319,66 @@ func TestProgrammesJoinWithFFmpeg(t *testing.T) {
 	}
 	t.Logf("joined %d bytes, %d segments, reached %v; %s", joined.Len(), len(segs), j.Reached(),
 		strconv.Itoa(len(probed.Packets))+" packets")
+}
+
+// A channel whose profile is at 10 bits has one form all the same: its
+// programmes, in SDR or HDR, and its card are HEVC at 10 bits in SDR (D206).
+func TestTenBitFormWithFFmpeg(t *testing.T) {
+	ffmpeg, ffprobe := tool(t, "ffmpeg"), tool(t, "ffprobe")
+	if exec.Command(ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240,format=yuv420p10le", "-frames:v", "1",
+		"-c:v", "libx265", "-pix_fmt", "+yuv420p10le", "-f", "null", "-").Run() != nil {
+		t.Skip("no libx265 at 10 bits")
+	}
+	filters, err := exec.Command(ffmpeg, "-hide_banner", "-filters").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	canMap := strings.Contains(string(filters), " zscale ") && strings.Contains(string(filters), " tonemap ")
+	dir := t.TempDir()
+	plain := clip(t, ffmpeg, dir, "plain.mkv", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p")
+	high := clip(t, ffmpeg, dir, "high.mkv", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=1", "-vf",
+		"format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+		"-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error")
+	srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	defer srv.Close()
+	p, err := streamprofile.Check(streamprofile.Profile{Name: "ten", Codec: streamprofile.HEVC, MaxLines: 576, TenBit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := NewForm(p, Rate25)
+	card := filepath.Join(dir, "card.png")
+	var pngData bytes.Buffer
+	png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, form.Width, form.Height)))
+	os.WriteFile(card, pngData.Bytes(), 0o600)
+	runs := map[string][]string{"card": form.Card(card, 1, nil)}
+	for _, path := range []string{plain, high} {
+		if path == high && !canMap {
+			continue
+		}
+		in := srv.URL + "/" + filepath.Base(path)
+		info := probe(t, ffprobe, in)
+		if v := info.First(media.Video); path == high && (v == nil || v.HDR != media.HDRPQ) {
+			t.Fatalf("the clip in HDR is %s", info.Summary())
+		}
+		runs[filepath.Base(path)] = form.Args(Programme{Input: in, Length: 1, Info: info, ToneMap: canMap})
+	}
+	for name, args := range runs {
+		out, err := exec.Command(ffmpeg, args...).Output()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		path := filepath.Join(dir, "out.ts")
+		os.WriteFile(path, out, 0o600)
+		data, err := exec.Command(ffprobe, "-v", "error", "-select_streams", "v", "-show_streams", "-show_format", "-of", "json", path).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := media.ParseProbe(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := info.First(media.Video); v == nil || v.Codec != "hevc" || v.BitDepth != 10 || v.HDR != "" || v.Width != 1024 || v.Height != 576 {
+			t.Errorf("%s: made %+v", name, v)
+		}
+	}
 }

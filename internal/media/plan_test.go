@@ -299,6 +299,53 @@ func TestProfilePlanSound(t *testing.T) {
 	}
 }
 
+// A profile of a large size or at 10 bits makes a film so, and a player
+// seeks in it at a rate that suits its size (D151, D206).
+func TestLargeProfilePlan(t *testing.T) {
+	hdr := video("hevc", 3840, 2160, 10)
+	hdr.HDR = HDRPQ
+	wide := video("hevc", 2560, 1070, 8)
+	tenBit, _ := streamprofile.Find("hevc-4k-10bit")
+	plain, _ := streamprofile.Find("hevc-4k")
+	made := func(p streamprofile.Profile) streamprofile.Profile {
+		p, err := streamprofile.Check(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, c := range []struct {
+		name          string
+		video         Stream
+		p             streamprofile.Profile
+		width, height int
+		filter        string
+		kbps          int
+	}{
+		{"HDR kept at 10 bits", hdr, tenBit.AsMade(), 3840, 2160, ",scale=3840:2160,format=yuv420p10le ", 16000},
+		{"HDR made SDR at 8 bits", hdr, plain.AsMade(), 3840, 2160, "tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p ", 16000},
+		{"HDR made SDR at 10 bits", hdr, made(streamprofile.Profile{Name: "a", Codec: streamprofile.HEVC, MaxLines: 2160, TenBit: true, ToneMap: true}), 3840, 2160,
+			"zscale=t=bt709:m=bt709:r=tv,format=yuv420p10le ", 11200},
+		{"H.264 at 4K", hdr, made(streamprofile.Profile{Name: "b", MaxLines: 2160}), 3840, 2160, "format=yuv420p ", 16000},
+		{"H.264 at 1440p", hdr, made(streamprofile.Profile{Name: "c", MaxLines: 1440}), 2560, 1440, "scale=2560:1440,format=yuv420p ", 10000},
+		{"HEVC at 1440p", hdr, made(streamprofile.Profile{Name: "d", Codec: streamprofile.HEVC, MaxLines: 1440}), 2560, 1440, "scale=2560:1440,format=yuv420p ", 7000},
+		{"a wide film", wide, made(streamprofile.Profile{Name: "e", MaxLines: 1440}), 2560, 1070, "scale=2560:1070,format=yuv420p ", 10000},
+	} {
+		info := file(mkv, c.video, sound("aac", 2, "eng"))
+		info.Duration = 5400
+		plan := ProfilePlan(info, Player, c.p, true)
+		if plan.Width != c.width || plan.Height != c.height || plan.ToneMap != (c.p.ToneMap && c.video.HDR != "") {
+			t.Errorf("%s: %+v", c.name, plan)
+		}
+		if !plan.MakeSeekable(info) || plan.Profile.MaxKbps != c.kbps || plan.Muxrate != ((c.kbps+128)*115/100+64)*1000 {
+			t.Errorf("%s: seekable at %d kbit/s in %d, want %d", c.name, plan.Profile.MaxKbps, plan.Muxrate, c.kbps)
+		}
+		if args := strings.Join(plan.Args("in", 0), " "); !strings.Contains(args, c.filter) {
+			t.Errorf("%s: %q not in %s", c.name, c.filter, args)
+		}
+	}
+}
+
 func TestEncodeArgs(t *testing.T) {
 	plan := Plan{Convert: true, Encode: true, Video: 0, Width: 1920, Height: 1080, FrameRate: 23.976,
 		Tracks: []Track{{Index: 1, Codec: "dts", Channels: 6, Convert: true}}}

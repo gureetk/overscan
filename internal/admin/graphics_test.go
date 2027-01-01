@@ -212,6 +212,6 @@ func TestGraphicsInTheAPI(t *testing.T) {
 	mustContain(t, "graphics.txt", text, "Streams at a time on the graphics (D148): 3", "Device: /dev/dri/renderD128",
 		"Encodes: H.264 (low-power), HEVC (low-power)", "Keeps to a bit rate (VBR): H.264\n",
 		"Decodes: H.264, HEVC, HEVC at 10 bits, MPEG-2, AV1\n", "Not tested, since ffmpeg cannot make a clip of it: VP9",
-		"Deinterlaces: yes; scales: yes; halves a frame rate: yes; maps HDR10 to SDR: yes",
+		"Deinterlaces: yes; scales: yes; both to 10 bits: no; halves a frame rate: yes; maps HDR10 to SDR: yes",
 		"Tested: 2026-12-04T10:00:00Z, in 3.2s", "  FAIL Encode HEVC: [hevc_vaapi @ 0x1] No usable encoding entrypoint")
 }

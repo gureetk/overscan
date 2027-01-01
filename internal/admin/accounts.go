@@ -688,7 +688,7 @@ func (a *Admin) accountAction(w http.ResponseWriter, r *http.Request, s store.Ad
 		}
 	case "live":
 		if acct, err = a.setOutputProfile(ctx, id, r.PostFormValue("output_profile")); err == nil {
-			notice = acct.Name + " gets live channels " + profileText(acct.OutputProfile) + ", from the next channel that starts."
+			notice = acct.Name + " gets live channels " + a.profileText(ctx, acct.OutputProfile) + ", from the next channel that starts."
 		}
 	case "lineup":
 		lineupID, _, ok := formInt(r, "lineup")
