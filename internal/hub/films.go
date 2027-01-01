@@ -58,7 +58,7 @@ func (h *Hub) alwaysProfile(ctx context.Context, item store.PlayableItem, t stor
 	}
 	if !h.CanConvert() || (!h.softwareEncodes(ctx, p) && !h.gpuTranscodes(ctx, p)) {
 		h.log.Warn("a title is set to be transcoded always, but this server cannot transcode with its profile now; it is transcoded as needed",
-			"title", item.Name, "profile", p.Name, "set_by", by, "needs", p.Encoder())
+			"title", item.Name, "profile", p.Name, "set_by", by, "needs", p.Needs())
 		return streamprofile.Profile{}, false
 	}
 	return p, true
@@ -67,7 +67,7 @@ func (h *Hub) alwaysProfile(ctx context.Context, item store.PlayableItem, t stor
 // softwareEncodes reports whether ffmpeg may transcode a title to p in
 // software now: it has p's encoder, and D73's number at a time is not 0.
 func (h *Hub) softwareEncodes(ctx context.Context, p streamprofile.Profile) bool {
-	return h.encoder.Has(p.Encoder()) && h.transcodeCap(ctx) > 0
+	return h.encoder.Makes(p) && h.transcodeCap(ctx) > 0
 }
 
 // roomToEncode reports whether a transcode of a title to p could start now
@@ -126,13 +126,13 @@ func (h *Hub) filmHardware(ctx context.Context, plan *media.Plan, info *media.In
 	if f == nil || !f.Usable() {
 		return streamprofile.Hardware{}, false
 	}
-	e := f.Encodes[prof.VideoCodec()]
+	e := f.Makes(prof)
 	if !e.OK || plan.Muxrate > 0 && !e.VBR {
 		// A transcode that a player seeks in by bytes keeps to a bit rate
 		// (D151), which these graphics do not.
 		return streamprofile.Hardware{}, false
 	}
-	hw := streamprofile.Hardware{Device: f.Device, LowPower: e.LowPower, ICQ: e.ICQ, VBR: e.VBR, Filters: f.Filters(), Rate: f.Rate,
+	hw := streamprofile.Hardware{Device: f.Device, LowPower: e.LowPower, ICQ: e.ICQ, VBR: e.VBR, Filters: f.FiltersFor(prof), Rate: f.Rate,
 		Progressive: !plan.Interlaced}
 	v := info.First(media.Video)
 	if v == nil {
@@ -189,7 +189,7 @@ func (h *Hub) filmAttempts(ctx context.Context, s *session, plan *media.Plan, in
 	}
 	// With transcoding in software off, a title that the graphics may
 	// transcode is never transcoded in software instead.
-	if limit := h.transcodeCap(ctx); h.encoder.Has(prof.Encoder()) && (limit > 0 || len(out) == 0) {
+	if limit := h.transcodeCap(ctx); h.encoder.Makes(prof) && (limit > 0 || len(out) == 0) {
 		limit = max(limit, 1)
 		out = append(out, filmAttempt{plan: *plan, how: "in software",
 			take: func() bool { return h.takeEncode(s.deviceID, limit) },
@@ -207,7 +207,7 @@ func (h *Hub) encodeMost(ctx context.Context, p streamprofile.Profile) string {
 		return strconv.Itoa(software)
 	}
 	parts := []string{fmt.Sprintf("%d on the graphics", h.gpuCap(ctx))}
-	if h.encoder.Has(p.Encoder()) {
+	if h.encoder.Makes(p) {
 		parts = append(parts, fmt.Sprintf("%d in software", software))
 	}
 	return strings.Join(parts, ", ")

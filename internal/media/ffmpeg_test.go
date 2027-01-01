@@ -276,6 +276,61 @@ func TestProfileWithFFmpeg(t *testing.T) {
 	}
 }
 
+// A 4K HDR10 film through the profile of 4K at 10 bits keeps its size, its
+// bits, its curve and its colours, also at the constant rate at which a
+// player seeks in it, and through that of 8 bits is SDR (D206).
+func TestTenBitFilmWithFFmpeg(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	if exec.Command(ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240,format=yuv420p10le", "-frames:v", "1",
+		"-c:v", "libx265", "-pix_fmt", "+yuv420p10le", "-f", "null", "-").Run() != nil {
+		t.Skip("no libx265 at 10 bits")
+	}
+	filters := string(run(t, ffmpeg, "-hide_banner", "-filters"))
+	canMap := strings.Contains(filters, " zscale ") && strings.Contains(filters, " tonemap ")
+	dir := t.TempDir()
+	src := filepath.Join(dir, "film.mkv")
+	run(t, ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+		"-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=24:duration=1",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+		"-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020",
+		"-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params", "log-level=error", "-c:a", "aac", src)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, src)
+	}))
+	defer srv.Close()
+	input := srv.URL + "/in/film"
+	info, err := ParseProbe(run(t, ffprobe, ProbeArgs(input)...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		profile string
+		bits    int
+		hdr     string
+	}{{"hevc-4k-10bit", 10, HDRPQ}, {"hevc-4k", 8, ""}} {
+		if c.hdr == "" && !canMap {
+			t.Logf("%s: no zscale to map HDR with", c.profile)
+			continue
+		}
+		prof, _ := streamprofile.Find(c.profile)
+		plan := ProfilePlan(info, Player, prof.AsMade(), canMap)
+		if !plan.MakeSeekable(info) {
+			t.Fatalf("%s: not seekable", c.profile)
+		}
+		out := filepath.Join(dir, c.profile+".ts")
+		if err := os.WriteFile(out, run(t, ffmpeg, plan.Args(input, 0)...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ParseProbe(run(t, ffprobe, "-hide_banner", "-loglevel", "error", "-show_format", "-show_streams", "-print_format", "json", out))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := got.First(Video); v == nil || v.Codec != "hevc" || v.Width != 3840 || v.Height != 2160 || v.BitDepth != c.bits || v.HDR != c.hdr {
+			t.Errorf("%s: made %s, %+v", c.profile, got.Summary(), got.First(Video))
+		}
+	}
+}
+
 // A transcode that players seek in by bytes (D151): from the start, its
 // length is what SeekableLength says, padding aside, and the stream made
 // from a byte's time has the pictures that the stream from the start has

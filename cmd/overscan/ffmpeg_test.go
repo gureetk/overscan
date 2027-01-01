@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"overscan.gureet.ca/internal/hub"
@@ -26,6 +27,9 @@ func fakeFFmpeg(t *testing.T, encoders, filters string, fail bool) string {
 	script := "#!/bin/sh\n"
 	if fail {
 		script += "echo 'Unrecognized option' >&2\nexit 1\n"
+	}
+	if strings.Contains(encoders, "8 bits only") {
+		script += "case \"$*\" in *+yuv420p10le*) exit 1;; esac\n"
 	}
 	script += "case \"$2\" in\n-encoders) cat <<'END'\n" + encoders + "END\n;;\n-filters) cat <<'END'\n" + filters + "END\n;;\nesac\n"
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
@@ -63,6 +67,8 @@ func TestEncoderOf(t *testing.T) {
 		want              hub.Encoder
 	}{
 		{"everything", encoderList, filterList, false, hub.Encoder{H264: true, ToneMap: true}},
+		{"HEVC", encoderList + " V....D libx265  libx265 H.265 / HEVC (codec hevc)\n", filterList, false, hub.Encoder{H264: true, HEVC: true, HEVC10: true, ToneMap: true}},
+		{"HEVC at 8 bits", encoderList + " V....D libx265  libx265 H.265 / HEVC, 8 bits only\n", filterList, false, hub.Encoder{H264: true, HEVC: true, ToneMap: true}},
 		{"no zscale", encoderList, " ..C scale  V->V  Scale\n .S. tonemap  V->V  Conversion\n", false, hub.Encoder{H264: true}},
 		{"no libx264", " A....D ac3  ATSC A/52A (AC-3)\n V....D mpeg2video  MPEG-2 video\n", filterList, false, hub.Encoder{ToneMap: true}},
 		{"fails", encoderList, filterList, true, hub.Encoder{}},
@@ -79,6 +85,11 @@ func TestEncoderOf(t *testing.T) {
 			t.Errorf("%s: %v", path, err)
 		} else {
 			t.Logf("%s: %+v", path, e)
+			// It says itself whether its libx265 takes pictures of 10 bits.
+			help, err := exec.Command(path, "-hide_banner", "-h", "encoder=libx265").Output()
+			if says := strings.Contains(string(help), " yuv420p10le "); err == nil && e.HEVC10 != says {
+				t.Errorf("%s makes HEVC at 10 bits: %v, and says %v", path, e.HEVC10, says)
+			}
 		}
 	}
 }

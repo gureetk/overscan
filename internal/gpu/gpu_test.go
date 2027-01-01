@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"overscan.gureet.ca/internal/streamprofile"
 )
 
 // everything is what an ffmpeg built with VA-API and every software
@@ -90,10 +92,10 @@ func TestEverythingWorks(t *testing.T) {
 			t.Errorf("does not decode %s", c)
 		}
 	}
-	if !found.Deinterlace || !found.Scale || !found.Rate || !found.ToneMap || found.ToneMapUntested || len(found.DecodeUntested) > 0 {
+	if !found.Deinterlace || !found.Scale || !found.TenBitFilters || !found.Rate || !found.ToneMap || found.ToneMapUntested || len(found.DecodeUntested) > 0 {
 		t.Errorf("found %+v", found)
 	}
-	if got, want := found.EncodedNames(), "H.264, HEVC"; got != want {
+	if got, want := found.EncodedNames(), "H.264, HEVC, HEVC at 10 bits"; got != want {
 		t.Errorf("encodes %q, want %q", got, want)
 	}
 	for _, s := range found.Steps {
@@ -144,6 +146,37 @@ func TestLowPowerAndRates(t *testing.T) {
 	}
 	if note != "[h264_vaapi @ 0x1] Driver does not support VBR RC mode." {
 		t.Errorf("VBR's note %q", note)
+	}
+}
+
+// Graphics that make no HEVC at 10 bits, or filter no pictures at 10 bits,
+// are found out, and a profile is told what they do for it (D206).
+func TestTenBit(t *testing.T) {
+	plain, _ := streamprofile.Find("hevc-4k")
+	tenBit, _ := streamprofile.Find("hevc-4k-10bit")
+	for _, c := range []struct {
+		name           string
+		fail           map[string]string
+		makes, filters bool
+	}{
+		{"everything", nil, true, true},
+		{"no encoding at 10 bits", map[string]string{"-profile:v main10": "[hevc_vaapi @ 0x1] No usable encoding profile found."}, false, false},
+		{"no filters at 10 bits", map[string]string{":format=p010": "[Parsed_scale_vaapi_3 @ 0x1] Failed to end picture encode issue."}, true, false},
+		{"no filters from 8 bits to 10", map[string]string{"format=nv12,hwupload,deinterlace_vaapi=rate=frame": "[Parsed_scale_vaapi_3 @ 0x1] Failed."}, true, false},
+	} {
+		f := &fake{fail: c.fail}
+		found := test(t, f, Options{})
+		if !found.Makes(plain).OK || !found.FiltersFor(plain) {
+			t.Errorf("%s: at 8 bits: %+v", c.name, found)
+		}
+		if found.Makes(tenBit).OK != c.makes || found.FiltersFor(tenBit) != c.filters {
+			t.Errorf("%s: at 10 bits: makes %v, filters %v", c.name, found.Makes(tenBit).OK, found.FiltersFor(tenBit))
+		}
+	}
+	// Without HEVC at 8 bits, they are not asked for 10.
+	f := &fake{fail: map[string]string{"hevc_vaapi -profile:v main ": "No usable encoding entrypoint."}}
+	if found := test(t, f, Options{}); found.Encodes[HEVC10].OK || slices.ContainsFunc(f.runs, func(r []string) bool { return slices.Contains(r, "main10") }) {
+		t.Errorf("found %+v", found)
 	}
 }
 

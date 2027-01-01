@@ -108,7 +108,7 @@ func (a *Admin) ownProfiles(ctx context.Context) ([]streamprofile.Profile, error
 		return nil, err
 	}
 	var out []streamprofile.Profile
-	for _, p := range append(append([]streamprofile.Profile{}, streamprofile.Profiles...), made...) {
+	for _, p := range streamprofile.Offered(made) {
 		if p.Transcodes() {
 			out = append(out, p)
 		}

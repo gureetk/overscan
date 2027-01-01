@@ -115,16 +115,24 @@ var quiet = []string{"-loglevel", "error"}
 // encode finds out whether the graphics make a codec: in the usual mode,
 // else in low-power mode, and in that mode whether they keep a constant
 // quality and a bit rate. Each run is as the hub's would be: the codec's
-// profile, from pictures that ffmpeg uploads.
+// profile, from pictures that ffmpeg uploads. HEVC at 10 bits is asked about
+// only where they make it at 8.
 func (t *tester) encode(ctx context.Context, codec string) {
-	encoder := codec + "_vaapi"
+	encoder, format, tenBit := codec+"_vaapi", "nv12", codec == HEVC10
+	profile := streamprofile.VAAPIProfile(codec, false)
+	if tenBit {
+		if !t.f.Encodes[HEVC].OK {
+			return
+		}
+		encoder, format, profile = HEVC+"_vaapi", "p010", streamprofile.VAAPIProfile(HEVC, true)
+	}
 	if !t.o.Encoders[encoder] {
 		t.step("Encode "+Names[codec], errors.New("this ffmpeg has no "+encoder+" encoder"), "")
 		return
 	}
 	try := func(name string, lowPower bool, rate ...string) bool {
 		args := append(append(deviceArgs(t.f.Device), quiet...), source("1280x720", 25)...)
-		args = append(args, "-vf", "format=nv12,hwupload", "-c:v", encoder, "-profile:v", streamprofile.VAAPIProfile(codec))
+		args = append(args, "-vf", "format="+format+",hwupload", "-c:v", encoder, "-profile:v", profile)
 		if lowPower {
 			args = append(args, "-low_power", "1")
 		}
@@ -174,9 +182,16 @@ func (t *tester) filters(ctx context.Context) {
 	t.f.Rate = t.step("Halve a fast frame rate on the graphics", err, said)
 	if t.has("scale_vaapi") {
 		t.f.Scale = run("Scale", "1920x1080",
-			"format=nv12,hwupload,"+streamprofile.ScaleVAAPI(720)+",hwdownload,format=nv12")
+			"format=nv12,hwupload,"+streamprofile.ScaleVAAPI(720, false)+",hwdownload,format=nv12")
 	} else {
 		t.step("Scale", errors.New("this ffmpeg has no scale_vaapi filter"), "")
+	}
+	// A 10-bit profile's pictures go through the same filters, and come out
+	// at 10 bits, from a stream of 10 bits or of 8.
+	if t.f.Encodes[HEVC10].OK && t.f.Filters() {
+		filters := streamprofile.DeinterlaceVAAPI(false) + "," + streamprofile.ScaleVAAPI(720, true) + ",hwdownload,format=p010"
+		t.f.TenBitFilters = run("Deinterlace and scale at 10 bits", "1920x1080", "format=p010,hwupload,"+filters) &&
+			run("Deinterlace and scale from 8 bits to 10", "1920x1080", "format=nv12,hwupload,"+filters)
 	}
 }
 

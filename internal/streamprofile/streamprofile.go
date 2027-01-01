@@ -3,10 +3,11 @@
 // Package streamprofile holds the output profiles (D110): how the hub sends
 // a live channel to a device or a player, as its source sends it, or made
 // anew by the hub's ffmpeg, for a device that cannot play what a source
-// sends or a network too slow for it. Three are fixed, as they have been
-// since D110; the administrator makes the others, of a codec, a largest
-// size, a quality, a frame rate, deinterlacing, the dynamic range and the
-// sound (D147).
+// sends or a network too slow for it. Some are fixed: three as they have
+// been since D110, and those for HEVC and 4K since D206. The administrator
+// makes the others, of a codec, a largest size, a quality, a frame rate,
+// deinterlacing, the dynamic range, the bits a colour sample and the sound
+// (D147, D206).
 package streamprofile
 
 import (
@@ -55,7 +56,16 @@ const (
 
 // Lines are the largest sizes that a profile the administrator makes can
 // have, in lines; 0 keeps the source's.
-var Lines = []int{0, 1080, 720, 576}
+var Lines = []int{0, 2160, 1440, 1080, 720, 576}
+
+// SizeName names a largest size for people: 4K for 2160 lines, and such as
+// 1080p for the others.
+func SizeName(lines int) string {
+	if lines == 2160 {
+		return "4K"
+	}
+	return strconv.Itoa(lines) + "p"
+}
 
 // Limits on a profile that the administrator makes.
 const (
@@ -85,12 +95,13 @@ type Profile struct {
 	KeepVideo bool
 
 	// Made is set for a profile that the administrator made (D147), whose
-	// settings follow.
+	// settings follow. The fixed profiles of D206 have the same settings,
+	// without Made; those of D110 have none of them.
 	Made bool
 	// Codec is H264 or HEVC.
 	Codec string
-	// MaxLines is its largest size, in lines: 1080, 720 or 576, or 0 for
-	// the source's. A picture is never made larger than the source's.
+	// MaxLines is its largest size, in lines: one of Lines, or 0 for the
+	// source's. A picture is never made larger than the source's.
 	MaxLines int
 	// Quality is High, Medium or Low.
 	Quality string
@@ -104,6 +115,10 @@ type Profile struct {
 	// do for live channels: in software, a live HDR picture keeps its
 	// dynamic range.
 	ToneMap bool
+	// TenBit says that its picture has 10 bits a colour sample, as HDR is
+	// made for, and not 8. Only HEVC's can: few devices play H.264 at 10
+	// bits.
+	TenBit bool
 	// Sound is SoundAAC, SoundAC3 or SoundCopy.
 	Sound string
 }
@@ -114,6 +129,12 @@ var Profiles = []Profile{
 	{Name: Source, Label: "As the source sends it"},
 	{Name: "h264-720p", Label: "H.264, up to 720p", Width: 1280, Height: 720, CRF: 23, MaxRate: "3M", BufSize: "6M", Level: "4.0"},
 	{Name: "h264-1080p", Label: "H.264, up to 1080p", Width: 1920, Height: 1080, CRF: 21, MaxRate: "6M", BufSize: "12M", Level: "4.1"},
+	{Name: "hevc-1080p", Label: "HEVC, up to 1080p", Codec: HEVC, MaxLines: 1080, Quality: High, MaxKbps: 5000,
+		FrameRate: RateSource, Deinterlace: true, ToneMap: true, Sound: SoundAAC},
+	{Name: "hevc-4k", Label: "HEVC, up to 4K", Codec: HEVC, MaxLines: 2160, Quality: High, MaxKbps: 16000,
+		FrameRate: RateSource, Deinterlace: true, ToneMap: true, Sound: SoundAAC},
+	{Name: "hevc-4k-10bit", Label: "HEVC at 10 bits, up to 4K, HDR kept", Codec: HEVC, MaxLines: 2160, Quality: High, MaxKbps: 16000,
+		FrameRate: RateSource, Deinterlace: true, TenBit: true, Sound: SoundAAC},
 }
 
 // The profiles through which a web browser gets a channel in the admin
@@ -127,7 +148,30 @@ var (
 	Browser = Profiles[1]
 )
 
-// Find returns the fixed profile with a name.
+// GivesWay reports whether a fixed profile gives way to one that the
+// administrator made with the same name: those of D206 do, since a
+// household may have had a profile of its own by that name before.
+func GivesWay(name string) bool {
+	p, fixed := Find(name)
+	return fixed && p.Codec != ""
+}
+
+// Offered returns the profiles that a server has, in the order that forms
+// offer them: the fixed ones, without those that give way to one of made,
+// and then made, those that the administrator made.
+func Offered(made []Profile) []Profile {
+	out := make([]Profile, 0, len(Profiles)+len(made))
+	for _, p := range Profiles {
+		if !GivesWay(p.Name) || !slices.ContainsFunc(made, func(m Profile) bool { return m.Name == p.Name }) {
+			out = append(out, p)
+		}
+	}
+	return append(out, made...)
+}
+
+// Find returns the fixed profile with a name. One that GivesWay is not the
+// one that a server uses where the administrator made another of that name,
+// which the store knows.
 func Find(name string) (Profile, bool) {
 	for _, p := range Profiles {
 		if p.Name == name {
@@ -138,7 +182,7 @@ func Find(name string) (Profile, bool) {
 }
 
 // Transcodes reports whether the profile makes the stream anew.
-func (p Profile) Transcodes() bool { return p.Width > 0 || p.Made || p.KeepVideo }
+func (p Profile) Transcodes() bool { return p.Width > 0 || p.Made || p.Codec != "" || p.KeepVideo }
 
 // VideoCodec returns the codec that the profile makes, "" for one that does
 // not transcode, or that keeps the picture.
@@ -146,7 +190,7 @@ func (p Profile) VideoCodec() string {
 	switch {
 	case p.KeepVideo:
 		return ""
-	case p.Made:
+	case p.Made || p.Codec != "":
 		return p.Codec
 	case p.Transcodes():
 		return H264
@@ -166,9 +210,18 @@ func (p Profile) Encoder() string {
 	return ""
 }
 
-// reserved are the names that a profile the administrator makes cannot
-// have: the fixed profiles', and the words that settings use beside them.
-var reserved = []string{Source, "h264-720p", "h264-1080p", "never", "always", "as-needed", "as_needed", "none", "default"}
+// Needs says what ffmpeg needs to make the profile in software, for the
+// log: its encoder, and for a 10-bit profile one that makes 10 bits.
+func (p Profile) Needs() string {
+	if p.TenBit {
+		return p.Encoder() + " at 10 bits"
+	}
+	return p.Encoder()
+}
+
+// reserved are the words that settings use beside profiles' names, which a
+// profile the administrator makes cannot have, nor a fixed profile's name.
+var reserved = []string{"never", "always", "as-needed", "as_needed", "none", "default"}
 
 var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
@@ -190,20 +243,40 @@ func CheckName(name string) error {
 	case len(name) > maxName:
 		return bad("A profile's name has at most %d characters.", maxName)
 	case !nameRE.MatchString(name):
-		return bad("A profile's name has lower-case letters, digits and hyphens, such as hevc-1080p, and starts and ends with a letter or a digit.")
-	case slices.Contains(reserved, name):
+		return bad("A profile's name has lower-case letters, digits and hyphens, such as living-room, and starts and ends with a letter or a digit.")
+	case slices.Contains(reserved, name) || isFixed(name):
 		return bad("%s is a name that Overscan uses itself; choose another.", name)
 	}
 	return nil
 }
 
+func isFixed(name string) bool {
+	_, fixed := Find(name)
+	return fixed
+}
+
+// CheckChange checks a profile that the administrator changes, which was
+// named was, as Check does. It may keep a name that a fixed profile got
+// later and gives way with.
+func CheckChange(was string, p Profile) (Profile, error) {
+	if p.Name == was && GivesWay(was) {
+		return check(p)
+	}
+	return Check(p)
+}
+
 // Check checks a profile that the administrator makes, and fills in what
 // it leaves out: H.264, the source's size, medium quality, the source's
-// frame rate, deinterlacing, HDR made SDR, and AAC in stereo.
+// frame rate and AAC in stereo.
 func Check(p Profile) (Profile, error) {
 	if err := CheckName(p.Name); err != nil {
 		return Profile{}, err
 	}
+	return check(p)
+}
+
+// check is Check, without the name.
+func check(p Profile) (Profile, error) {
 	p.Made = true
 	p.Label = p.Name
 	p.Width, p.Height, p.CRF, p.MaxRate, p.BufSize, p.Level = 0, 0, 0, "", "", ""
@@ -223,7 +296,9 @@ func Check(p Profile) (Profile, error) {
 	case p.Codec != H264 && p.Codec != HEVC:
 		return Profile{}, bad("A profile's codec is h264 or hevc.")
 	case !slices.Contains(Lines, p.MaxLines):
-		return Profile{}, bad("A profile's largest size is 1080, 720 or 576 lines, or 0 for the source's.")
+		return Profile{}, bad("A profile's largest size is 2160, 1440, 1080, 720 or 576 lines, or 0 for the source's.")
+	case p.TenBit && p.Codec != HEVC:
+		return Profile{}, bad("A 10-bit profile's codec is HEVC: few devices play H.264 at 10 bits.")
 	case p.Quality != High && p.Quality != Medium && p.Quality != Low:
 		return Profile{}, bad("A profile's quality is high, medium or low.")
 	case p.MaxKbps != 0 && (p.MaxKbps < MinKbps || p.MaxKbps > MaxKbps):
@@ -250,8 +325,11 @@ func (p Profile) Describe() string {
 		return p.Label + ", with AAC in stereo"
 	}
 	parts := []string{map[string]string{H264: "H.264", HEVC: "HEVC"}[p.Codec]}
+	if p.TenBit {
+		parts[0] += " at 10 bits"
+	}
 	if p.MaxLines > 0 {
-		parts = append(parts, "up to "+strconv.Itoa(p.MaxLines)+"p")
+		parts = append(parts, "up to "+SizeName(p.MaxLines))
 	} else {
 		parts = append(parts, "at the source's size")
 	}
@@ -305,10 +383,10 @@ func (p Profile) crf() int {
 // interlaced, scales it down to fit the profile's size, never up, and
 // makes H.264 of it with libx264, with a picture that starts anew every two
 // seconds, so that a player can start soon; it makes its first sound track
-// AAC in stereo. A profile that the administrator made does as its
-// settings say (madeArgs).
+// AAC in stereo. A profile that the administrator made, and a fixed one of
+// D206, does as its settings say (madeArgs).
 func (p Profile) Args(d streaminfo.Details) []string {
-	if p.Made {
+	if p.Made || p.Codec != "" {
 		return p.madeArgs(d.Progressive())
 	}
 	if p.KeepVideo {
@@ -383,7 +461,8 @@ func DeinterlaceFilter(eachField bool) string {
 // interlaced, a picture of each field, or of each frame where progressive
 // says that it is known not to be interlaced; the frame rate
 // kept to at most 30 a second, steadily, where it says so; the picture
-// scaled down to fit its largest size, never up; and 8-bit 4:2:0.
+// scaled down to fit its largest size, never up; and 4:2:0, at 8 bits or
+// at 10 (PixelFormat).
 func (p Profile) VideoFilter(progressive bool) string {
 	var f []string
 	if p.Deinterlace {
@@ -396,7 +475,25 @@ func (p Profile) VideoFilter(progressive bool) string {
 		f = append(f, "scale=w='min("+strconv.Itoa(w)+",iw)':h='min("+strconv.Itoa(p.MaxLines)+",ih)'"+
 			":force_original_aspect_ratio=decrease:force_divisible_by=2")
 	}
-	return strings.Join(append(f, "format=yuv420p"), ",")
+	return strings.Join(append(f, "format="+p.PixelFormat()), ",")
+}
+
+// PixelFormat is ffmpeg's name of the pictures that the profile makes in
+// software: 4:2:0, at 8 bits or at 10.
+func (p Profile) PixelFormat() string {
+	if p.TenBit {
+		return "yuv420p10le"
+	}
+	return "yuv420p"
+}
+
+// UploadFormat is ffmpeg's name of the pictures on the graphics that the
+// profile's are made of: 4:2:0, at 8 bits or at 10.
+func (p Profile) UploadFormat() string {
+	if p.TenBit {
+		return "p010"
+	}
+	return "nv12"
 }
 
 // madeArgs returns ffmpeg's arguments for a profile that the administrator

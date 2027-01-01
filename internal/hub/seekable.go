@@ -51,7 +51,7 @@ func (h *Hub) seekable(ctx context.Context, plan *media.Plan, info media.Info, t
 func (h *Hub) gpuKeepsRate(ctx context.Context, plan *media.Plan) bool {
 	prof := plan.EncodeProfile()
 	f := h.gpu.Load()
-	return h.gpuTranscodes(ctx, prof) && f != nil && f.Encodes[prof.VideoCodec()].VBR
+	return h.gpuTranscodes(ctx, prof) && f != nil && f.Makes(prof).VBR
 }
 
 // seekRange answers the headers of a request for a seekable transcode and

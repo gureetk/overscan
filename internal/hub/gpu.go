@@ -126,10 +126,11 @@ func (h *Hub) gpuCap(ctx context.Context) int {
 	return n
 }
 
-// gpuMakes reports whether the graphics make a profile's codec.
+// gpuMakes reports whether the graphics make a profile's codec, at its bits
+// a colour sample.
 func (h *Hub) gpuMakes(p streamprofile.Profile) bool {
 	f := h.gpu.Load()
-	return f != nil && f.Usable() && f.Encodes[p.VideoCodec()].OK
+	return f != nil && f.Usable() && f.Makes(p).OK
 }
 
 // gpuCodec names a stream's video as the test does, "" if not known, and
@@ -177,13 +178,13 @@ func (h *Hub) hardware(ctx context.Context, s *session) (streamprofile.Hardware,
 	if f == nil || !f.Usable() {
 		return streamprofile.Hardware{}, false
 	}
-	e := f.Encodes[s.profile.VideoCodec()]
+	e := f.Makes(s.profile)
 	if !e.OK {
 		return streamprofile.Hardware{}, false
 	}
 	d := h.streamDetails(ctx, s)
 	hw := streamprofile.Hardware{Device: f.Device, LowPower: e.LowPower, ICQ: e.ICQ, VBR: e.VBR,
-		Filters: f.Filters(), Rate: f.Rate, Progressive: d.Progressive()}
+		Filters: f.FiltersFor(s.profile), Rate: f.Rate, Progressive: d.Progressive()}
 	if !hw.Filters {
 		return hw, true
 	}
@@ -194,7 +195,7 @@ func (h *Hub) hardware(ctx context.Context, s *session) (streamprofile.Hardware,
 	// A codec not yet known is tried on the graphics: a transcode whose
 	// decoding fails there starts with decoding in software.
 	hw.Decode = !failed && (codec == "" || f.Decodes[codec])
-	hw.ToneMap = s.profile.Made && s.profile.ToneMap && f.ToneMap && d.DynamicRange == "HDR10"
+	hw.ToneMap = s.profile.ToneMap && f.ToneMap && d.DynamicRange == "HDR10"
 	return hw, true
 }
 

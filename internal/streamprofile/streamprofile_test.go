@@ -27,7 +27,7 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// Each profile that transcodes makes H.264 of an interlaced 1080i stream,
+// Each profile of D110 that transcodes makes H.264 of an interlaced 1080i stream,
 // scaled to fit it, with AAC in stereo, with the ffmpeg on this machine.
 func TestArgsWithFFmpeg(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
@@ -50,8 +50,8 @@ func TestArgsWithFFmpeg(t *testing.T) {
 		t.Fatalf("making the source: %v", err)
 	}
 	for _, p := range Profiles {
-		if !p.Transcodes() {
-			continue
+		if !p.Transcodes() || p.Codec != "" {
+			continue // TestLargeAndTenBitWithFFmpeg makes those of D206
 		}
 		cmd := exec.CommandContext(ctx, ffmpeg, p.Args(streaminfo.Details{})...)
 		cmd.Stdin = bytes.NewReader(source)
@@ -111,12 +111,12 @@ func TestCheck(t *testing.T) {
 		p.Sound != SoundAAC || !p.Transcodes() || p.Encoder() != "libx264" || p.VideoCodec() != H264 {
 		t.Errorf("Check filled in %+v", p)
 	}
-	if p, _ := Check(Profile{Name: "hevc-1080p", Codec: HEVC}); p.Encoder() != "libx265" {
+	if p, _ := Check(Profile{Name: "hevc-small", Codec: HEVC}); p.Encoder() != "libx265" {
 		t.Errorf("HEVC's encoder is %q", p.Encoder())
 	}
 	for _, bad := range []Profile{
 		{}, {Name: "Kitchen"}, {Name: "-kitchen"}, {Name: "kitchen-"}, {Name: "kit chen"}, {Name: "kitchen;rm"},
-		{Name: strings.Repeat("a", 41)}, {Name: "source"}, {Name: "h264-720p"}, {Name: "never"},
+		{Name: strings.Repeat("a", 41)}, {Name: "source"}, {Name: "h264-720p"}, {Name: "never"}, {Name: "hevc-4k"},
 		{Name: "a", Codec: "av1"}, {Name: "a", MaxLines: 480}, {Name: "a", Quality: "best"},
 		{Name: "a", MaxKbps: 100}, {Name: "a", MaxKbps: 50000}, {Name: "a", FrameRate: "60"}, {Name: "a", Sound: "dts"},
 	} {

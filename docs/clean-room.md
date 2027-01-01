@@ -56,14 +56,15 @@ Guides of the household's own (D139) are read as sources' guides are, from the X
 
 Logo packs (D184) are matched with channels by rules of Overscan's own, from the pictures' names. That such names end in a country's two letters, or lie in a folder named after the country, comes from the public README and the file names of [tv-logo/tv-logos](https://github.com/tv-logo/tv-logos), a collection of channels' logos; that a guide ID ends in a country's two letters, from the public list of channels of [iptv-org/database](https://github.com/iptv-org/database) (Unlicense). The names of countries and their two-letter codes are ISO 3166-1's. The ZIP format is read by Go's own library. No other project's matcher is read, and no logo, no pack and no list of either project is in this repository.
 
-Transcoding (D73, D110, D146) is written from public documentation only:
+Transcoding (D73, D110, D146, D206) is written from public documentation only:
 - ffmpeg's own manual: its codecs, with the VA-API encoders and their rate controls and low-power mode, its filters, and its options;
 - the FFmpeg wiki's pages on hardware acceleration and on VA-API;
 - the README of Intel's media driver for VA-API (MIT), for which codecs Intel graphics decode and encode, in which of its builds, and what bit-rate control in low-power encoding needs;
 - Debian's packages and their descriptions, for which packages hold the drivers;
 - the systemd.exec manual page, for the unit's sandbox and its devices;
 - Proxmox VE's manual of `pct.conf`, for passing a device to a container.
-- x265's documentation of its options, for the HDR10 metadata of the clip with which the test at start tries tone mapping on the graphics (D148).
+- x265's documentation of its options, for the HDR10 metadata of the clip with which the test at start tries tone mapping on the graphics (D148), and for its profiles and tiers (D206);
+- the standards for H.264 and HEVC (ITU-T H.264 and H.265), for what each level and tier allows of a picture's size, rate and buffer (D206). What libx264, libx265 and ffmpeg mark a stream with was found by running them on made-up pictures.
 - the HTTP standard, RFC 9110, for the range requests in which players seek in a transcode at a constant rate, and ffmpeg's manual of its MPEG-TS muxer, for that rate (D151).
 
 Other sources, such as Mesa's documentation for AMD graphics, are added here before they are used. No other project's transcoding code is read: no media server's, stream proxy's or transcoding tool's. How Overscan chooses what to transcode, its profiles and their mapping to ffmpeg's options are its own.

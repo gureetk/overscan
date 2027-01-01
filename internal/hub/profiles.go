@@ -147,9 +147,9 @@ func (h *Hub) soundJob(ctx context.Context, s *session) ffmpegJob {
 // softwareJob returns the job of transcoding s's stream in software, or
 // why there is none, with more about it, for the log.
 func (h *Hub) softwareJob(ctx context.Context, s *session, about []any) (ffmpegJob, string, []any) {
-	if h.ffmpeg == "" || !h.encoder.Has(s.profile.Encoder()) {
+	if h.ffmpeg == "" || !h.encoder.Makes(s.profile) {
 		return ffmpegJob{}, "a stream's output profile transcodes it, but this server's ffmpeg lacks the encoder that it needs; it plays as its source sends it",
-			[]any{"needs", s.profile.Encoder()}
+			[]any{"needs", s.profile.Needs()}
 	}
 	limit := h.transcodeCap(ctx)
 	if limit == 0 {
@@ -182,5 +182,5 @@ func (h *Hub) transcodesLive(deviceID int64, entry store.PlayableEntry) bool {
 	if !p.Transcodes() || h.ffmpeg == "" {
 		return false
 	}
-	return (h.encoder.Has(p.Encoder()) && h.transcodeCap(ctx) > 0) || h.gpuTranscodes(ctx, p)
+	return (h.encoder.Makes(p) && h.transcodeCap(ctx) > 0) || h.gpuTranscodes(ctx, p)
 }
