@@ -151,6 +151,11 @@ func TestGuide(t *testing.T) {
 		t.Errorf("after the token lapsed: %v", err)
 	}
 	// The function's error stops the read.
+	// The list has a limit of its own, above the one that other answers have.
+	c.MaxListBytes, c.MaxBytes = DefaultMaxListBytes, 300
+	if got, _, err := allChannels(context.Background(), c); err != nil || len(got) != 3 {
+		t.Errorf("a list longer than other answers may be: %d channels, %v", len(got), err)
+	}
 	stop := errors.New("stop")
 	if _, err := c.Guide(context.Background(), 1, func(string, Programme) error { return stop }); !errors.Is(err, stop) {
 		t.Errorf("stopped: %v", err)

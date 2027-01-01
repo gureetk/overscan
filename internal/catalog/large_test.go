@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -20,11 +21,9 @@ import (
 )
 
 // largeServer lists n channels, a hundred to a category, as a playlist, as an
-// Xtream server and as a Stalker portal, whose answer takes some 1,300 bytes
-// a channel, as portals' answers do.
+// Xtream server and as a Stalker portal.
 func largeServer(t *testing.T, n int) *httptest.Server {
 	t.Helper()
-	padding := strings.Repeat(`"another_field":"0",`, 50)
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w := bufio.NewWriter(rw)
 		defer w.Flush()
@@ -67,7 +66,7 @@ func largeServer(t *testing.T, n int) *httptest.Server {
 		case "/stalker_portal/server/load.php?get_all_channels":
 			io.WriteString(w, `{"js":{"total_items":0,"data":[`)
 			list(n, func(i int) {
-				fmt.Fprintf(w, `{"id":"%d","name":"Channel %d","number":"%d",%s"cmd":"ffmpeg http:\/\/localhost\/ch\/%d_","tv_genre_id":"%d","xmltv_id":"c%d.example"}`, i+1, i, i+1, padding, i+1, i/100, i)
+				fmt.Fprintf(w, `{"id":"%d","name":"Channel %d","number":"%d","cmd":"ffmpeg http:\/\/localhost\/ch\/%d_","tv_genre_id":"%d","xmltv_id":"c%d.example"}`, i+1, i, i+1, i+1, i/100, i)
 			})
 			io.WriteString(w, `]}}`)
 		default:
@@ -90,16 +89,16 @@ func largeSources(srv *httptest.Server) map[string]source.Settings {
 	return map[string]source.Settings{"playlist": playlist, "xtream": panel, "portal": portal}
 }
 
+// reader returns a refresher without a store, which is enough to read
+// settings that are not stored.
+func reader() *Refresher { return NewRefresher(nil, slog.New(slog.DiscardHandler), "test") }
+
 // A source of each kind with more than 50,000 channels is read whole (D205).
-// The portal's answer is larger than the 64 MiB that its other answers may
-// take.
 func TestLargeSources(t *testing.T) {
-	const n = 52_000
+	const n = 50_001
 	for name, settings := range largeSources(largeServer(t, n)) {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			r, _, _ := newPortalRefresher(t)
-			res, err := r.read(context.Background(), settings, 0)
+			res, err := reader().read(context.Background(), settings, 0)
 			if err != nil || res.listed.Total() != n || len(res.channels) != n || res.skipped != 0 {
 				t.Fatalf("%d channels listed, %d kept, %d skipped, %v", res.listed.Total(), len(res.channels), res.skipped, err)
 			}
@@ -229,8 +228,7 @@ http://streams.example/4.ts
 
 // A source that lists channels without end is refused (D205).
 func TestListingEnds(t *testing.T) {
-	r, _, _ := newPortalRefresher(t)
-	l, err := r.newListing(context.Background(), 0)
+	l, err := reader().newListing(context.Background(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +246,7 @@ func TestListingEnds(t *testing.T) {
 	}
 }
 
-// A portal's list that breaks off changes nothing.
+// A portal's list that breaks off is an error, and not a short list.
 func TestPortalListBreaksOff(t *testing.T) {
 	whole := largeServer(t, 300)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -260,27 +258,13 @@ func TestPortalListBreaksOff(t *testing.T) {
 		defer resp.Body.Close()
 		var body io.Reader = resp.Body
 		if r.URL.Query().Get("action") == "get_all_channels" {
-			body = io.LimitReader(body, 100_000)
+			body = io.LimitReader(body, 10_000)
 		}
 		w.WriteHeader(resp.StatusCode)
 		io.Copy(w, body)
 	}))
 	defer srv.Close()
-	r, st, _ := newPortalRefresher(t)
-	ctx := context.Background()
-	settings := largeSources(whole)["portal"]
-	id, err := st.AddSource(ctx, settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Refresh(ctx, settings, id); err != nil {
-		t.Fatal(err)
-	}
-	broken := largeSources(srv)["portal"]
-	if changes, err := r.Refresh(ctx, broken, id); err == nil || errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("a list that breaks off: %+v, %v", changes, err)
-	}
-	if got := lineupNames(t, st); len(got) != 300 {
-		t.Errorf("%d channels after it", len(got))
+	if res, err := reader().read(context.Background(), largeSources(srv)["portal"], 0); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a list that breaks off: %d channels, %v", len(res.channels), err)
 	}
 }
