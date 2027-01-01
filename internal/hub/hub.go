@@ -118,6 +118,9 @@ type Resolver interface {
 // Resolved is the address of a stream that a Resolver gave.
 type Resolved struct {
 	Address string
+	// Again, if not "", is what to resolve in ref's place when the source
+	// refuses a film's Address.
+	Again string
 	// Hold, if not nil, keeps the source's session going while the stream
 	// plays, until release is called.
 	Hold func() (release func())
@@ -687,6 +690,7 @@ type session struct {
 	// Resolver gave again (D77).
 	ref       string
 	refKind   string
+	again     string // what to resolve in ref's place when the source refuses the address, if not "" (Resolved.Again)
 	release   func()
 	readdress atomic.Pointer[string]
 
@@ -1123,6 +1127,7 @@ func (h *Hub) openItem(ctx context.Context, c claims, token string, item store.P
 			return nil, fmt.Errorf("%w: %w", ErrNoLink, err)
 		}
 		s.streamURL, s.ref, s.refKind = res.Address, item.StreamURL, kind
+		s.again = res.Again
 		if res.Hold != nil {
 			s.release = res.Hold()
 		}

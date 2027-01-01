@@ -5,6 +5,7 @@ package stalker
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -56,6 +57,9 @@ type Item struct {
 	Censored    bool
 	// HasFiles says that the film's file is asked for apart (MovieFile).
 	HasFiles bool
+	// Direct says that the film plays from the address in its cmd
+	// (DirectAddress), without a link.
+	Direct bool
 	// IsSeries says that the item is a series whose seasons come on
 	// request (Seasons).
 	IsSeries bool
@@ -85,6 +89,8 @@ type itemJSON struct {
 	Added         text    `json:"added"`
 	Censored      flag    `json:"censored"`
 	HasFiles      flag    `json:"has_files"`
+	TmpLink       *text   `json:"use_http_tmp_link"`
+	LoadBalancing *text   `json:"use_load_balancing"`
 	IsSeries      flag    `json:"is_series"`
 	Series        numbers `json:"series"`
 	IsSeason      flag    `json:"is_season"`
@@ -116,11 +122,59 @@ func (c *Client) item(it itemJSON) (Item, bool) {
 	if out.Name == "" {
 		out.Name = strings.TrimSpace(string(it.OName))
 	}
+	out.Direct = c.direct(it)
 	out.Added, _ = ParseDate(string(it.Added))
 	if out.ID == "" || out.Name == "" || len(out.Cmd) > 4096 {
 		return Item{}, false
 	}
 	return out, true
+}
+
+// direct reports whether a film plays from the address in its cmd: the
+// portal says whether it needs a link, with use_http_tmp_link or
+// use_load_balancing, and says that it does not (section 6). Where it says
+// neither, the film needs one.
+func (c *Client) direct(it itemJSON) bool {
+	if it.TmpLink == nil && it.LoadBalancing == nil || bool(it.IsSeries) || len(it.Series) > 0 {
+		return false
+	}
+	for _, needed := range []*text{it.TmpLink, it.LoadBalancing} {
+		if needed == nil {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(string(*needed))) {
+		case "", "0", "false", "no":
+		default:
+			return false
+		}
+	}
+	_, ok := c.DirectAddress(string(it.Cmd))
+	return ok
+}
+
+// DirectAddress returns the address in a film's cmd that a box can open
+// itself. A path, or an address on the portal's own machine such as
+// http://localhost/…, is no such address: the portal makes a link of it. An
+// IP address of the server's own machine counts where the portal itself is at
+// that address.
+func (c *Client) DirectAddress(cmd string) (string, bool) {
+	address := commandAddress(cmd)
+	if !isHTTP(address) {
+		return "", false
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return "", false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return "", false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && (ip.Unmap().IsLoopback() || ip.Unmap().IsUnspecified()) &&
+		host != strings.ToLower(c.portal.Hostname()) {
+		return "", false
+	}
+	return u.String(), true
 }
 
 // year reads a year, which may start a date.

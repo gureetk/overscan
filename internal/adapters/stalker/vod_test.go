@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -202,6 +203,83 @@ func TestItemFields(t *testing.T) {
 		it, ok := c.item(raw)
 		if ok != tc.ok || (ok && !tc.want(it)) {
 			t.Errorf("%s: %+v, %v", tc.json, it, ok)
+		}
+	}
+}
+
+// A link's file name may hold spaces, and what comes before the address is
+// the player's name.
+func TestLinkAddress(t *testing.T) {
+	c, _ := New(Config{Portal: "http://portal.example/stalker_portal/c/", MAC: stalkertest.MAC}, http.DefaultClient)
+	for cmd, want := range map[string]string{
+		"ffmpeg http://files.example/film.mkv?token=1":              "http://files.example/film.mkv?token=1",
+		"http://files.example/film.mkv":                             "http://files.example/film.mkv",
+		"auto HTTP://files.example/film.mkv":                        "http://files.example/film.mkv",
+		"ffmpeg http://files.example/Example Film (2020).mkv?st=a1": "http://files.example/Example%20Film%20%282020%29.mkv?st=a1",
+		"http://files.example/Example Film.mkv":                     "http://files.example/Example%20Film.mkv",
+		"http://files.example/a.mkv?name=Example Film":              "http://files.example/a.mkv?name=Example%20Film",
+		"ffmpeg http://files.example/Example%20Film.mkv":            "http://files.example/Example%20Film.mkv",
+		"ffmpeg /media/Example Film.mkv":                            "http://portal.example/media/Example%20Film.mkv",
+		"/media/Example Film.mkv":                                   "http://portal.example/media/Example%20Film.mkv",
+		"ffmpeg  http://files.example/film.mkv ":                    "http://files.example/film.mkv",
+	} {
+		got, err := c.link(linkJSON{Cmd: text(cmd)})
+		if err != nil || !sameAddress(got, want) {
+			t.Errorf("%q gives %q, %v; want %q", cmd, got, err, want)
+		}
+	}
+	for _, cmd := range []string{"", "  "} {
+		var lerr *LinkError
+		if got, err := c.link(linkJSON{Cmd: text(cmd)}); !errors.As(err, &lerr) {
+			t.Errorf("%q gives %q, %v", cmd, got, err)
+		}
+	}
+}
+
+// sameAddress reports whether two addresses lead to the same place, however
+// they escape it. Neither may hold a space.
+func sameAddress(a, b string) bool {
+	u, err := url.Parse(a)
+	v, err2 := url.Parse(b)
+	return err == nil && err2 == nil && !strings.Contains(a, " ") && u.Host == v.Host && u.Path == v.Path &&
+		u.RawQuery == v.RawQuery
+}
+
+// A film plays from the address in its cmd only where the portal says that
+// it needs no link, and a box could open the address.
+func TestDirectFilms(t *testing.T) {
+	c, _ := New(Config{Portal: "http://portal.example/c/", MAC: stalkertest.MAC}, http.DefaultClient)
+	const address = `"ffmpeg http://files.example/film.mkv"`
+	for _, tc := range []struct {
+		cmd, more string
+		want      bool
+	}{
+		{address, `,"use_http_tmp_link":"0","use_load_balancing":"0"`, true},
+		{address, `,"use_http_tmp_link":0`, true},
+		{address, `,"use_load_balancing":false`, true},
+		{address, `,"use_http_tmp_link":"0","has_files":1`, true},
+		{`"ffmpeg http://files.example/Example Film.mkv"`, `,"use_http_tmp_link":"0"`, true},
+		{address, ``, false},
+		{address, `,"use_http_tmp_link":null`, false},
+		{address, `,"use_http_tmp_link":"1","use_load_balancing":"0"`, false},
+		{address, `,"use_http_tmp_link":0,"use_load_balancing":1`, false},
+		{address, `,"use_http_tmp_link":true`, false},
+		{address, `,"use_http_tmp_link":"0","series":[1,2]`, false},
+		{address, `,"use_http_tmp_link":"0","is_series":"1"`, false},
+		{`"/media/5.mpg"`, `,"use_http_tmp_link":"0"`, false},
+		{`"ffrt http://localhost/media/5.mpg"`, `,"use_http_tmp_link":"0"`, false},
+		{`"ffrt http://127.0.0.1:8080/5.mpg"`, `,"use_http_tmp_link":"0"`, false},
+		{`"ffrt http://[::1]/5.mpg"`, `,"use_http_tmp_link":"0"`, false},
+		{`"ffrt http://0.0.0.0/5.mpg"`, `,"use_http_tmp_link":"0"`, false},
+		{`"rtsp://files.example/5"`, `,"use_http_tmp_link":"0"`, false},
+		{`""`, `,"use_http_tmp_link":"0"`, false},
+	} {
+		var raw itemJSON
+		if err := json.Unmarshal([]byte(`{"id":"5","name":"A","cmd":`+tc.cmd+tc.more+`}`), &raw); err != nil {
+			t.Fatal(err)
+		}
+		if it, ok := c.item(raw); !ok || it.Direct != tc.want {
+			t.Errorf("%s%s: direct %v, want %v", tc.cmd, tc.more, it.Direct, tc.want)
 		}
 	}
 }

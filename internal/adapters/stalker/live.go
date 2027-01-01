@@ -210,18 +210,50 @@ type linkJSON struct {
 	Error text `json:"error"`
 }
 
-// link returns the address in create_link's answer: the last word of its
-// cmd, which may be a path on the portal (section 6), or the portal's
-// reason for giving none.
+// commandAddress returns the address in a cmd, without the player's name
+// that may come before it ("ffmpeg http://…"). An address, or a path on the
+// portal, runs to the end of the cmd, since a file's name may hold spaces,
+// which are escaped. Anything else gives the cmd's last word.
+func commandAddress(cmd string) string {
+	cmd = strings.TrimSpace(cmd)
+	address := cmd
+	if !isAddress(address) {
+		_, rest, _ := strings.Cut(cmd, " ")
+		address = strings.TrimSpace(rest)
+	}
+	if !isAddress(address) {
+		fields := strings.Fields(cmd)
+		if len(fields) == 0 {
+			return ""
+		}
+		return fields[len(fields)-1]
+	}
+	return strings.ReplaceAll(address, " ", "%20")
+}
+
+// isAddress reports whether s starts as an http or https address or as a
+// path does.
+func isAddress(s string) bool {
+	return strings.HasPrefix(s, "/") || isHTTP(s)
+}
+
+// isHTTP reports whether s starts as an http or https address does.
+func isHTTP(s string) bool {
+	scheme, _, ok := strings.Cut(s, "://")
+	return ok && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))
+}
+
+// link returns the address in create_link's answer, which may be a path on
+// the portal (section 6), or the portal's reason for giving none.
 func (c *Client) link(answer linkJSON) (string, error) {
 	if reason := strings.TrimSpace(string(answer.Error)); reason != "" {
 		return "", &LinkError{Reason: clean(reason, 60)}
 	}
-	fields := strings.Fields(string(answer.Cmd))
-	if len(fields) == 0 {
+	word := commandAddress(string(answer.Cmd))
+	if word == "" {
 		return "", &LinkError{Reason: "nothing_to_play"}
 	}
-	address := c.resolve(fields[len(fields)-1])
+	address := c.resolve(word)
 	if address == "" {
 		return "", errors.New("the portal's link is not an http or https address")
 	}

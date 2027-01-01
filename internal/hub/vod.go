@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -422,7 +423,7 @@ func (h *Hub) getFile(ctx context.Context, s *session, rangeAsked, ifRange strin
 	if s.ref == "" || !errors.As(err, &refused) || !lapsed(refused.code) {
 		return resp, err
 	}
-	res, rerr := h.resolve(ctx, s.sourceID, s.refKind, s.ref)
+	res, rerr := h.resolve(ctx, s.sourceID, s.refKind, cmp.Or(s.again, s.ref))
 	if rerr != nil {
 		if ctx.Err() == nil {
 			h.log.Warn("cannot ask a title's source for its address again", s.what(), s.channel,

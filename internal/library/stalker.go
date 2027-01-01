@@ -256,6 +256,8 @@ func portalItem(module string, it stalker.Item) store.PortalItem {
 	default:
 		out.Kind = store.KindMovie
 		switch {
+		case it.Direct:
+			out.Title.File = stalker.Play{Cmd: it.Cmd, Direct: true}.Ref()
 		case it.HasFiles:
 			out.Title.File = stalker.Play{Film: it.ID}.Ref()
 		case it.Cmd != "":
