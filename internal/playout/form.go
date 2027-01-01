@@ -153,7 +153,8 @@ func (f Form) Card(picture string, length float64, hw *streamprofile.Hardware) [
 // deinterlaced where they are interlaced, at the form's frame rate, their
 // pixels made square, scaled to fit the form's size, up or down, keeping
 // their shape, HDR mapped to SDR where hdr says, set in black bars, and
-// 8-bit 4:2:0, uploaded to the graphics where hw says.
+// 4:2:0 at the profile's 8 or 10 bits, uploaded to the graphics where hw
+// says.
 func (f Form) pictures(hdr, hw bool) string {
 	w, h := strconv.Itoa(f.Width), strconv.Itoa(f.Height)
 	parts := []string{
@@ -169,9 +170,9 @@ func (f Form) pictures(hdr, hw bool) string {
 	}
 	parts = append(parts, "pad=w="+w+":h="+h+":x=(ow-iw)/2:y=(oh-ih)/2:color=black", "setsar=1")
 	if hw {
-		parts = append(parts, "format=nv12", "hwupload")
+		parts = append(parts, "format="+f.Profile.UploadFormat(), "hwupload")
 	} else {
-		parts = append(parts, "format=yuv420p")
+		parts = append(parts, "format="+f.Profile.PixelFormat())
 	}
 	return strings.Join(parts, ",")
 }

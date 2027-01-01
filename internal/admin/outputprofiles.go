@@ -26,15 +26,15 @@ func profileNames() string {
 
 // profileText says how a profile sends live channels, after "get live
 // channels", such as "as their sources send them".
-func profileText(name string) string {
-	p, fixed := streamprofile.Find(name)
+func (a *Admin) profileText(ctx context.Context, name string) string {
+	p, err := a.store.TranscodeProfile(ctx, name)
 	switch {
-	case fixed && p.Transcodes():
+	case name != "" && (err != nil || p.Made):
+		return "converted with " + name + " by this server"
+	case p.Transcodes():
 		return "made " + p.Label + " by this server"
-	case fixed || name == "":
-		return "as their sources send them"
 	}
-	return "converted with " + name + " by this server"
+	return "as their sources send them"
 }
 
 // profileOption is an output profile as a form offers it.

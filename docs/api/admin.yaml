@@ -3811,8 +3811,10 @@ paths:
       operationId: listTranscodeProfiles
       summary: List the profiles that streams can be transcoded with
       description: >-
-        Overscan's own fixed profiles first (D110), then those that the
-        administrator made, by name (D147). Accounts' and devices'
+        Overscan's own fixed profiles first (D110, D206), then those that the
+        administrator made, by name (D147). One that the administrator made
+        before D206 by the name of a fixed one of D206 is listed in its
+        place. Accounts' and devices'
         `output_profile`, and the `transcode` settings of live TV, groups and
         channels, name them.
       responses:
@@ -3839,7 +3841,7 @@ paths:
         and not a name that Overscan uses itself. What the body leaves out
         takes its default: H.264, the source's size, medium quality, no
         highest bit rate, the source's frame rate, deinterlacing, HDR made
-        SDR, and AAC in stereo. A server keeps at most 50 profiles of its own.
+        SDR, 8 bits, and AAC in stereo. A server keeps at most 50 profiles of its own.
       security:
         - session: []
           csrf: []
@@ -5868,7 +5870,9 @@ components:
       description: >-
         How live channels reach a device or a player (D110): `source` as the
         source sends them; `h264-720p` and `h264-1080p` made H.264, at up to
-        1280×720 or 1920×1080, with AAC sound in stereo, by this server's
+        1280×720 or 1920×1080, `hevc-1080p` and `hevc-4k` made HEVC, at up to
+        1920×1080 or 3840×2160, and `hevc-4k-10bit` the last at 10 bits with
+        HDR kept (D206), each with AAC sound in stereo, by this server's
         ffmpeg; or the name of a profile that the administrator made
         (D147, `transcode-profiles`). A profile that transcodes does so on
         the server's graphics where they make its codec, up to their number
@@ -5901,7 +5905,7 @@ components:
           type: [string, "null"]
     Graphics:
       type: object
-      required: [tested, testing, usable, off, encodes, decodes, decode_untested, deinterlace, scale, frame_rate, hdr_to_sdr, hdr_to_sdr_untested, steps, took_ms, at_once]
+      required: [tested, testing, usable, off, encodes, decodes, decode_untested, deinterlace, scale, ten_bit_filters, frame_rate, hdr_to_sdr, hdr_to_sdr_untested, steps, took_ms, at_once]
       description: >-
         What the server's graphics can do for ffmpeg through VA-API, as the
         last test found (D148). Where they make a profile's codec, they
@@ -5939,7 +5943,8 @@ components:
             properties:
               codec:
                 type: string
-                enum: [h264, hevc]
+                enum: [h264, hevc, hevc10]
+                description: hevc10 is HEVC at 10 bits.
               low_power:
                 type: boolean
                 description: They make it only in low-power mode.
@@ -5964,6 +5969,9 @@ components:
           type: boolean
         scale:
           type: boolean
+        ten_bit_filters:
+          type: boolean
+          description: They do both to 10-bit pictures, as a profile at 10 bits needs (D206).
         frame_rate:
           type: boolean
           description: ffmpeg's fps filter halves a frame rate on pictures on the graphics.
@@ -5997,10 +6005,10 @@ components:
           description: How many streams at once the graphics may transcode (`gpu_transcodes` in the settings).
     TranscodeProfile:
       type: object
-      required: [name, fixed, label, describes, codec, max_lines, quality, max_kbps, frame_rate, deinterlace, hdr_to_sdr, sound, uses]
+      required: [name, fixed, label, describes, codec, max_lines, quality, max_kbps, frame_rate, deinterlace, hdr_to_sdr, ten_bit, sound, uses]
       description: >-
         A profile that streams can be transcoded with: one of Overscan's own
-        fixed profiles (D110), whose settings are null, or one that the
+        fixed profiles (D110, D206), whose settings are null, or one that the
         administrator made (D147).
       properties:
         name:
@@ -6017,7 +6025,7 @@ components:
           enum: [h264, hevc, null]
         max_lines:
           type: [integer, "null"]
-          enum: [0, 576, 720, 1080, null]
+          enum: [0, 576, 720, 1080, 1440, 2160, null]
           description: Its largest size, in lines; 0 for the source's. A picture is never made larger.
         quality:
           type: [string, "null"]
@@ -6036,6 +6044,9 @@ components:
         hdr_to_sdr:
           type: [boolean, "null"]
           description: An HDR picture is made SDR; for live channels, only graphics do it.
+        ten_bit:
+          type: [boolean, "null"]
+          description: Its picture has 10 bits a colour sample, and not 8, for HEVC alone (D206).
         sound:
           type: [string, "null"]
           enum: [aac, ac3, copy, null]
@@ -6077,7 +6088,7 @@ components:
           enum: [h264, hevc]
         max_lines:
           type: integer
-          enum: [0, 576, 720, 1080]
+          enum: [0, 576, 720, 1080, 1440, 2160]
         quality:
           type: string
           enum: [high, medium, low]
@@ -6091,6 +6102,9 @@ components:
           type: boolean
         hdr_to_sdr:
           type: boolean
+        ten_bit:
+          type: boolean
+          description: Only with the codec hevc.
         sound:
           type: string
           enum: [aac, ac3, copy]

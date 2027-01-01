@@ -568,18 +568,18 @@ func (p Plan) neededFilter() string {
 
 // videoFilter returns the filters that make the pictures of a transcode:
 // scaled to fit, mapped from a high dynamic range to the standard one when
-// ToneMap says, and 8-bit 4:2:0. The pictures are scaled before they are
+// ToneMap says, and 4:2:0, at 8 bits or at a profile's 10. The pictures are scaled before they are
 // mapped, which takes far less time on 4K video.
 func (p Plan) videoFilter() string {
-	size := ""
+	size, format := "", "format="+p.Profile.PixelFormat()
 	if p.Width > 0 && p.Height > 0 {
 		size = strconv.Itoa(p.Width) + ":" + strconv.Itoa(p.Height)
 	}
 	if !p.ToneMap {
 		if size == "" {
-			return "format=yuv420p"
+			return format
 		}
-		return "scale=" + size + ",format=yuv420p"
+		return "scale=" + size + "," + format
 	}
 	scale := ""
 	if size != "" {
@@ -587,7 +587,7 @@ func (p Plan) videoFilter() string {
 		scale = "zscale=w=" + w + ":h=" + h + ":f=bilinear,"
 	}
 	return scale + "zscale=t=linear:npl=100:p=bt709,format=gbrpf32le," +
-		"tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+		"tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv," + format
 }
 
 // profileFilter returns the filters that make the pictures of a transcode
@@ -643,6 +643,10 @@ func (p *Plan) MakeSeekable(info Info) bool {
 	lines := video.Height
 	if p.Height > 0 {
 		lines = p.Height
+	}
+	if p.Profile.MaxLines > 1080 {
+		// A wide film has fewer lines than a 16:9 picture as wide.
+		lines = max(lines, p.Width*9/16)
 	}
 	if p.Profile.MaxKbps == 0 {
 		p.Profile.MaxKbps = seekableKbps(lines, p.Profile.Codec)

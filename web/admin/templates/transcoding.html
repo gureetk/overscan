@@ -92,6 +92,10 @@
 <section class="card" aria-labelledby="profiles-title">
   <h2 id="profiles-title">Profiles</h2>
   <p class="hint">What a stream is made into. A conversion that cannot keep up with its stream stutters on the screen. <a href="/admin/">Home</a> shows how fast each one goes, and the log says when one falls behind: a smaller size, at most 30 pictures a second, or H.264 rather than HEVC takes less of the processor.</p>
+  <p class="hint"><strong>4K is heavy.</strong> Its picture is four times that of 1080p, and takes three to four times the work. Few processors make 4K as fast as it plays, HEVC above all: it is work for a graphics card that makes HEVC. 1440p takes about half of that.</p>
+  {{- if not .Data.TenBit}}
+  <p class="hint">Nothing on this server makes HEVC at 10 bits, so profiles at 10 bits send streams as their sources send them.</p>
+  {{- end}}
   <div class="table-wrap">
   <table class="list transcode-profiles">
     <thead><tr><th scope="col">Profile</th><th scope="col">Makes</th><th scope="col">Used by</th><th scope="col" class="actions"><span class="sr">Actions</span></th></tr></thead>
@@ -193,7 +197,7 @@
   <div class="form-grid">
     <div class="field">
       <label for="profile-name">Name</label>
-      <input id="profile-name" name="name" value="{{$p.Name}}" maxlength="40" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" required spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="Such as hevc-1080p">
+      <input id="profile-name" name="name" value="{{$p.Name}}" maxlength="40" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" required spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="Such as living-room">
       <p class="hint">Lower-case letters, digits and hyphens. People, devices, categories and channels name the profile by it.</p>
     </div>
     <div class="field">
@@ -208,11 +212,13 @@
       <label for="profile-size">Largest size</label>
       <select id="profile-size" name="max_lines">
         <option value="0"{{if eq $p.MaxLines 0}} selected{{end}}>As the source sends it</option>
+        <option value="2160"{{if eq $p.MaxLines 2160}} selected{{end}}>4K</option>
+        <option value="1440"{{if eq $p.MaxLines 1440}} selected{{end}}>1440p</option>
         <option value="1080"{{if eq $p.MaxLines 1080}} selected{{end}}>1080p</option>
         <option value="720"{{if eq $p.MaxLines 720}} selected{{end}}>720p</option>
         <option value="576"{{if eq $p.MaxLines 576}} selected{{end}}>576p</option>
       </select>
-      <p class="hint">A larger picture is made smaller to fit; a smaller one is never made larger.</p>
+      <p class="hint">A larger picture is made smaller to fit; a smaller one is never made larger, except on a channel made here. 4K takes three to four times the work of 1080p, and as the source sends it is 4K where the source is.</p>
     </div>
     <div class="field">
       <label for="profile-quality">Quality</label>
@@ -252,7 +258,9 @@
     <div class="field wide">
       <label class="check"><input type="checkbox" name="deinterlace" value="1"{{if $p.Deinterlace}} checked{{end}}> Deinterlace an interlaced picture</label>
       <label class="check"><input type="checkbox" name="hdr_to_sdr" value="1"{{if $p.ToneMap}} checked{{end}}> Make an HDR picture SDR</label>
+      <label class="check"><input type="checkbox" name="ten_bit" value="1"{{if $p.TenBit}} checked{{end}}> Make the picture at 10 bits, with HEVC only</label>
       <p class="hint">Players on most devices show interlaced pictures with combed edges, and HDR on an SDR screen washed out. Graphics that map HDR10 to SDR, as the Graphics card says, make a live HDR10 picture SDR once its channel has shown it is HDR10; otherwise, and in software, a live HDR picture keeps its dynamic range.</p>
+      <p class="hint">HDR is made for 10 bits: to keep it, tick 10 bits and not SDR. At 8 bits its skies and shadows show bands. The device must play HEVC at 10 bits, as most that show 4K do.</p>
     </div>
   </div>
   <div class="form-buttons">

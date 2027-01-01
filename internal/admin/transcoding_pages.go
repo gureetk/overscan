@@ -138,7 +138,8 @@ type transcodingData struct {
 	ToneMap      bool   // its ffmpeg maps a high dynamic range to the standard one
 	Servers      bool   // films whose video a box cannot play go through their source's server (D71, D78)
 	Missing      string // what this server's ffmpeg lacks to transcode, "" if nothing
-	HEVC         bool   // its ffmpeg has libx265
+	HEVC         bool   // its ffmpeg has libx265, or its graphics make HEVC
+	TenBit       bool   // one of them makes HEVC at 10 bits (D206)
 	AtOnce       int    // D73's number at a time, 0 for off
 	Live         store.Transcode
 	LiveText     string
@@ -194,8 +195,11 @@ func (a *Admin) transcodingData(ctx context.Context, form transcodeProfileForm, 
 	}
 	// Graphics that make HEVC make up for an ffmpeg without libx265.
 	d.HEVC = d.Graphics.On() && d.Graphics.Found.Encodes[gpu.HEVC].OK
+	d.TenBit = d.Graphics.On() && d.Graphics.Found.Encodes[gpu.HEVC10].OK
 	if a.streams != nil {
-		d.HEVC = d.HEVC || a.streams.Encoder().HEVC
+		e := a.streams.Encoder()
+		d.HEVC = d.HEVC || e.HEVC
+		d.TenBit = d.TenBit || e.HEVC && e.HEVC10
 	}
 	if d.Live, err = a.store.LiveTranscode(ctx); err != nil {
 		return d, err
@@ -274,6 +278,7 @@ func readTranscodeProfileForm(r *http.Request) streamprofile.Profile {
 	p.FrameRate = r.PostFormValue("frame_rate")
 	p.Deinterlace = r.PostFormValue("deinterlace") != ""
 	p.ToneMap = r.PostFormValue("hdr_to_sdr") != ""
+	p.TenBit = r.PostFormValue("ten_bit") != ""
 	p.Sound = r.PostFormValue("sound")
 	return p
 }
@@ -305,7 +310,7 @@ func (a *Admin) convertingDone(w http.ResponseWriter, r *http.Request, s store.A
 func (a *Admin) addTranscodeProfileForm(w http.ResponseWriter, r *http.Request, s store.AdminSession) {
 	form := transcodeProfileForm{P: readTranscodeProfileForm(r)}
 	p, err := a.addTranscodeProfile(r.Context(), form.P)
-	a.transcodingDone(w, r, s, err, "Made "+p.Name+": "+p.Describe()+". Choose it for live TV, a category, a channel, a person or a device.", form, false)
+	a.transcodingDone(w, r, s, err, "Made "+p.Name+": "+p.Describe()+". Choose it for live TV, a category, a channel, a person or a device."+largeNote(p), form, false)
 }
 
 // saveTranscodeProfileForm changes a profile from its page.
@@ -317,7 +322,16 @@ func (a *Admin) saveTranscodeProfileForm(w http.ResponseWriter, r *http.Request,
 	}
 	form := transcodeProfileForm{Was: name, P: readTranscodeProfileForm(r)}
 	p, err := a.changeTranscodeProfile(r.Context(), name, form.P)
-	a.transcodingDone(w, r, s, err, "Saved "+p.Name+": "+p.Describe()+". Streams that play now keep what they had until they start again.", form, true)
+	a.transcodingDone(w, r, s, err, "Saved "+p.Name+": "+p.Describe()+". Streams that play now keep what they had until they start again."+largeNote(p), form, true)
+}
+
+// largeNote warns, after a profile is made or changed, of what one larger
+// than 1080 lines takes of the server; "" for the others.
+func largeNote(p streamprofile.Profile) string {
+	if p.MaxLines <= 1080 {
+		return ""
+	}
+	return " A picture larger than 1080p takes far more to make, and few processors make 4K as fast as it plays: see on Home whether a stream keeps up."
 }
 
 // transcodeProfileAction removes a profile from the page.

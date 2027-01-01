@@ -7,8 +7,8 @@
 // asks. It never opens a channel: every picture it uses is one that ffmpeg
 // makes, from its test pattern, or a short clip that ffmpeg makes of it in
 // a directory of its own, removed afterwards. It finds the render device,
-// and asks ffmpeg to open it; then, for H.264 and HEVC, whether the
-// graphics encode in the usual mode or only in low-power mode, and whether
+// and asks ffmpeg to open it; then, for H.264, and for HEVC at 8 and at 10
+// bits, whether the graphics encode in the usual mode or only in low-power mode, and whether
 // they keep a constant quality (ICQ) and a bit rate (VBR); which codecs
 // they decode, among those that live channels, films and series use; and
 // whether they deinterlace, scale, and map HDR10 to SDR. What fails is
@@ -27,6 +27,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"overscan.gureet.ca/internal/streamprofile"
 )
 
 // The codecs that the test asks about: those that profiles make (H264 and
@@ -42,7 +44,16 @@ const (
 
 // Encoded are the codecs that the graphics can make, in the order that the
 // admin lists them.
-var Encoded = []string{H264, HEVC}
+var Encoded = []string{H264, HEVC, HEVC10}
+
+// CodecOf names what a profile makes as the test does: H264, HEVC or
+// HEVC10; "" for a profile that makes no picture.
+func CodecOf(p streamprofile.Profile) string {
+	if p.TenBit {
+		return HEVC10
+	}
+	return p.VideoCodec()
+}
 
 // Decoded are the codecs that the test checks that the graphics decode, in
 // the order that the admin lists them.
@@ -93,6 +104,7 @@ type Found struct {
 	DecodeUntested []string
 	Deinterlace    bool // deinterlace_vaapi works
 	Scale          bool // scale_vaapi works, as profiles use it
+	TenBitFilters  bool // both work, and make 10-bit pictures, for a profile of HEVC at 10 bits
 	Rate           bool // ffmpeg's fps filter takes pictures on the graphics
 	ToneMap        bool // tonemap_vaapi maps HDR10 to SDR
 	// ToneMapUntested says that no HDR10 clip could be made to test
@@ -112,6 +124,16 @@ func (f Found) Usable() bool {
 // Filters reports whether the graphics deinterlace and scale, so that a
 // picture can stay on them from decoding to encoding.
 func (f Found) Filters() bool { return f.Deinterlace && f.Scale }
+
+// FiltersFor reports whether the graphics deinterlace and scale for a
+// profile: to 10 bits, for a profile that makes them.
+func (f Found) FiltersFor(p streamprofile.Profile) bool {
+	return f.Filters() && (f.TenBitFilters || !p.TenBit)
+}
+
+// Makes returns what the graphics do to make a profile's codec, at its bits
+// a colour sample.
+func (f Found) Makes(p streamprofile.Profile) Encode { return f.Encodes[CodecOf(p)] }
 
 // EncodedNames returns the codecs that the graphics make, for people, such
 // as "H.264, HEVC (low-power)".
@@ -399,8 +421,8 @@ func (f Found) Report(w io.Writer) {
 			fmt.Fprintf(w, "Not tested, since ffmpeg cannot make a clip of it: %s\n", strings.Join(names, ", "))
 		}
 		yes := map[bool]string{true: "yes", false: "no"}
-		fmt.Fprintf(w, "Deinterlaces: %s; scales: %s; halves a frame rate: %s; maps HDR10 to SDR: %s\n",
-			yes[f.Deinterlace], yes[f.Scale], yes[f.Rate], map[bool]string{true: "not tested", false: yes[f.ToneMap]}[f.ToneMapUntested])
+		fmt.Fprintf(w, "Deinterlaces: %s; scales: %s; both to 10 bits: %s; halves a frame rate: %s; maps HDR10 to SDR: %s\n",
+			yes[f.Deinterlace], yes[f.Scale], yes[f.TenBitFilters], yes[f.Rate], map[bool]string{true: "not tested", false: yes[f.ToneMap]}[f.ToneMapUntested])
 	} else {
 		fmt.Fprintf(w, "No graphics to transcode on: %s\n", f.Why)
 	}

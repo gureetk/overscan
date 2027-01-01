@@ -138,7 +138,7 @@ MAG emulators are a different case. StbEmu loads the portal's own web page and e
 | `channels` | id, source id, source ref (for M3U, the stream address, encrypted: D46), identity key, name, number, logo, category, xmltv id, archive days, adult, missing since, repair, what is transcoded of it (D57, D147) |
 | `lineups` | id, name, whether it holds only what its groups take, and what its groups without their own do with names and failover (D106, D136, D186) |
 | `lineup_groups` | id, lineup id, name, hidden, first number, what is transcoded of its channels, what happens to their names and which are the same; the categories it holds, from any source (D47, D137, D147, D186) |
-| `transcode_profiles` | the profiles that the administrator makes: name, codec, largest size, quality, highest bit rate, frame rate, deinterlacing, HDR made SDR, sound (D147) |
+| `transcode_profiles` | the profiles that the administrator makes: name, codec, largest size, quality, highest bit rate, frame rate, deinterlacing, HDR made SDR, 10 bits, sound (D147, D206) |
 | `lineup_entries` | id, lineup id, number, whether the administrator pinned it, the group whose first number gave its number, display name, group, logo override, hidden or shown, EPG override (D47, D137) |
 | `channel_health` | channel id, when its stream last failed to start and how many times in a row, when one last started, whether it is hidden until it plays again, and what its stream held when last read: video codec, size, scanning, bit depth, frame rate, dynamic range, audio codecs (D138) |
 | `lineup_entry_streams` | lineup entry id, channel id, priority (one row per entry until merged channels arrive in M6) |

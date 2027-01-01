@@ -357,6 +357,52 @@ func TestGraphicsMakeWhatSoftwareCannot(t *testing.T) {
 	}
 }
 
+// A profile at 10 bits goes on graphics that make HEVC at 10 bits, else to
+// software that does, else the stream plays as its source sends it and the
+// log says what it needs; it is never made at 8 bits instead (D206).
+func TestTenBitNeedsTenBits(t *testing.T) {
+	g := newGPUHarness(t, "", intel)
+	ctx := context.Background()
+	e := g.entries["program"]
+	if err := g.hub.store.SetEntriesTranscode(ctx, e.LineupID, []int64{e.EntryID}, store.Transcode{Profile: "hevc-4k-10bit"}); err != nil {
+		t.Fatal(err)
+	}
+	can := intel
+	can.Encodes = map[string]gpu.Encode{gpu.HEVC: {OK: true, VBR: true}, gpu.HEVC10: {OK: true, LowPower: true, VBR: true}}
+	can.TenBitFilters = true
+	noFilters := can
+	noFilters.TenBitFilters = false
+	eight := Encoder{H264: true, HEVC: true}
+	ten := Encoder{H264: true, HEVC: true, HEVC10: true}
+	for _, c := range []struct {
+		name    string
+		found   gpu.Found
+		encoder Encoder
+		mark    string
+		args    string // in the run's arguments
+		log     string
+	}{
+		{"on graphics", can, eight, markDecode, ":format=p010 -c:v hevc_vaapi -profile:v main10 -low_power 1 -rc_mode VBR ", "on=graphics decode=graphics"},
+		{"on graphics that do not filter it", noFilters, eight, markUpload, ",format=p010,hwupload -c:v hevc_vaapi -profile:v main10 ", "on=graphics decode=software"},
+		{"in software", intel, ten, markSoftware, ",format=yuv420p10le -c:v libx265 -preset veryfast -crf 24 -profile:v main10 ", "profile=hevc-4k-10bit"},
+		{"nowhere", intel, eight, "", "", `needs="libx265 at 10 bits"`},
+	} {
+		g.hub.UseGPU(c.found)
+		g.hub.UseEncoder(c.encoder)
+		g.logs.Reset()
+		if got := g.play(); got != c.mark+string(program()) {
+			t.Errorf("%s: got %q", c.name, got[:min(len(got), 20)])
+		}
+		if args := g.lastArgs(); !strings.Contains(args, c.args) || c.args == "" && args != "" {
+			t.Errorf("%s: args %s", c.name, args)
+		}
+		if logs := g.logs.String(); !strings.Contains(logs, c.log) {
+			t.Errorf("%s: logs:\n%s", c.name, logs)
+		}
+		g.runs()
+	}
+}
+
 // A channel that was last seen not to be interlaced keeps its rate, on the
 // graphics and in software. Of one that is interlaced, or not yet seen, a
 // transcode makes a picture of each field.

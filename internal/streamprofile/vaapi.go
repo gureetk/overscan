@@ -40,9 +40,12 @@ type Hardware struct {
 }
 
 // VAAPIProfile returns the profile of the codec that the graphics make:
-// H.264's High profile, or HEVC's Main, both at 8 bits.
-func VAAPIProfile(codec string) string {
-	if codec == HEVC {
+// H.264's High profile, or HEVC's Main, both at 8 bits, or HEVC's Main 10.
+func VAAPIProfile(codec string, tenBit bool) string {
+	switch {
+	case codec == HEVC && tenBit:
+		return "main10"
+	case codec == HEVC:
 		return "main"
 	}
 	return "high"
@@ -59,15 +62,15 @@ func DeinterlaceVAAPI(eachField bool) string {
 }
 
 // ScaleVAAPI returns the filter that scales a picture on the graphics down
-// to fit a largest size, in lines, as 16:9, never up, and makes it 8-bit;
-// with 0 lines, it only makes it 8-bit.
-func ScaleVAAPI(lines int) string {
-	w := widthOf(lines)
+// to fit a largest size, in lines, as 16:9, never up, and makes it 8-bit,
+// or 10-bit; with 0 lines, it only does the last.
+func ScaleVAAPI(lines int, tenBit bool) string {
+	w, format := widthOf(lines), Profile{TenBit: tenBit}.UploadFormat()
 	if w == 0 {
-		return "scale_vaapi=format=nv12"
+		return "scale_vaapi=format=" + format
 	}
 	return "scale_vaapi=w='min(" + strconv.Itoa(w) + ",iw)':h='min(" + strconv.Itoa(lines) + ",ih)'" +
-		":force_original_aspect_ratio=decrease:force_divisible_by=2:format=nv12"
+		":force_original_aspect_ratio=decrease:force_divisible_by=2:format=" + format
 }
 
 // ToneMapVAAPI is the filter that maps an HDR10 picture to SDR on the
@@ -77,6 +80,10 @@ const ToneMapVAAPI = "tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709"
 // widthOf returns the width of a 16:9 picture of a number of lines.
 func widthOf(lines int) int {
 	switch lines {
+	case 2160:
+		return 3840
+	case 1440:
+		return 2560
 	case 1080:
 		return 1920
 	case 720:
@@ -87,16 +94,21 @@ func widthOf(lines int) int {
 	return 0
 }
 
-// AsMade returns the settings of a fixed profile that transcodes (D110) as
-// a profile that the administrator could make, as asMade does.
+// AsMade returns the settings of a fixed profile that transcodes as a
+// profile that the administrator could make, as asMade does.
 func (p Profile) AsMade() Profile { return p.asMade() }
 
-// asMade returns the settings of a fixed profile that transcodes (D110) as
-// a profile that the administrator could make, for the graphics: H.264 of
-// its size, its quality and its highest bit rate, deinterlaced a picture
-// for each field, as its software arguments have it.
+// asMade returns the settings of a fixed profile that transcodes as a
+// profile that the administrator could make, for the graphics: one of
+// D206's own settings, or for one of D110 H.264 of its size, its quality and
+// its highest bit rate, deinterlaced a picture for each field, as its
+// software arguments have it.
 func (p Profile) asMade() Profile {
 	if p.Made || !p.Transcodes() {
+		return p
+	}
+	if p.Codec != "" {
+		p.Made = true
 		return p
 	}
 	q := Medium
@@ -125,13 +137,14 @@ func (p Profile) vaapiQuality() int {
 // decoded them, are deinterlaced on the graphics, a picture of each field
 // or of each frame, as VideoFilter does it; kept to at most 30 a second, before the upload where
 // software decoded them; mapped from HDR10 to SDR where asked; and scaled
-// down to fit the largest size, as 8-bit. Without them: VideoFilter's
-// filters in software, then the upload.
+// down to fit the largest size, at the profile's 8 or 10 bits. Without
+// them: VideoFilter's filters in software, then the upload. The map to SDR
+// makes 8 bits, which a 10-bit profile's pictures then hold.
 func (p Profile) HardwareFilter(hw Hardware) string {
 	m := p.asMade()
 	if !hw.Filters {
 		f := m.VideoFilter(hw.Progressive)
-		return strings.TrimSuffix(f, "format=yuv420p") + "format=nv12,hwupload"
+		return strings.TrimSuffix(f, "format="+m.PixelFormat()) + "format=" + m.UploadFormat() + ",hwupload"
 	}
 	decode := hw.Decode && (hw.Rate || m.FrameRate != RateAtMost)
 	var f []string
@@ -142,7 +155,7 @@ func (p Profile) HardwareFilter(hw Hardware) string {
 		if hw.ToneMap {
 			f = append(f, "format=p010,hwupload")
 		} else {
-			f = append(f, "format=nv12,hwupload")
+			f = append(f, "format="+m.UploadFormat()+",hwupload")
 		}
 	}
 	if m.Deinterlace {
@@ -154,7 +167,7 @@ func (p Profile) HardwareFilter(hw Hardware) string {
 	if hw.ToneMap {
 		f = append(f, ToneMapVAAPI)
 	}
-	return strings.Join(append(f, ScaleVAAPI(m.MaxLines)), ",")
+	return strings.Join(append(f, ScaleVAAPI(m.MaxLines, m.TenBit)), ",")
 }
 
 // DecodesOnGPU reports whether HardwareArgs has the graphics decode the
@@ -198,14 +211,14 @@ func (p Profile) HardwareInput(hw Hardware) []string {
 }
 
 // HardwareVideo returns ffmpeg's arguments for the graphics' encoder of the
-// profile's codec: h264_vaapi at High profile or hevc_vaapi at Main, in
-// low-power mode where hw says so. It keeps to the profile's highest bit
+// profile's codec: h264_vaapi at High profile or hevc_vaapi at Main, or at
+// Main 10 for a 10-bit profile, in low-power mode where hw says so. It keeps to the profile's highest bit
 // rate where the graphics keep to one (VBR, averaging three quarters of
 // it); otherwise it keeps a constant quality (ICQ), or else a constant
 // quantiser (CQP), and a highest bit rate does not hold.
 func (p Profile) HardwareVideo(hw Hardware) []string {
 	m := p.asMade()
-	args := []string{"-c:v", m.Codec + "_vaapi", "-profile:v", VAAPIProfile(m.Codec)}
+	args := []string{"-c:v", m.Codec + "_vaapi", "-profile:v", VAAPIProfile(m.Codec, m.TenBit)}
 	if hw.LowPower {
 		args = append(args, "-low_power", "1")
 	}
@@ -222,20 +235,42 @@ func (p Profile) HardwareVideo(hw Hardware) []string {
 	return args
 }
 
+// maxMainBuffer is the most, in kbit, that the buffer of a highest bit rate
+// may hold for HEVC of a large size or at 10 bits: what level 5.1 allows in
+// the Main tier, which 4K at up to 60 pictures a second needs, and no
+// more.
+const maxMainBuffer = 40000
+
 // SoftwareVideo returns ffmpeg's arguments for the software encoder of a
-// profile that the administrator made: libx264 at High profile or libx265
-// at Main, at its quality, capped at its highest bit rate if it has one.
+// profile that the administrator made: libx264 at High profile, or libx265
+// at Main, or at Main 10 for a 10-bit profile, at its quality, capped at its
+// highest bit rate if it has one. Both encoders mark the picture with the
+// level that its size, its rate and the cap need.
+//
+// HEVC has two tiers, and a player may play the Main one alone. libx265
+// takes the High tier where the cap's buffer is more than the level of the
+// picture's size allows in Main; for a size above 1080 lines, and at 10
+// bits, it is kept to Main and takes a higher level instead, up to 5.1.
 func (p Profile) SoftwareVideo() []string {
 	var args []string
+	buffer := 2 * p.MaxKbps
 	switch p.Codec {
 	case HEVC:
+		profile, params := "main", "log-level=error"
+		if p.TenBit {
+			profile = "main10"
+		}
+		if p.TenBit || p.MaxLines > 1080 {
+			params += ":high-tier=0"
+			buffer = min(buffer, maxMainBuffer)
+		}
 		args = []string{"-c:v", "libx265", "-preset", "veryfast", "-crf", strconv.Itoa(p.crf()),
-			"-profile:v", "main", "-x265-params", "log-level=error"}
+			"-profile:v", profile, "-x265-params", params}
 	default:
 		args = []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(p.crf()), "-profile:v", "high"}
 	}
 	if p.MaxKbps > 0 {
-		args = append(args, "-maxrate", strconv.Itoa(p.MaxKbps)+"k", "-bufsize", strconv.Itoa(2*p.MaxKbps)+"k")
+		args = append(args, "-maxrate", strconv.Itoa(p.MaxKbps)+"k", "-bufsize", strconv.Itoa(buffer)+"k")
 	}
 	return args
 }

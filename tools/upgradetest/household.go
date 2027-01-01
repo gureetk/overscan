@@ -1221,7 +1221,17 @@ func (h *household) probes(a *admin, base string) []probe {
 		}
 	}
 	if h.f.transcoding {
-		adminGet("transcode-profiles")
+		// By name, since a release can bring fixed profiles of its own
+		// (D206).
+		out = append(out, probe{"admin GET transcode-profiles by name", func() (any, error) {
+			var v struct{ Profiles []map[string]any }
+			err := a.call("GET", "transcode-profiles", nil, &v)
+			byName := map[string]any{}
+			for _, p := range v.Profiles {
+				byName[fmt.Sprint(p["name"])] = p
+			}
+			return byName, err
+		}})
 	}
 	if h.f.packs {
 		adminGet("logo-packs")
