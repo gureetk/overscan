@@ -190,6 +190,7 @@ func New(cfg config.Config, log *slog.Logger, version string, svc Services) *Ser
 		a.UseFolders(svc.Library)
 		a.UseLists(svc.Library)
 		a.UseLookups(svc.Library)
+		a.UseAheads(svc.Library)
 	}
 	if cfg.DataDir != "" {
 		// Files uploaded on the Sources, Guides and Logos pages (D156, D159,

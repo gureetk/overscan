@@ -409,6 +409,9 @@ func (s *Store) UpdateSource(ctx context.Context, id int64, settings source.Sett
 			"UPDATE library_reads SET read_at = NULL, read_error = '' WHERE source_id = ?", id); err != nil {
 			return fail(err)
 		}
+		if err := forgetPages(ctx, tx, "c.source_id = ?1", id); err != nil {
+			return fail(err)
+		}
 	}
 	if numbers != settings.Numbers {
 		if err := numberEverywhere(ctx, tx, id); err != nil {

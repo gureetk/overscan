@@ -302,6 +302,9 @@ type apiSource struct {
 	// Posters is how far the lookup of its posters is (D183); nil while it
 	// is off.
 	Posters *apiPosters `json:"posters"`
+	// Ahead is how far reading a portal's categories that are picked for
+	// players is (D204); nil if none is.
+	Ahead *apiAhead `json:"ahead"`
 	// Categories says what the source brings of each kind of category that
 	// it has, by kind: live, movies and series (D135); none for a folder.
 	Categories map[string]apiBrings `json:"categories"`
@@ -386,12 +389,13 @@ var addressNames = map[store.AddressState]string{
 	store.AddressSaved: "saved", store.AddressMissing: "missing", store.AddressLocked: "locked",
 }
 
-func sourceBody(s store.Source, reads libraryReads, brings map[int64][]bringSummary, posters map[int64]*posterLookup) apiSource {
+func sourceBody(s store.Source, reads libraryReads, brings map[int64][]bringSummary, posters map[int64]*posterLookup, aheads map[int64]*libraryAhead) apiSource {
 	out := apiSource{ID: s.ID, Name: s.Name, Type: s.Type, Host: s.Host, Address: addressNames[s.Address], Enabled: s.Enabled,
 		MaxConnections: s.MaxConnections, RefreshSeconds: int64(s.Refresh / time.Second), UserAgent: s.UserAgent,
 		Numbers: s.Numbers, CatchupZone: s.CatchupZone, NewCategoriesHidden: s.NewCategoriesHidden, GuideLogos: s.GuideLogos,
 		PosterLookup: s.PosterLookup,
 		Posters:      postersBody(posters[s.ID]),
+		Ahead:        aheadBody(aheads[s.ID]),
 		PublicOnly:   s.PublicOnly,
 		ShortName:    s.ShortName,
 		Channels:     s.Channels,
@@ -454,9 +458,13 @@ func (a *Admin) apiSources(w http.ResponseWriter, r *http.Request, _ store.Admin
 	if a.editAnswer(w, err) {
 		return
 	}
+	aheads, err := a.libraryAheads(r.Context(), srcs)
+	if a.editAnswer(w, err) {
+		return
+	}
 	out := make([]apiSource, len(srcs))
 	for i, s := range srcs {
-		out[i] = sourceBody(s, reads, brings, posters)
+		out[i] = sourceBody(s, reads, brings, posters, aheads)
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Sources []apiSource `json:"sources"`
@@ -481,7 +489,11 @@ func (a *Admin) writeSource(w http.ResponseWriter, r *http.Request, status int, 
 	if a.editAnswer(w, err) {
 		return
 	}
-	writeJSON(w, status, sourceBody(src, reads, brings, posters))
+	aheads, err := a.libraryAheads(r.Context(), []store.Source{src})
+	if a.editAnswer(w, err) {
+		return
+	}
+	writeJSON(w, status, sourceBody(src, reads, brings, posters, aheads))
 }
 
 // apiSourceChange is the body of a request that adds or changes a source.

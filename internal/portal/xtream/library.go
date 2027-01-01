@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"overscan.gureet.ca/internal/artwork"
@@ -19,28 +20,40 @@ import (
 
 // Films and series: the library's lists, read when a player first asks for
 // them as when a box does (D63), and a title's details when a player opens
-// it. A Stalker portal's categories are read a page at a time as a box
-// browses them (D77); a list of every film at once would read every page,
-// which looks like a crawl to a provider, so they are left out.
+// it. A Stalker portal gives its lists 14 titles at a time, so a player gets
+// of it the categories that the administrator picked for players, which are
+// read in the background, and what was read of them so far (D204). No call
+// of a player's reads a page: one for every film would read them all at
+// once, which looks like a crawl to a provider.
 
 // defaultContainer is the extension of a file whose source gives none.
 const defaultContainer = "mp4"
 
 // shelves are the categories of films or of series that an account's
-// players see: their IDs by name, and those of portals, left out.
+// players see: their IDs by name, and those of portals, each of which is a
+// category of its own (D77), by their shelves.
 type shelves struct {
 	list   []category
 	byName map[string]string
-	portal map[int64]bool
+	portal map[int64]string
 }
 
-// of returns the ID of a title's category, "" if it has none, and whether
-// it is a portal's.
-func (s shelves) of(t store.TitleListing) (string, bool) {
-	if s.portal[t.CategoryID] {
-		return "", true
+// of returns the IDs of a title's categories, none if it has none: one, or
+// those of a portal's that list it. ok is false for a portal's title in no
+// category that the players get.
+func (s shelves) of(t store.TitleListing) (ids []string, ok bool) {
+	if t.Portal {
+		for _, c := range t.PortalCategories {
+			if id, ok := s.portal[c]; ok {
+				ids = append(ids, id)
+			}
+		}
+		return ids, len(ids) > 0
 	}
-	return s.byName[t.Shelf], false
+	if id := s.byName[t.Shelf]; id != "" {
+		ids = append(ids, id)
+	}
+	return ids, true
 }
 
 // ready reads the library's state for a kind, starting the reads that are
@@ -49,16 +62,14 @@ func (s shelves) of(t store.TitleListing) (string, bool) {
 // nothing to list.
 func (o *Output) ready(ctx context.Context, acct store.Account, kind string) (shelves, bool, error) {
 	return o.shelves(ctx, acct, kind, func() (library.State, error) {
-		return o.library.WantNew(ctx, kind, o.waits.list, func(src store.Source) bool {
-			return src.Type != source.TypeStalker && acct.Sources.Uses(src.ID) // portals' titles are left out
-		})
+		return o.library.WantNew(ctx, kind, o.waits.list, func(src store.Source) bool { return acct.Sources.Uses(src.ID) })
 	})
 }
 
 // shelves returns the shelves of a kind that the account's players see, once
 // want finds something to browse.
 func (o *Output) shelves(ctx context.Context, acct store.Account, kind string, want func() (library.State, error)) (shelves, bool, error) {
-	out := shelves{list: []category{}, byName: map[string]string{}, portal: map[int64]bool{}}
+	out := shelves{list: []category{}, byName: map[string]string{}, portal: map[int64]string{}}
 	if o.library == nil {
 		return out, false, nil
 	}
@@ -66,21 +77,21 @@ func (o *Output) shelves(ctx context.Context, acct store.Account, kind string, w
 	if err != nil || !state.Ready() {
 		return out, false, err
 	}
-	all, err := o.store.Shelves(ctx, kind, acct.Sources)
+	all, err := o.store.PlayerShelves(ctx, kind, acct.Sources)
 	if err != nil {
 		return out, false, err
 	}
 	for _, s := range all {
-		switch {
-		case s.Portal:
-			out.portal[s.ID] = true
-		case s.Locked && acct.PINHash != "":
-			// Its titles are left out with the other locked ones.
-		default:
-			id := strconv.FormatInt(s.ID, 10)
-			out.byName[s.Name] = id
-			out.list = append(out.list, category{ID: id, Name: s.Name})
+		if s.Locked && acct.PINHash != "" {
+			continue // its titles are left out with the other locked ones
 		}
+		id := strconv.FormatInt(s.ID, 10)
+		if s.Portal {
+			out.portal[s.ID] = id
+		} else {
+			out.byName[s.Name] = id
+		}
+		out.list = append(out.list, category{ID: id, Name: s.Name})
 	}
 	return out, true, nil
 }
@@ -198,12 +209,16 @@ func hhmmss(seconds int) string {
 }
 
 // categoryOf is a title's category_id and category_ids.
-func categoryOf(id string) (*string, []int64) {
-	if id == "" {
-		return nil, []int64{}
+func categoryOf(ids []string) (*string, []int64) {
+	out := []int64{}
+	for _, id := range ids {
+		n, _ := strconv.ParseInt(id, 10, 64)
+		out = append(out, n)
 	}
-	n, _ := strconv.ParseInt(id, 10, 64)
-	return &id, []int64{n}
+	if len(ids) == 0 {
+		return nil, out
+	}
+	return &ids[0], out
 }
 
 // film is a film as get_vod_streams lists it (notes, section 7).
@@ -258,7 +273,7 @@ type series struct {
 }
 
 // filmOf turns a film in a list into its Xtream shape.
-func filmOf(base string, t store.TitleListing, categoryID string) film {
+func filmOf(base string, t store.TitleListing, categories []string) film {
 	d := detailsOf(t.TitleRow, t.Summary, t.Details)
 	f := film{Name: t.Name, Title: t.Name, Year: year(d.year), StreamType: "movie", StreamID: t.ID,
 		StreamIcon: picture(base, artwork.LargePosterKind, t.ID, d.poster), Rating: rating10(d.rating),
@@ -267,12 +282,12 @@ func filmOf(base string, t store.TitleListing, categoryID string) film {
 	if d.runtime > 0 {
 		f.EpisodeRunTime = strconv.Itoa(d.runtime)
 	}
-	f.CategoryID, f.CategoryIDs = categoryOf(categoryID)
+	f.CategoryID, f.CategoryIDs = categoryOf(categories)
 	return f
 }
 
 // seriesOf turns a series into its Xtream shape.
-func seriesOf(base string, t store.TitleListing, categoryID string) series {
+func seriesOf(base string, t store.TitleListing, categories []string) series {
 	d := detailsOf(t.TitleRow, t.Summary, t.Details)
 	s := series{Name: t.Name, Title: t.Name, Year: year(d.year), StreamType: "series", SeriesID: t.ID,
 		Cover: picture(base, artwork.LargePosterKind, t.ID, d.poster), Plot: d.plot, Cast: d.cast, Director: d.director,
@@ -282,14 +297,14 @@ func seriesOf(base string, t store.TitleListing, categoryID string) series {
 	if d.runtime > 0 {
 		s.EpisodeRunTime = strconv.Itoa(d.runtime)
 	}
-	s.CategoryID, s.CategoryIDs = categoryOf(categoryID)
+	s.CategoryID, s.CategoryIDs = categoryOf(categories)
 	return s
 }
 
 // films answers get_vod_streams, of every film or of one category's.
 func (o *Output) films(w http.ResponseWriter, r *http.Request, acct store.Account) {
-	o.titles(w, r, acct, store.KindMovie, func(base string, t store.TitleListing, num int, categoryID string) any {
-		f := filmOf(base, t, categoryID)
+	o.titles(w, r, acct, store.KindMovie, func(base string, t store.TitleListing, num int, categories []string) any {
+		f := filmOf(base, t, categories)
 		f.Num = num
 		return f
 	})
@@ -297,8 +312,8 @@ func (o *Output) films(w http.ResponseWriter, r *http.Request, acct store.Accoun
 
 // seriesList answers get_series, of every series or of one category's.
 func (o *Output) seriesList(w http.ResponseWriter, r *http.Request, acct store.Account) {
-	o.titles(w, r, acct, store.KindSeries, func(base string, t store.TitleListing, num int, categoryID string) any {
-		s := seriesOf(base, t, categoryID)
+	o.titles(w, r, acct, store.KindSeries, func(base string, t store.TitleListing, num int, categories []string) any {
+		s := seriesOf(base, t, categories)
 		s.Num = num
 		return s
 	})
@@ -309,7 +324,7 @@ func (o *Output) seriesList(w http.ResponseWriter, r *http.Request, acct store.A
 // category_id, only that category's; without the locked ones once the
 // account has a parental PIN, since a player cannot ask for it (D85).
 func (o *Output) titles(w http.ResponseWriter, r *http.Request, acct store.Account, kind string,
-	shape func(base string, t store.TitleListing, num int, categoryID string) any) {
+	shape func(base string, t store.TitleListing, num int, categories []string) any) {
 	ctx := r.Context()
 	s, ok, err := o.ready(ctx, acct, kind)
 	if err != nil {
@@ -348,15 +363,19 @@ func (o *Output) titles(w http.ResponseWriter, r *http.Request, acct store.Accou
 		if !begun {
 			begin()
 		}
-		id, isPortal := s.of(t)
-		if isPortal {
+		ids, ok := s.of(t)
+		if !ok {
 			return nil
+		}
+		// The category asked for is the one that it is in, first of all.
+		if i := slices.Index(ids, r.Form.Get("category_id")); i > 0 {
+			ids[0], ids[i] = ids[i], ids[0]
 		}
 		if num > 0 {
 			_, _ = w.Write([]byte(","))
 		}
 		num++
-		if enc.Encode(shape(base, t, num, id)) != nil {
+		if enc.Encode(shape(base, t, num, ids)) != nil {
 			return gone
 		}
 		return nil
@@ -417,15 +436,21 @@ func (o *Output) open(ctx context.Context, acct store.Account, idText, kind stri
 	return opened, err
 }
 
-// categoryID returns the category_id of an opened title, "" if it has none
-// or it is on a shelf that the account's players do not see.
-func (o *Output) categoryID(ctx context.Context, acct store.Account, t store.Title) string {
+// categoriesOf returns the IDs of an opened title's categories, none if it
+// has none or is on no shelf that the account's players see.
+func (o *Output) categoriesOf(ctx context.Context, acct store.Account, t store.Title) []string {
 	s, _, err := o.shelves(ctx, acct, t.Kind, func() (library.State, error) { return o.library.Want(ctx, t.Kind, 0) })
 	if err != nil {
-		return ""
+		return nil
 	}
-	id, _ := s.of(store.TitleListing{Shelf: t.Shelf, CategoryID: t.CategoryID})
-	return id
+	l := store.TitleListing{Shelf: t.Shelf, CategoryID: t.CategoryID, Portal: t.SourceType == source.TypeStalker}
+	if l.Portal {
+		if l.PortalCategories, err = o.store.PortalCategoriesOf(ctx, t.ID); err != nil {
+			return nil
+		}
+	}
+	ids, _ := s.of(l)
+	return ids
 }
 
 // filmInfo answers get_vod_info: a film's details, read from its source as
@@ -449,7 +474,10 @@ func (o *Output) filmInfo(w http.ResponseWriter, r *http.Request, acct store.Acc
 	if duration == 0 && d.runtime > 0 {
 		duration = d.runtime * 60
 	}
-	category := o.categoryID(ctx, acct, t)
+	category := ""
+	if ids := o.categoriesOf(ctx, acct, t); len(ids) > 0 {
+		category = ids[0]
+	}
 	writeJSON(w, map[string]any{
 		"info": map[string]any{
 			"name":          t.Name,
@@ -529,7 +557,7 @@ func (o *Output) seriesInfo(w http.ResponseWriter, r *http.Request, acct store.A
 	t := opened.Title
 	listing := store.TitleListing{TitleRow: t.TitleRow, Shelf: t.Shelf, CategoryID: t.CategoryID, Summary: t.Summary,
 		Details: t.Details}
-	info := seriesOf(base, listing, o.categoryID(ctx, acct, t))
+	info := seriesOf(base, listing, o.categoriesOf(ctx, acct, t))
 	described := map[int]store.SeasonDetails{}
 	if t.Details != nil {
 		for _, s := range t.Details.Seasons {

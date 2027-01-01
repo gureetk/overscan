@@ -243,6 +243,9 @@ type sourceRow struct {
 	// Posters is how far the lookup of its posters is (D183); nil while it
 	// is off.
 	Posters *posterLookup
+	// Ahead is how far reading a portal's categories that are picked for
+	// players is (D204); nil if none is.
+	Ahead *libraryAhead
 }
 
 // FilmsLine says what the reads of the source's films did.
@@ -521,6 +524,9 @@ func (d sourcePage) libraryRow(row *bringRow, b bringSummary) {
 	case d.IsStalker():
 		// A portal's are read a page at a time as boxes browse them (D77).
 		row.Text, row.Note = count(read.Titles)+" read so far", "A page at a time, as TVs browse them."
+		if d.Ahead != nil {
+			row.Note = "A page at a time, as TVs browse them, and in the background for TV apps."
+		}
 	default:
 		row.Text = takenText(read.Titles, b)
 	}
@@ -796,6 +802,9 @@ func (a *Admin) sourcePage(ctx context.Context, id int64) (sourcePage, error) {
 	}
 	d.Brings = brings[id]
 	if d.Posters, err = a.posterLookupOf(ctx, d.Source); err != nil {
+		return d, err
+	}
+	if d.Ahead, err = a.libraryAheadOf(ctx, d.Source); err != nil {
 		return d, err
 	}
 	if d.LibraryOnly() {

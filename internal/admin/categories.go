@@ -22,6 +22,9 @@ import (
 // before, or only those ticked. Saving reads the source again, so that what
 // it brings changes at once; the API's PUT only saves, and
 // sources/{id}/categories/{kind}/read reads.
+//
+// Of a Stalker portal's films and series, the same page picks those that
+// players get (D204, ahead.go).
 
 // Lists reads the sources' films and series; the library does.
 type Lists interface {
@@ -143,6 +146,12 @@ type apiCategory struct {
 	Items    *int   `json:"items"`
 	Ticked   bool   `json:"ticked"`
 	ListedAt string `json:"listed_at"`
+	// Ahead says that a portal's is picked for players (D204), Titles is how
+	// many titles the portal says it holds, null if not known, and Read how
+	// many of them Overscan has.
+	Ahead  bool `json:"ahead"`
+	Titles *int `json:"titles"`
+	Read   int  `json:"read"`
 }
 
 // apiCategories is what a source brings of a kind of category.
@@ -185,6 +194,13 @@ func (a *Admin) categoriesOf(ctx context.Context, src store.Source, k categoryKi
 		if c.Items >= 0 {
 			items := c.Items
 			ac.Items = &items
+		}
+		if picksAhead(src, k) {
+			ac.Ahead, ac.Read = c.Ahead, c.Read
+			if c.Titles >= 0 {
+				titles := c.Titles
+				ac.Titles = &titles
+			}
 		}
 		out.Categories = append(out.Categories, ac)
 	}
@@ -236,6 +252,8 @@ type apiCategoriesChange struct {
 	OnlyTicked *bool           `json:"only_ticked"`
 	TickNew    *bool           `json:"tick_new"`
 	Ticked     map[string]bool `json:"ticked"`
+	// Ahead picks categories of a portal for players (D204).
+	Ahead map[string]bool `json:"ahead"`
 }
 
 func (a *Admin) apiSetCategories(w http.ResponseWriter, r *http.Request, _ store.AdminSession) {
@@ -263,6 +281,11 @@ func (a *Admin) apiSetCategories(w http.ResponseWriter, r *http.Request, _ store
 // the ticked ones. Whether to tick what it adds later changes nothing
 // until it adds a category.
 func (a *Admin) changeCategories(ctx context.Context, src store.Source, k categoryKind, c apiCategoriesChange) (bool, error) {
+	if len(c.Ahead) > 0 {
+		if err := a.pickAhead(ctx, src, k, c.Ahead); err != nil {
+			return false, err
+		}
+	}
 	now := a.now()
 	choice, err := a.store.CategoryChoice(ctx, src.ID, k.Kind)
 	if err != nil {
@@ -396,6 +419,22 @@ type categoriesData struct {
 	Pending    bool
 	More       bool // more categories than the page shows
 	Now        time.Time
+	// Picks says that the page picks the categories for players, of those in
+	// Pickable, which the source brings; Picked counts the picked ones, and
+	// PickedTitles the titles of those whose number is known.
+	Picks        bool
+	Pickable     []categoryRow
+	Picked       int
+	PickedTitles int
+}
+
+// PickedText says what is picked for players, and what it comes to.
+func (d categoriesData) PickedText() string {
+	text := fmt.Sprintf("%s of %s picked", count(d.Picked), count(len(d.Pickable)))
+	if d.PickedTitles > 0 {
+		text += fmt.Sprintf(": %s %s, %s to read whole", count(d.PickedTitles), plural(d.PickedTitles, "title"), toGo(readTime(d.PickedTitles)))
+	}
+	return text
 }
 
 // URL is the page's address for a kind of category.
@@ -450,6 +489,11 @@ func (a *Admin) showCategories(w http.ResponseWriter, r *http.Request, s store.A
 	if !ok {
 		k = kinds[0]
 	}
+	if v.Error == "" && v.Notice == "" {
+		if v.Error, err = a.firstPortalList(ctx, src, k); err != nil {
+			a.log.Error("cannot read a portal's categories for their page", "error", err)
+		}
+	}
 	data, err := a.categoriesData(ctx, src, k)
 	if err != nil {
 		a.log.Error("cannot show a source's categories", "error", err)
@@ -485,12 +529,24 @@ func (a *Admin) categoriesData(ctx context.Context, src store.Source, k category
 			data.Ticked = b.Ticked
 		}
 	}
+	if data.Picks = picksAhead(src, k); data.Picks {
+		if data.Source.Ahead, err = a.libraryAheadOf(ctx, src); err != nil {
+			return data, err
+		}
+	}
 	data.Known = !data.More // the sums below are of those on the page
 	for _, c := range cats {
 		row := categoryRow{SourceCategory: c, Kind: k, Stale: c.ListedAt.Before(data.LastRead)}
 		data.Categories = append(data.Categories, row)
 		if row.Stale {
 			continue
+		}
+		if data.Picks && (c.Ticked || !data.Choice.OnlyTicked) {
+			data.Pickable = append(data.Pickable, row)
+			if row.Ahead {
+				data.Picked++
+				data.PickedTitles += max(0, row.Titles)
+			}
 		}
 		if c.Items < 0 {
 			data.Known = false
