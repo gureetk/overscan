@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"overscan.gureet.ca/internal/catalog"
 	"overscan.gureet.ca/internal/library"
 	"overscan.gureet.ca/internal/source"
 	"overscan.gureet.ca/internal/store"
@@ -105,6 +106,19 @@ type bringSummary struct {
 	// Items how many channels or titles that read listed in every one, -1
 	// if it did not say.
 	In, Items int
+	// Brought is Items for the categories that the source brings, and Most
+	// how many of those Overscan keeps (D205).
+	Brought, Most int
+}
+
+// Over returns how many channels or titles of the categories that the source
+// brings are left out because they are past the most that Overscan keeps of
+// one source, n being how many it has.
+func (b bringSummary) Over(n int) int {
+	if b.Most == 0 || n < b.Most {
+		return 0
+	}
+	return max(0, b.Brought-n)
 }
 
 // sourceBrings returns what each source brings, by source, for the kinds
@@ -122,9 +136,13 @@ func (a *Admin) sourceBrings(ctx context.Context, srcs []store.Source) (map[int6
 	for _, src := range srcs {
 		for _, k := range sourceKinds(src) {
 			n := counts[src.ID][k.Kind]
-			b := bringSummary{Kind: k, OnlyTicked: choices[src.ID][k.Kind].OnlyTicked, Listed: n.Listed, Ticked: n.Ticked, In: n.Now, Items: n.Items}
+			b := bringSummary{Kind: k, OnlyTicked: choices[src.ID][k.Kind].OnlyTicked, Listed: n.Listed, Ticked: n.Ticked, In: n.Now, Items: n.Items,
+				Brought: n.Items, Most: library.MaxTitles}
+			if k.Kind == store.KindLive {
+				b.Most = catalog.MaxChannels
+			}
 			if b.OnlyTicked {
-				b.In = n.NowTicked
+				b.In, b.Brought = n.NowTicked, n.ItemsTicked
 			}
 			out[src.ID] = append(out[src.ID], b)
 		}

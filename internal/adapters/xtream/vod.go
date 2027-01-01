@@ -24,7 +24,7 @@ import (
 // arrives. A title's details, and a series' episodes, come from a call of
 // their own, which Overscan makes only when a device opens the title (D63).
 
-// DefaultMaxListBytes is the most that a list of films or series may hold,
+// DefaultMaxListBytes is the most that a list of channels, films or series may hold,
 // unless a client sets another limit.
 const DefaultMaxListBytes = 512 << 20
 

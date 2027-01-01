@@ -47,10 +47,15 @@ import (
 const (
 	maxPlaylistBytes = 256 << 20
 	fetchTimeout     = 5 * time.Minute
-	maxChannels      = 50_000
-	maxTextLen       = 200  // bytes of a name, group or guide ID
-	maxURLLen        = 4096 // bytes of a stream or logo address
-	maxArchiveDays   = 60
+	// MaxChannels is the most channels that Overscan keeps of one source:
+	// the first that it lists, of the categories that it brings (D205).
+	MaxChannels = 200_000
+	// maxListed is the most channels that a read goes through. A source
+	// that lists more is taken for one that never ends, and is not read.
+	maxListed      = 1_000_000
+	maxTextLen     = 200  // bytes of a name, group or guide ID
+	maxURLLen      = 4096 // bytes of a stream or logo address
+	maxArchiveDays = 60
 )
 
 // Refresher reads sources and stores their catalogs. It reads the sources
@@ -89,28 +94,30 @@ type Refresher struct {
 	mayBeEmpty string
 
 	// Overridden by tests.
-	maxBytes   int64
-	firstRetry time.Duration
+	maxBytes    int64
+	maxChannels int
+	firstRetry  time.Duration
 }
 
 // NewRefresher returns a refresher that stores catalogs in st. It fetches
 // playlists as Overscan/version unless a source names another user agent.
 func NewRefresher(st *store.Store, log *slog.Logger, version string) *Refresher {
 	return &Refresher{
-		store:      st,
-		log:        log,
-		client:     redirects.Client(&http.Client{Timeout: fetchTimeout}),
-		userAgent:  "Overscan/" + version,
-		now:        time.Now,
-		guide:      guide.New(st, log, version),
-		stalker:    stalker.NewPool(nil),
-		reload:     make(chan struct{}, 1),
-		locks:      map[int64]*sync.Mutex{},
-		guides:     map[int64]*sync.Mutex{},
-		reading:    map[int64]bool{},
-		woken:      map[int64]chan struct{}{},
-		maxBytes:   maxPlaylistBytes,
-		firstRetry: time.Minute,
+		store:       st,
+		log:         log,
+		client:      redirects.Client(&http.Client{Timeout: fetchTimeout}),
+		userAgent:   "Overscan/" + version,
+		now:         time.Now,
+		guide:       guide.New(st, log, version),
+		stalker:     stalker.NewPool(nil),
+		reload:      make(chan struct{}, 1),
+		locks:       map[int64]*sync.Mutex{},
+		guides:      map[int64]*sync.Mutex{},
+		reading:     map[int64]bool{},
+		woken:       map[int64]chan struct{}{},
+		maxBytes:    maxPlaylistBytes,
+		maxChannels: MaxChannels,
+		firstRetry:  time.Minute,
 	}
 }
 
@@ -451,7 +458,7 @@ func (r *Refresher) ReadGuideNow(ctx context.Context, id int64) (guide.Result, e
 
 // Tested is what a test of a source found.
 type Tested struct {
-	Channels int // the channels it lists
+	Channels int // the channels it lists, those past MaxChannels included
 	Skipped  int // entries left out: movies, series and IDs or addresses that cannot play
 	// Account is what an Xtream server or a Stalker portal says about the
 	// account, nil for other sources and when the server did not say.
@@ -477,10 +484,10 @@ type Server struct {
 // work.
 func (r *Refresher) Test(ctx context.Context, src source.Settings) (Tested, error) {
 	res, err := r.read(ctx, src, 0)
-	if err == nil && len(res.channels) == 0 && src.HasChannels() {
+	if err == nil && res.listed.Total() == 0 && src.HasChannels() {
 		err = noChannels(src, res.skipped)
 	}
-	return Tested{Channels: len(res.channels), Skipped: res.skipped, Account: res.account, Server: res.server,
+	return Tested{Channels: res.listed.Total(), Skipped: res.skipped, Account: res.account, Server: res.server,
 		Libraries: res.libraries, Folder: res.folder, Films: res.films, Series: res.series}, err
 }
 
@@ -526,14 +533,14 @@ func (r *Refresher) Refresh(ctx context.Context, src source.Settings, id int64) 
 	if err == nil && src.Type == source.TypeXtream {
 		err = r.adoptPlaylistKeys(ctx, src, id, res.channels)
 	}
-	if err == nil && len(res.channels) == 0 && src.HasChannels() {
+	if err == nil && res.listed.Total() == 0 && src.HasChannels() {
 		err = noChannels(src, res.skipped)
 	}
 	var changes store.CatalogChanges
 	if err == nil {
 		// For a source without channels, this retires those that it listed
 		// as another type.
-		changes, err = r.store.ApplyCatalog(ctx, id, res.channels, r.now())
+		changes, err = r.store.ApplyRead(ctx, id, res.channels, &res.listed, r.now())
 	}
 	if err == nil && src.Type != source.TypeXtream && src.Type != source.TypeStalker {
 		err = r.store.SetListedGuide(ctx, id, res.listedGuide)
@@ -565,6 +572,10 @@ func (r *Refresher) Refresh(ctx context.Context, src source.Settings, id int64) 
 	r.log.Info("source refreshed", "source", src.Name, "channels", changes.Added+changes.Updated,
 		"added", changes.Added, "missing", changes.Missing, "removed", changes.Purged,
 		"left_out", changes.LeftOut, "skipped", res.skipped, "took", r.now().Sub(start).Round(time.Millisecond))
+	if changes.Over > 0 {
+		r.log.Warn("a source lists more channels than Overscan keeps of one; the rest are left out until categories are",
+			"source", src.Name, "kept", len(res.channels), "over", changes.Over)
+	}
 	return changes, nil
 }
 
@@ -651,9 +662,10 @@ func xtreamStreamID(address, username, password string) (string, bool) {
 
 // readResult is what reading a source found.
 type readResult struct {
-	channels []store.CatalogChannel
-	skipped  int             // entries left out: movies, series, and unusable addresses or IDs
-	account  *xtream.Account // what an Xtream server or a Stalker portal says about the account
+	channels []store.CatalogChannel // those kept
+	listed   store.Tally            // every channel that it lists, by category
+	skipped  int                    // entries left out: movies, series, and unusable addresses or IDs
+	account  *xtream.Account        // what an Xtream server or a Stalker portal says about the account
 	// listedGuide is the guide's address that a playlist names, "" if none.
 	listedGuide string
 	// server is what a media server says about itself, and libraries the
@@ -670,7 +682,7 @@ type readResult struct {
 func (r *Refresher) read(ctx context.Context, src source.Settings, id int64) (readResult, error) {
 	switch src.Type {
 	case source.TypeXtream:
-		return r.readXtream(ctx, src)
+		return r.readXtream(ctx, src, id)
 	case source.TypeStalker:
 		ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 		defer cancel()
@@ -682,61 +694,129 @@ func (r *Refresher) read(ctx context.Context, src source.Settings, id int64) (re
 	case source.TypeFolder:
 		return r.readFolder(ctx, src)
 	}
+	return r.readPlaylist(ctx, src, id)
+}
+
+// readPlaylist reads an M3U source.
+func (r *Refresher) readPlaylist(ctx context.Context, src source.Settings, id int64) (readResult, error) {
+	list, err := r.newListing(ctx, id)
+	if err != nil {
+		return readResult{}, err
+	}
 	body, err := r.open(ctx, src)
 	if err != nil {
 		return readResult{}, err
 	}
 	defer body.Close()
 
-	var entries []m3u.Entry
 	skipped := 0
 	header, err := m3u.Parse(body, func(e m3u.Entry) error {
 		if !usableStream(e.URL) || isMovieOrSeries(e.URL) {
 			skipped++
 			return nil
 		}
-		if len(entries) == maxChannels {
-			return fmt.Errorf("the playlist lists more than %d channels", maxChannels)
+		name := e.Title
+		if strings.TrimSpace(name) == "" {
+			name = e.Attrs["tvg-name"]
 		}
-		entries = append(entries, e)
-		return nil
+		return list.add(clean(e.Group), keyFields{id: e.Attrs["tvg-id"], name: name, group: e.Group},
+			func(i int) store.CatalogChannel { return channel(e, i) })
 	})
 	if err != nil {
 		return readResult{}, err
 	}
 	if n := header.TooLong; n > 0 {
-		if len(entries) == 0 {
+		if list.tally.Total() == 0 {
 			return readResult{}, fmt.Errorf("the playlist's entries have lines longer than %d KiB", m3u.MaxLineLen>>10)
 		}
 		r.log.Warn("entries of a playlist are left out: their lines are too long", "source", src.Name, "entries", n, "longest_kib", m3u.MaxLineLen>>10)
 		skipped += n
 	}
-	fields := make([]keyFields, len(entries))
-	for i, e := range entries {
-		name := e.Title
-		if strings.TrimSpace(name) == "" {
-			name = e.Attrs["tvg-name"]
-		}
-		fields[i] = keyFields{id: e.Attrs["tvg-id"], name: name, group: e.Group}
-	}
-	keys := identityKeys(fields)
-	channels := make([]store.CatalogChannel, len(entries))
-	for i, e := range entries {
-		channels[i] = channel(e, header.Attrs, keys[i], i)
-		if id := strings.TrimSpace(fields[i].id); id != "" {
-			if key := guideKeyPrefix + id; key == keys[i] {
-				channels[i].NameKey = store.NameKey(fields[i].name, fields[i].group)
+	list.keys(func(c *store.CatalogChannel, key string, f keyFields) {
+		c.IdentityKey = key
+		if id := strings.TrimSpace(f.id); id != "" {
+			if shared := guideKeyPrefix + id; shared == key {
+				c.NameKey = store.NameKey(f.name, f.group)
 			} else {
-				channels[i].SharedKey = key
+				c.SharedKey = shared
 			}
 		}
 		// A playlist from an Xtream server that this source was before
 		// finds its channels under their stream IDs.
-		if sid, ok := xtreamStreamID(e.URL, "", ""); ok {
-			channels[i].AltKey = xtreamKeyPrefix + sid
+		if sid, ok := xtreamStreamID(c.StreamURL, "", ""); ok {
+			c.AltKey = xtreamKeyPrefix + sid
+		}
+	})
+	return readResult{channels: list.kept, listed: list.tally, skipped: skipped, listedGuide: guide.ListedGuide(header.Attrs)}, nil
+}
+
+// listing gathers the channels that a source lists, as they come: it keeps
+// those of the categories that the source brings, up to a number of them,
+// and counts the others, so that a source with more than Overscan keeps
+// brings what fits rather than nothing (D205).
+type listing struct {
+	brings func(category string) bool
+	most   int // how many channels it keeps
+	kept   []store.CatalogChannel
+	tally  store.Tally
+	// fields are what the keys of the channels are made from, of those kept
+	// and of those in categories left out: a channel's key depends on the
+	// others with its name or its guide ID, and must not change when a
+	// category is ticked. at holds, by channel kept, its place in them.
+	fields []keyFields
+	at     []int
+	groups map[string]string // the names of groups in fields, each held once
+}
+
+// newListing starts the listing of the source stored under id, or for a test
+// of settings, 0, which brings every category.
+func (r *Refresher) newListing(ctx context.Context, id int64) (*listing, error) {
+	l := &listing{brings: func(string) bool { return true }, most: r.maxChannels, groups: map[string]string{}}
+	if id != 0 {
+		var err error
+		if l.brings, err = r.store.Brings(ctx, id, store.KindLive); err != nil {
+			return nil, err
 		}
 	}
-	return readResult{channels: channels, skipped: skipped, listedGuide: guide.ListedGuide(header.Attrs)}, nil
+	return l, nil
+}
+
+// add counts a channel of a category, and keeps what build makes of it if
+// there is a place for it. build gets the channel's place in the source's
+// list, from 0.
+func (l *listing) add(category string, f keyFields, build func(i int) store.CatalogChannel) error {
+	i := l.tally.Total()
+	if i == maxListed {
+		return fmt.Errorf("the source lists more than %d channels", maxListed)
+	}
+	l.tally.Count(category)
+	brought := l.brings(category)
+	if brought && len(l.kept) == l.most {
+		return nil
+	}
+	// Strings of their own, so that they do not hold the line or the
+	// answer that they are from.
+	group, ok := l.groups[f.group]
+	if !ok {
+		group = strings.Clone(f.group)
+		l.groups[group] = group
+	}
+	l.fields = append(l.fields, keyFields{id: strings.Clone(f.id), name: strings.Clone(f.name), group: group})
+	if brought {
+		l.at = append(l.at, len(l.fields)-1)
+		l.kept = append(l.kept, build(i))
+	}
+	return nil
+}
+
+// keys calls set with each channel kept, the key that a playlist gives it,
+// and what that is made from. It is called once, when the list has ended.
+func (l *listing) keys(set func(c *store.CatalogChannel, key string, f keyFields)) {
+	keys := identityKeys(l.fields)
+	for i, at := range l.at {
+		set(&l.kept[i], keys[at], l.fields[at])
+	}
+	l.fields, l.at, l.groups = nil, nil, nil
 }
 
 // readXtream reads an Xtream source through the API: the account, then the
@@ -745,10 +825,14 @@ func (r *Refresher) read(ctx context.Context, src source.Settings, id int64) (re
 // give it, so that a playlist source that becomes an Xtream source keeps its
 // channels. Its stream reference names the format that the account allows,
 // ts where it can.
-func (r *Refresher) readXtream(ctx context.Context, src source.Settings) (readResult, error) {
+func (r *Refresher) readXtream(ctx context.Context, src source.Settings, id int64) (readResult, error) {
 	c := xtream.New(src, r.client, r.userAgent)
 	c.MaxBytes = r.maxBytes
 	var res readResult
+	list, err := r.newListing(ctx, id)
+	if err != nil {
+		return res, err
+	}
 	account, err := c.Account(ctx)
 	var aerr *xtream.AccountError
 	if err == nil || errors.As(err, &aerr) {
@@ -761,59 +845,49 @@ func (r *Refresher) readXtream(ctx context.Context, src source.Settings) (readRe
 	if err != nil {
 		return res, fmt.Errorf("live categories: %w", err)
 	}
-	streams, skipped, err := c.LiveStreams(ctx)
-	if err != nil {
-		return res, fmt.Errorf("live channels: %w", err)
-	}
 	names := make(map[string]string, len(categories))
 	for _, cat := range categories {
 		names[cat.ID] = cat.Name
 	}
-	seen := make(map[int64]bool, len(streams))
-	kept := streams[:0]
-	for _, st := range streams {
+	format := account.Format()
+	seen := map[int64]bool{}
+	repeats := 0
+	skipped, err := c.LiveStreams(ctx, func(st xtream.Stream) error {
 		if seen[st.ID] {
-			skipped++
-			continue
+			repeats++
+			return nil
 		}
 		seen[st.ID] = true
-		if len(kept) == maxChannels {
-			return res, fmt.Errorf("the server lists more than %d channels", maxChannels)
-		}
-		kept = append(kept, st)
+		group := names[st.CategoryID]
+		return list.add(clean(group), keyFields{id: st.EPGChannelID, name: st.Name, group: group}, func(i int) store.CatalogChannel {
+			id := strconv.FormatInt(st.ID, 10)
+			ch := store.CatalogChannel{
+				IdentityKey: xtreamKeyPrefix + id,
+				Name:        clean(st.Name),
+				Category:    clean(group),
+				XMLTVID:     clean(st.EPGChannelID),
+				StreamURL:   "live/" + id + "." + format,
+				ArchiveDays: min(st.ArchiveDays, maxArchiveDays),
+				Logo:        logo(st.Icon),
+				Adult:       st.Adult,
+				// The Xtream notes take streams of this type for radio
+				// stations (section 3, D87).
+				Radio: st.Type == "radio_streams",
+			}
+			if ch.Name == "" {
+				ch.Name = "Channel " + strconv.Itoa(i+1)
+			}
+			if st.Num > 0 && st.Num < 100_000 {
+				ch.Number = int(st.Num)
+			}
+			return ch
+		})
+	})
+	if err != nil {
+		return res, fmt.Errorf("live channels: %w", err)
 	}
-	fields := make([]keyFields, len(kept))
-	for i, st := range kept {
-		fields[i] = keyFields{id: st.EPGChannelID, name: st.Name, group: names[st.CategoryID]}
-	}
-	alt := identityKeys(fields)
-	format := account.Format()
-	res.channels = make([]store.CatalogChannel, len(kept))
-	for i, st := range kept {
-		id := strconv.FormatInt(st.ID, 10)
-		ch := store.CatalogChannel{
-			IdentityKey: xtreamKeyPrefix + id,
-			AltKey:      alt[i],
-			Name:        clean(st.Name),
-			Category:    clean(names[st.CategoryID]),
-			XMLTVID:     clean(st.EPGChannelID),
-			StreamURL:   "live/" + id + "." + format,
-			ArchiveDays: min(st.ArchiveDays, maxArchiveDays),
-			Logo:        logo(st.Icon),
-			Adult:       st.Adult,
-			// The Xtream notes take streams of this type for radio
-			// stations (section 3, D87).
-			Radio: st.Type == "radio_streams",
-		}
-		if ch.Name == "" {
-			ch.Name = "Channel " + strconv.Itoa(i+1)
-		}
-		if st.Num > 0 && st.Num < 100_000 {
-			ch.Number = int(st.Num)
-		}
-		res.channels[i] = ch
-	}
-	res.skipped = skipped
+	list.keys(func(c *store.CatalogChannel, key string, _ keyFields) { c.AltKey = key })
+	res.channels, res.listed, res.skipped = list.kept, list.tally, skipped+repeats
 	return res, nil
 }
 
@@ -825,9 +899,12 @@ func (r *Refresher) readXtream(ctx context.Context, src source.Settings) (readRe
 // reads in the session that the source's streams share; a test (id 0)
 // signs in with a client of its own.
 func (r *Refresher) readStalker(ctx context.Context, src source.Settings, id int64) (readResult, error) {
+	list, err := r.newListing(ctx, id)
+	if err != nil {
+		return readResult{}, err
+	}
 	config := stalker.FromSettings(src)
 	var c *stalker.Client
-	var err error
 	if id == 0 {
 		c, err = r.stalker.NewClient(config)
 		if err == nil {
@@ -858,46 +935,39 @@ func (r *Refresher) readStalker(ctx context.Context, src source.Settings, id int
 	if err != nil {
 		return res, err
 	}
-	channels, skipped, err := c.Channels(ctx)
-	if err != nil {
-		return res, err
-	}
-	if len(channels) > maxChannels {
-		return res, fmt.Errorf("the portal lists more than %d channels", maxChannels)
-	}
 	names := make(map[string]string, len(genres))
 	censored := map[string]bool{}
 	for _, g := range genres {
 		names[g.ID] = g.Title
 		censored[g.ID] = g.Censored
 	}
-	fields := make([]keyFields, len(channels))
-	for i, ch := range channels {
-		fields[i] = keyFields{id: ch.XMLTVID, name: ch.Name, group: names[ch.GenreID]}
+	skipped, err := c.Channels(ctx, func(ch stalker.Channel) error {
+		group := names[ch.GenreID]
+		return list.add(clean(group), keyFields{id: ch.XMLTVID, name: ch.Name, group: group}, func(i int) store.CatalogChannel {
+			out := store.CatalogChannel{
+				IdentityKey: source.StalkerKeyPrefix + ch.ID,
+				Name:        clean(ch.Name),
+				Category:    clean(group),
+				XMLTVID:     clean(ch.XMLTVID),
+				StreamURL:   ch.Cmd,
+				ArchiveDays: min((ch.ArchiveHours+23)/24, maxArchiveDays),
+				Logo:        logo(ch.Logo),
+				Adult:       ch.Censored || censored[ch.GenreID],
+			}
+			if out.Name == "" {
+				out.Name = "Channel " + strconv.Itoa(i+1)
+			}
+			if ch.Number > 0 && ch.Number < 100_000 {
+				out.Number = ch.Number
+			}
+			return out
+		})
+	})
+	if err != nil {
+		return res, err
 	}
-	alt := identityKeys(fields)
-	res.channels = make([]store.CatalogChannel, len(channels))
-	for i, ch := range channels {
-		out := store.CatalogChannel{
-			IdentityKey: source.StalkerKeyPrefix + ch.ID,
-			AltKey:      alt[i],
-			Name:        clean(ch.Name),
-			Category:    clean(names[ch.GenreID]),
-			XMLTVID:     clean(ch.XMLTVID),
-			StreamURL:   ch.Cmd,
-			ArchiveDays: min((ch.ArchiveHours+23)/24, maxArchiveDays),
-			Logo:        logo(ch.Logo),
-			Adult:       ch.Censored || censored[ch.GenreID],
-		}
-		if out.Name == "" {
-			out.Name = "Channel " + strconv.Itoa(i+1)
-		}
-		if ch.Number > 0 && ch.Number < 100_000 {
-			out.Number = ch.Number
-		}
-		res.channels[i] = out
-	}
-	res.skipped = skipped
+	list.keys(func(c *store.CatalogChannel, key string, _ keyFields) { c.AltKey = key })
+	res.channels, res.listed, res.skipped = list.kept, list.tally, skipped
 	return res, nil
 }
 
@@ -1114,10 +1184,10 @@ func isMovieOrSeries(s string) bool {
 	return strings.Contains(p, "/movie/") || strings.Contains(p, "/series/")
 }
 
-// channel turns an entry into a catalog channel, with the playlist's
-// header attributes as defaults for its catch-up (D82). i is its place in
-// the playlist, for a fallback name.
-func channel(e m3u.Entry, header map[string]string, key string, i int) store.CatalogChannel {
+// channel turns an entry into a catalog channel without its keys, with the
+// playlist's header attributes as defaults for its catch-up (D82). i is its
+// place in the playlist, for a fallback name.
+func channel(e m3u.Entry, i int) store.CatalogChannel {
 	name := clean(e.Title)
 	if name == "" {
 		name = clean(e.Attrs["tvg-name"])
@@ -1126,11 +1196,10 @@ func channel(e m3u.Entry, header map[string]string, key string, i int) store.Cat
 		name = "Channel " + strconv.Itoa(i+1)
 	}
 	c := store.CatalogChannel{
-		IdentityKey: key,
-		Name:        name,
-		Category:    clean(e.Group),
-		XMLTVID:     clean(e.Attrs["tvg-id"]),
-		StreamURL:   e.URL,
+		Name:      name,
+		Category:  clean(e.Group),
+		XMLTVID:   clean(e.Attrs["tvg-id"]),
+		StreamURL: e.URL,
 		// radio="true" marks a radio station (playlist notes, D87).
 		Radio: strings.EqualFold(strings.TrimSpace(e.Attrs["radio"]), "true"),
 		Adult: playlistAdult(e.Attrs),
@@ -1139,7 +1208,7 @@ func channel(e m3u.Entry, header map[string]string, key string, i int) store.Cat
 		c.Number = n
 	}
 	c.Logo = logo(e.Attrs["tvg-logo"])
-	if days, archive, ok := catchup.FromPlaylist(e.Attrs, header, e.URL); ok {
+	if days, archive, ok := catchup.FromPlaylist(e.Attrs, e.Header, e.URL); ok {
 		c.ArchiveDays, c.Catchup = min(days, maxArchiveDays), archive
 	} else if days, err := strconv.Atoi(e.Attrs["catchup-days"]); err == nil && days > 0 {
 		// An archive that Overscan cannot play: its guide is kept as long.

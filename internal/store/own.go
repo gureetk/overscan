@@ -451,7 +451,7 @@ func (s *Store) applyOwnCatalog(ctx context.Context, tx *sql.Tx, at time.Time) e
 		channels[i] = CatalogChannel{IdentityKey: ownKey(c.ID), Name: c.Name, Number: c.Number, Logo: c.Logo,
 			Category: OwnCategory, StreamURL: ownKey(c.ID)}
 	}
-	if _, err := s.applyCatalog(ctx, tx, id, channels, at); err != nil {
+	if _, err := s.applyCatalog(ctx, tx, id, channels, liveTally(channels), at); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE sources SET refreshed_at = ?, refresh_error = '' WHERE id = ?", formatTime(at), id)

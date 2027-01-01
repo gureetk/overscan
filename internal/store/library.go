@@ -120,6 +120,10 @@ type LibraryChanges struct {
 	// LeftOut counts the titles that the source listed in categories that
 	// it does not bring (D135).
 	LeftOut int
+	// Over counts the titles of categories that it brings which the read
+	// listed and did not keep: those past the most that one source may
+	// bring (D205).
+	Over int
 }
 
 // checkKind returns an error unless kind is KindMovie or KindSeries.
@@ -140,6 +144,14 @@ func checkKind(kind string) error {
 // title's container and picture are kept when the list gives none.
 func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, categories []LibraryCategory,
 	titles []LibraryTitle, at time.Time) (LibraryChanges, error) {
+	return s.ApplyLibraryRead(ctx, sourceID, kind, categories, titles, libraryTally(categories, titles), at)
+}
+
+// ApplyLibraryRead is ApplyLibrary for a read that kept only some of the
+// titles that it listed: listed counts them all, each once, by their
+// categories, and those without one that the read listed under "".
+func (s *Store) ApplyLibraryRead(ctx context.Context, sourceID int64, kind string, categories []LibraryCategory,
+	titles []LibraryTitle, listing *Tally, at time.Time) (LibraryChanges, error) {
 	var ch LibraryChanges
 	fail := func(err error) (LibraryChanges, error) {
 		return LibraryChanges{}, fmt.Errorf("store: %s library of source %d: %w", kind, sourceID, err)
@@ -154,14 +166,9 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 	defer tx.Rollback()
 	when := formatTime(at)
 
-	found := libraryCategories(categories, titles)
-	brings, err := bringCategories(ctx, tx, sourceID, kind, found, at)
+	brings, err := bringCategories(ctx, tx, sourceID, kind, listing.listed, at)
 	if err != nil {
 		return fail(err)
-	}
-	known := map[string]bool{}
-	for _, c := range found {
-		known[c.key] = true
 	}
 	keptCategories := make([]LibraryCategory, 0, len(categories))
 	for _, c := range categories {
@@ -178,16 +185,17 @@ func (s *Store) ApplyLibrary(ctx context.Context, sourceID int64, kind string, c
 		}
 		first[t.Key] = true
 		key := t.Category
-		if !known[key] {
+		if !listing.Has(key) {
 			key = ""
 		}
 		if brings(key) {
 			keptTitles = append(keptTitles, t)
-		} else {
-			ch.LeftOut++
 		}
 	}
 	categories, titles = keptCategories, keptTitles
+	brought := listing.brought(brings)
+	ch.LeftOut = listing.Total() - brought
+	ch.Over = max(0, brought-len(titles))
 
 	var gen int64
 	if err := tx.QueryRowContext(ctx, `
@@ -356,39 +364,27 @@ func idsByKey(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[s
 	return ids, rows.Err()
 }
 
-// libraryCategories returns the categories that a read of films or of
-// series listed, in order, with how many of its titles each holds; titles
-// without a category, or in one that the read did not list, are in the one
-// whose key is "".
-func libraryCategories(categories []LibraryCategory, titles []LibraryTitle) []listedCategory {
-	at := map[string]int{}
-	var out []listedCategory
+// libraryTally counts the titles that a read of films or of series listed,
+// each once, by the categories that it listed; those without a category, or
+// in one that the read did not list, are in the one whose key is "".
+func libraryTally(categories []LibraryCategory, titles []LibraryTitle) *Tally {
+	out := &Tally{}
 	for _, c := range categories {
-		if c.Key == "" || c.Name == "" {
-			continue
+		if c.Key != "" && c.Name != "" {
+			out.Category(c.Key, c.Name)
 		}
-		if _, ok := at[c.Key]; ok {
-			continue
-		}
-		at[c.Key] = len(out)
-		out = append(out, listedCategory{key: c.Key, name: c.Name})
 	}
-	none := -1
 	seen := map[string]bool{}
 	for _, t := range titles {
 		if t.Key == "" || t.Name == "" || seen[t.Key] {
 			continue // as ApplyLibrary leaves them out
 		}
 		seen[t.Key] = true
-		i, ok := at[t.Category]
-		if !ok {
-			if none < 0 {
-				none = len(out)
-				out = append(out, listedCategory{})
-			}
-			i = none
+		key := t.Category
+		if !out.Has(key) {
+			key = ""
 		}
-		out[i].items++
+		out.Count(key)
 	}
 	return out
 }

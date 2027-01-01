@@ -91,6 +91,19 @@ The *Soak* workflow runs it with a guide of the household's own of 20,000 channe
 
 The budgets are the plan's, in its section 15: under about 60 MB of memory idle, under about 150 MB with a large catalogue, and a few percent of one core for a few streams.
 
+**At the most that one source brings** (D205), in December 2026, on a cloud machine with four cores: short runs with `-channels 200000 -guide 4 -idle-mb 0 -peak-mb 0`, which is over the budgets on purpose, and a read of made-up sources of each kind.
+
+| Measure | 50,000 channels | 200,000 channels |
+| --- | --- | --- |
+| A source's first read: a playlist, an Xtream server, a Stalker portal | 1.4 s, 1.5 s, 1.9 s | 5.7 s, 6.3 s, 7.9 s |
+| Resident memory at the peak while reading | 121 MB | 307 to 330 MB |
+| Resident memory, idle with them loaded | 53 MB | 61 MB |
+| Resident memory at the peak, with a box that loads every channel, the admin's pages, and a player that reads the channels, the playlist and the XMLTV guide | 136 MB | 444 MB |
+| The XMLTV guide, with four hours of programmes | 50 MB in 8.6 s, before it looked channels up by their IDs | 201 MB in 5.8 s |
+| The admin's slowest page, *Logos*' channels | | 5.4 s |
+
+A server that takes a source this large wants 1 GB of memory, and each box that loads the whole list at the same time takes more of it.
+
 **For 1.4, its HLS**, in November 2026, on a cloud machine with two cores of an Intel Xeon at 2.3 GHz, without graphics, with ffmpeg 6.1, against the server of v1.4.0-alpha.2's code. Two runs of ten minutes, each with two boxes beside the HLS players, all on the first two channels, which stream pictures at 5 Mbit/s (`-duration 10m -boxes 2 -channels 2000 -films 500 -series 20` and the flags below). The processor is the server's own, apart from ffmpeg's.
 
 | Run | Server's memory, idle and at the peak under load | Server's processor, on average | HLS read | Buffers on disk, at most |

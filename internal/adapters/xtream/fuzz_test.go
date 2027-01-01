@@ -46,7 +46,7 @@ func FuzzAnswers(f *testing.F) {
 				}
 			}
 		}
-		got, _, err := c.LiveStreams(ctx)
+		got, _, err := liveStreams(c)
 		if err != nil {
 			return
 		}

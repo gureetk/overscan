@@ -33,8 +33,10 @@ const FileName = "overscan.db"
 const maxOpenConns = 4
 
 // busyTimeoutMS is how long a statement waits for a lock that another
-// connection holds before it fails.
-const busyTimeoutMS = 10_000
+// connection holds before it fails. Storing the most channels that a source
+// may bring holds the lock for about five seconds on a fast machine, and for
+// several times that on a small one (D205).
+const busyTimeoutMS = 30_000
 
 // ErrNotFound is returned when a requested row does not exist.
 var ErrNotFound = errors.New("store: not found")

@@ -766,7 +766,7 @@ The admin is arranged by what a household has and who gets it, not by how Oversc
 ### Performance budgets (targets to validate)
 
 - Idle: under about 60 MB RSS.
-- Large catalog (tens of thousands of channels and titles): under about 150 MB RSS.
+- Large catalog (tens of thousands of channels and titles): under about 150 MB RSS. A source at the most that Overscan keeps of one, 200,000 channels (D205), takes more while it is read and while a box loads it, as [`testing.md`](testing.md) measures: give such a server 1 GB.
 - Proxying a few streams: a few percent of one core.
 - Setting `GOMEMLIMIT` as a guard. **In place:** `memory_limit` in the configuration file (D167), off by default.
 - Transcoding: each transcode is an ffmpeg process beside the server, outside its own budget but on the household's machine. M10 measures the memory, processor and speed of each kind, in software and on a GPU, and writes them in [`testing.md`](testing.md) (D146).
