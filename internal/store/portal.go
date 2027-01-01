@@ -70,7 +70,7 @@ func (s *Store) ApplyPortalCategories(ctx context.Context, sourceID int64, kind 
 		sourceID, kind, when, when, sourceID, kind).Scan(&gen); err != nil {
 		return fail(err)
 	}
-	listed := libraryCategories(categories, nil)
+	listed := libraryTally(categories, nil).listed
 	for i := range listed {
 		listed[i].items = -1 // its titles are read a page at a time (D77)
 	}

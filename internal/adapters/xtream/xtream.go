@@ -39,7 +39,7 @@ type Client struct {
 	password  string
 	userAgent string
 	// MaxBytes is the most that one answer may hold, and MaxListBytes one
-	// list of films or series, which is read an entry at a time.
+	// list of channels, films or series, which is read an entry at a time.
 	MaxBytes     int64
 	MaxListBytes int64
 }
@@ -187,46 +187,45 @@ func (c *Client) LiveCategories(ctx context.Context) ([]Category, error) {
 	return out, nil
 }
 
-// LiveStreams returns every live channel, in the server's order, and how
-// many entries it left out because they were not channels with a usable ID.
-func (c *Client) LiveStreams(ctx context.Context) ([]Stream, int, error) {
-	raw, skipped, err := getList[struct {
-		ID          number `json:"stream_id"`
-		Num         number `json:"num"`
-		Name        text   `json:"name"`
-		Type        text   `json:"stream_type"`
-		Icon        text   `json:"stream_icon"`
-		EPG         text   `json:"epg_channel_id"`
-		Category    text   `json:"category_id"`
-		Archive     flag   `json:"tv_archive"`
-		ArchiveDays number `json:"tv_archive_duration"`
-		Adult       flag   `json:"is_adult"`
-	}](ctx, c, c.api("get_live_streams", nil))
-	if err != nil {
-		return nil, 0, err
-	}
-	out := make([]Stream, 0, len(raw))
-	for _, r := range raw {
-		if r.ID <= 0 {
-			skipped++
-			continue
+// streamEntry is a live channel in get_live_streams.
+type streamEntry struct {
+	ID          number `json:"stream_id"`
+	Num         number `json:"num"`
+	Name        text   `json:"name"`
+	Type        text   `json:"stream_type"`
+	Icon        text   `json:"stream_icon"`
+	EPG         text   `json:"epg_channel_id"`
+	Category    text   `json:"category_id"`
+	Archive     flag   `json:"tv_archive"`
+	ArchiveDays number `json:"tv_archive_duration"`
+	Adult       flag   `json:"is_adult"`
+}
+
+// LiveStreams reads the server's whole list of live channels, in one
+// request, and calls each with every one that has a usable ID, in the
+// server's order, as the answer comes, so that a long list is never held
+// whole. It returns how many entries it left out. An error from each stops
+// the read and is returned.
+func (c *Client) LiveStreams(ctx context.Context, each func(Stream) error) (int, error) {
+	return eachInList(ctx, c, c.api("get_live_streams", nil), func(e streamEntry) (bool, error) {
+		if e.ID <= 0 {
+			return false, nil
 		}
 		s := Stream{
-			ID:           int64(r.ID),
-			Num:          int64(max(0, r.Num)),
-			Name:         string(r.Name),
-			Type:         strings.TrimSpace(string(r.Type)),
-			Icon:         strings.TrimSpace(string(r.Icon)),
-			EPGChannelID: strings.TrimSpace(string(r.EPG)),
-			CategoryID:   strings.TrimSpace(string(r.Category)),
-			Adult:        bool(r.Adult),
+			ID:           int64(e.ID),
+			Num:          int64(max(0, e.Num)),
+			Name:         string(e.Name),
+			Type:         strings.TrimSpace(string(e.Type)),
+			Icon:         strings.TrimSpace(string(e.Icon)),
+			EPGChannelID: strings.TrimSpace(string(e.EPG)),
+			CategoryID:   strings.TrimSpace(string(e.Category)),
+			Adult:        bool(e.Adult),
 		}
-		if r.Archive && r.ArchiveDays > 0 {
-			s.ArchiveDays = int(min(r.ArchiveDays, 365))
+		if e.Archive && e.ArchiveDays > 0 {
+			s.ArchiveDays = int(min(e.ArchiveDays, 365))
 		}
-		out = append(out, s)
-	}
-	return out, skipped, nil
+		return true, each(s)
+	})
 }
 
 // api returns the address of a call of player_api.php.

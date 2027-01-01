@@ -192,6 +192,9 @@ func (f sourceForm) Found() string {
 				fmt.Sprintf(" It lists %s live %s.", count(f.Tested.Channels), plural(f.Tested.Channels, "channel"))
 		}
 	}
+	if f.Tested.Channels > catalog.MaxChannels {
+		text += fmt.Sprintf(" Overscan keeps %s of one source, the first of the categories that you take.", count(catalog.MaxChannels))
+	}
 	server := f.IsXtream() || f.IsStalker()
 	switch n := f.Tested.Skipped; {
 	case n == 1 && server:
@@ -443,6 +446,25 @@ func takenText(n int, b bringSummary) string {
 	return text
 }
 
+// overText says that the source lists more than Overscan keeps of one, n being
+// how many it keeps, and what makes room for others; "" if it does not
+// (D205).
+func overText(n int, b bringSummary) string {
+	over := b.Over(n)
+	if over == 0 {
+		return ""
+	}
+	what := "channels"
+	switch b.Kind.Kind {
+	case store.KindMovie:
+		what = "films"
+	case store.KindSeries:
+		what = "series"
+	}
+	return fmt.Sprintf("Overscan keeps %s %s of one source, the first that it lists. %s more did not fit: leave out categories that nobody watches to make room.",
+		count(b.Most), what, count(over))
+}
+
 // bringRows are what the source brings, by kind.
 func (d sourcePage) bringRows() []bringRow {
 	var out []bringRow
@@ -450,7 +472,7 @@ func (d sourcePage) bringRows() []bringRow {
 		row := bringRow{Name: b.Kind.Tab, Link: sourcePath(d.ID) + "/categories?kind=" + b.Kind.Path, Open: "Choose"}
 		if b.Kind.Kind == store.KindLive {
 			row.Name, row.Last = "Channels", changeText(d.Changed, d.Now)
-			row.Text = takenText(d.Channels, b)
+			row.Text, row.Note = takenText(d.Channels, b), overText(d.Channels, b)
 			if d.Unread() {
 				row.Text = "Not read yet"
 			}
@@ -522,7 +544,7 @@ func (d sourcePage) libraryRow(row *bringRow, b bringSummary) {
 		// A portal's are read a page at a time as boxes browse them (D77).
 		row.Text, row.Note = count(read.Titles)+" read so far", "A page at a time, as TVs browse them."
 	default:
-		row.Text = takenText(read.Titles, b)
+		row.Text, row.Note = takenText(read.Titles, b), overText(read.Titles, b)
 	}
 	if read.Error != "" {
 		row.Note, row.Bad = "The last read failed, "+ago(read.TriedAt, d.Now)+": "+read.Error, true

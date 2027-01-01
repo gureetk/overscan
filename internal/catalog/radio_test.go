@@ -56,12 +56,12 @@ func TestXtreamRadioStations(t *testing.T) {
 func TestChannelRadio(t *testing.T) {
 	for v, want := range map[string]bool{"true": true, "TRUE": true, " True ": true, "false": false, "1": false, "": false} {
 		e := m3u.Entry{Title: "Example FM", URL: "http://streams.example/fm.mp3", Attrs: map[string]string{"radio": v}}
-		if got := channel(e, nil, "k", 0).Radio; got != want {
+		if got := channel(e, 0).Radio; got != want {
 			t.Errorf("radio=%q: %v, want %v", v, got, want)
 		}
 	}
 	e := m3u.Entry{Title: "Example News", URL: "http://streams.example/1.ts", Attrs: map[string]string{}}
-	if channel(e, nil, "k", 0).Radio {
+	if channel(e, 0).Radio {
 		t.Error("a channel without the attribute is a radio station")
 	}
 }
@@ -83,7 +83,7 @@ func TestChannelAdult(t *testing.T) {
 		{map[string]string{}, false},
 	} {
 		e := m3u.Entry{Title: "Example Late", URL: "http://streams.example/9.ts", Attrs: tc.attrs}
-		if got := channel(e, nil, "k", 0).Adult; got != tc.want {
+		if got := channel(e, 0).Adult; got != tc.want {
 			t.Errorf("%v: %v, want %v", tc.attrs, got, tc.want)
 		}
 	}

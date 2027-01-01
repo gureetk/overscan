@@ -45,7 +45,8 @@ import (
 const DefaultModel = "MAG250"
 
 // DefaultMaxBytes is the most that one answer may hold, unless a client
-// sets another limit. The guide is read as it comes, within MaxGuideBytes.
+// sets another limit. The channels and the guide are read as they come,
+// within MaxListBytes and MaxGuideBytes.
 const DefaultMaxBytes = 64 << 20
 
 // Watchdog intervals (section 7): two thirds of the profile's timeout,
@@ -133,8 +134,9 @@ type Client struct {
 	config Config
 	portal *url.URL // what was typed
 	now    func() time.Time
-	// MaxBytes is the most that one answer may hold.
-	MaxBytes int64
+	// MaxBytes is the most that one answer may hold, and MaxListBytes the
+	// whole list of channels, which is read a channel at a time.
+	MaxBytes, MaxListBytes int64
 
 	// signing, which holds one, lets one sign-in run at a time; calls that
 	// need a session wait for it, or for their contexts to end.
@@ -175,7 +177,7 @@ func New(config Config, client *http.Client) (*Client, error) {
 		config.TimeZone = "UTC"
 	}
 	return &Client{http: netguard.Client(client, config.PublicOnly), config: config, portal: u, now: time.Now,
-		MaxBytes: DefaultMaxBytes, signing: make(chan struct{}, 1)}, nil
+		MaxBytes: DefaultMaxBytes, MaxListBytes: DefaultMaxListBytes, signing: make(chan struct{}, 1)}, nil
 }
 
 // normalMAC returns a MAC address in capitals with colons, if s is one.

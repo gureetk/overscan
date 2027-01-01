@@ -72,8 +72,16 @@ const (
 	// listTimeout and detailsTimeout bound a read.
 	listTimeout    = 5 * time.Minute
 	detailsTimeout = 30 * time.Second
-	// maxTitles caps a source's list of films or of series.
+	// maxTitles caps the films, and the series, that Overscan keeps of one
+	// source: the first that it lists, of the categories that it brings
+	// (D205).
 	maxTitles = 200_000
+	// MaxTitles is maxTitles, for the admin to name.
+	MaxTitles = maxTitles
+	// maxListed is the most titles of a kind that a read goes through. A
+	// source that lists more is taken for one that never ends, and is not
+	// read.
+	maxListed = 1_000_000
 )
 
 // Library reads and keeps the films and series of sources.
@@ -124,6 +132,7 @@ type Library struct {
 
 	// Overridden by tests.
 	maxListBytes int64
+	maxTitles    int
 }
 
 type listKey struct {
@@ -161,6 +170,7 @@ func New(st *store.Store, log *slog.Logger, version string) *Library {
 
 		pictureRuns: map[listKey]bool{},
 
+		maxTitles:    maxTitles,
 		lookups:      map[int64]*lookup{},
 		openedAt:     map[int64]time.Time{},
 		lookupPause:  lookupPause,
@@ -535,7 +545,11 @@ func (l *Library) readList(src store.Source, kind string) error {
 			"took", l.now().Sub(start).Round(time.Millisecond))
 		return nil
 	}
-	read := &listRead{source: src.ID, tooMany: fmt.Errorf("the server lists more than %d %s", maxTitles, what)}
+	brings, err := l.store.Brings(ctx, src.ID, kind)
+	if err != nil {
+		return fail(err)
+	}
+	read := &listRead{source: src.ID, brings: brings, most: l.maxTitles, seen: map[string]bool{}}
 	switch settings.Type {
 	case source.TypeXtream:
 		err = l.readXtreamList(ctx, settings, kind, read)
@@ -551,13 +565,17 @@ func (l *Library) readList(src store.Source, kind string) error {
 	if err != nil {
 		return fail(err)
 	}
-	changes, err := l.store.ApplyLibrary(ctx, src.ID, kind, read.categories, read.titles, l.now())
+	changes, err := l.store.ApplyLibraryRead(ctx, src.ID, kind, read.categories, read.titles, &read.listed, l.now())
 	if err != nil {
 		return fail(err)
 	}
 	l.log.Info("read a source's "+what, "source", src.Name, "titles", changes.Added+changes.Updated,
 		"categories", len(read.categories), "added", changes.Added, "missing", changes.Missing, "removed", changes.Purged,
 		"left_out", changes.LeftOut, "skipped", read.skipped, "took", l.now().Sub(start).Round(time.Millisecond))
+	if changes.Over > 0 {
+		l.log.Warn("a source lists more "+what+" than Overscan keeps of one; the rest are left out until categories are",
+			"source", src.Name, "kept", len(read.titles), "over", changes.Over)
+	}
 	if len(read.tmdb) > 0 {
 		l.startTMDB(src, kind, read.tmdb)
 	}
@@ -571,19 +589,46 @@ func (l *Library) readList(src store.Source, kind string) error {
 type listRead struct {
 	source     int64
 	categories []store.LibraryCategory
-	titles     []store.LibraryTitle
-	skipped    int   // entries that could not be read
-	tooMany    error // the error once the list holds maxTitles
+	titles     []store.LibraryTitle // those kept
+	skipped    int                  // entries that could not be read
+	// listed counts the titles that the source lists, each once, by their
+	// categories; brings says which of those the household takes, and most
+	// how many titles are kept of them.
+	listed store.Tally
+	seen   map[string]bool
+	brings func(category string) bool
+	most   int
 	// tmdb are the folder's titles to look up on TMDB (D88).
 	tmdb []tmdbWant
 }
 
-// keep adds a title to the list, unless it is full.
-func (r *listRead) keep(t store.LibraryTitle) error {
-	if len(r.titles) == maxTitles {
-		return r.tooMany
+// category adds a category, which comes before its titles.
+func (r *listRead) category(key, name string) {
+	r.categories = append(r.categories, store.LibraryCategory{Key: key, Name: name})
+	if key != "" && name != "" {
+		r.listed.Category(key, name)
 	}
-	r.titles = append(r.titles, t)
+}
+
+// keep adds a title to the list, unless the household leaves its category
+// out or the list is full: it is then only counted, so that a source with
+// more than Overscan keeps brings what fits rather than nothing (D205).
+func (r *listRead) keep(t store.LibraryTitle) error {
+	if t.Key == "" || t.Name == "" || r.seen[t.Key] {
+		return nil
+	}
+	if len(r.seen) == maxListed {
+		return fmt.Errorf("the source lists more than %d titles", maxListed)
+	}
+	r.seen[t.Key] = true
+	key := t.Category
+	if !r.listed.Has(key) {
+		key = ""
+	}
+	r.listed.Count(key)
+	if r.brings(key) && len(r.titles) < r.most {
+		r.titles = append(r.titles, t)
+	}
 	return nil
 }
 
@@ -597,20 +642,20 @@ func (l *Library) readXtreamList(ctx context.Context, settings source.Settings, 
 		if categories, err = c.MovieCategories(ctx); err != nil {
 			return fmt.Errorf("categories: %w", err)
 		}
+		for _, c := range categories {
+			read.category(c.ID, c.Name)
+		}
 		read.skipped, err = c.Movies(ctx, func(m xtream.Movie) error { return read.keep(movieTitle(m)) })
 	} else {
 		if categories, err = c.SeriesCategories(ctx); err != nil {
 			return fmt.Errorf("categories: %w", err)
 		}
+		for _, c := range categories {
+			read.category(c.ID, c.Name)
+		}
 		read.skipped, err = c.Series(ctx, func(s xtream.Show) error { return read.keep(showTitle(s)) })
 	}
-	if err != nil {
-		return err
-	}
-	for _, c := range categories {
-		read.categories = append(read.categories, store.LibraryCategory{Key: c.ID, Name: c.Name})
-	}
-	return nil
+	return err
 }
 
 // readJellyfinList reads the films, home videos among them, or the series
@@ -635,7 +680,7 @@ func (l *Library) readJellyfinList(ctx context.Context, settings source.Settings
 		if typ == "" {
 			continue
 		}
-		read.categories = append(read.categories, store.LibraryCategory{Key: lib.ID, Name: lib.Name})
+		read.category(lib.ID, lib.Name)
 		skipped, err := c.Items(ctx, lib.ID, typ, func(it jellyfin.Item) error {
 			if seen[it.ID] {
 				return nil
@@ -677,7 +722,7 @@ func (l *Library) readPlexList(ctx context.Context, settings source.Settings, ki
 		if lib.Type != typ {
 			continue
 		}
-		read.categories = append(read.categories, store.LibraryCategory{Key: lib.Key, Name: lib.Name})
+		read.category(lib.Key, lib.Name)
 		skipped, err := c.Items(ctx, lib.Key, typ, func(it plex.Item) error {
 			switch {
 			case seen[it.Key]:
@@ -1075,7 +1120,7 @@ func (l *Library) readFolderList(ctx context.Context, settings source.Settings, 
 		return err
 	}
 	defer f.Close()
-	read.categories = []store.LibraryCategory{{Key: folderCategory, Name: f.Name()}}
+	read.category(folderCategory, f.Name())
 	// With TMDB's key, a title gets what its folder lacks from what TMDB
 	// said of it, and one that TMDB has not been asked about is looked up
 	// once the list is kept (D88).
