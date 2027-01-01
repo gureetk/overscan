@@ -36,6 +36,8 @@ Every protocol behaviour that Overscan implements or documents should say where 
 
 The notes in [protocol/stalker-protocol-notes.md](protocol/stalker-protocol-notes.md) start out at the **Assumed** level: they were derived from a client implementation written by the maintainer and from community documentation, and that client has only been tested against fakes. Entries move to **Observed** when a real box or client confirms them, and the notes are corrected where the real thing disagrees.
 
+When a portal's film needs no link (D203) is **Assumed**, from how two open-source clients behave: the Kodi add-on [plugin.video.stalkervod](https://github.com/rickeylohia/plugin.video.stalkervod) (GPL-3.0), for channels, and [IPTVnator](https://github.com/4gray/iptvnator) (MIT), for films. None of their code is copied. IPTVnator's own documentation says that it follows the behaviour of the portal's web page; that page's code was not read.
+
 The notes in [protocol/xtream-api-notes.md](protocol/xtream-api-notes.md) start at the **Documented** and **Assumed** levels: they come from open-source clients and servers and from public write-ups, each named. Entries move to **Observed** when Overscan meets a real panel, which the note describes in general terms, without naming the provider.
 
 The notes in [protocol/jellyfin-api-notes.md](protocol/jellyfin-api-notes.md) are **Documented** from Jellyfin's own source code, which is open source (GPL-2.0): they describe its behaviour in our words and copy none of its code.
