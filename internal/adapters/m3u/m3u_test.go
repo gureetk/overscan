@@ -41,6 +41,7 @@ func TestParse(t *testing.T) {
 	if h.Attrs["url-tvg"] != "http://guide.example/epg.xml" || h.Attrs["x-tvg-url"] != "http://guide.example/b.xml" {
 		t.Errorf("header %v", h.Attrs)
 	}
+	header := map[string]string{"url-tvg": "http://guide.example/epg.xml", "x-tvg-url": "http://guide.example/b.xml"}
 	want := []Entry{
 		{
 			Title: "Example News HD",
@@ -48,22 +49,25 @@ func TestParse(t *testing.T) {
 				"tvg-id": "news.example", "tvg-name": "Example News", "tvg-logo": "http://logos.example/news.png",
 				"tvg-chno": "101", "group-title": "News, Weather",
 			},
-			Group: "News, Weather",
-			URL:   "http://streams.example/live/101.ts",
-			Line:  2,
+			Group:  "News, Weather",
+			URL:    "http://streams.example/live/101.ts",
+			Line:   2,
+			Header: header,
 		},
 		{
-			Title: "Sports, Live",
-			Attrs: map[string]string{"tvg-id": "sports.example", "catchup": "default", "catchup-days": "7"},
-			Group: "Sports",
-			URL:   "http://streams.example/live/102.ts",
-			Line:  5,
+			Title:  "Sports, Live",
+			Attrs:  map[string]string{"tvg-id": "sports.example", "catchup": "default", "catchup-days": "7"},
+			Group:  "Sports",
+			URL:    "http://streams.example/live/102.ts",
+			Line:   5,
+			Header: header,
 		},
 		{
-			Title: "Lower Case Tag",
-			Attrs: map[string]string{},
-			URL:   "udp://@239.0.0.1:1234",
-			Line:  11,
+			Title:  "Lower Case Tag",
+			Attrs:  map[string]string{},
+			URL:    "udp://@239.0.0.1:1234",
+			Line:   11,
+			Header: header,
 		},
 	}
 	if !reflect.DeepEqual(entries, want) {

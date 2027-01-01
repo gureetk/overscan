@@ -84,3 +84,47 @@ func TestReadListGivesUp(t *testing.T) {
 		return err == nil && len(reads) == 1 && !reads[0].ReadAt.IsZero()
 	})
 }
+
+// A server that lists more films than Overscan keeps brings the first of
+// them, and says so; a category that is left out takes no place, and a film
+// listed twice counts once (D205).
+func TestMoreFilmsThanKept(t *testing.T) {
+	p, srv := newPanel(t)
+	p.set("get_vod_streams", `[{"stream_id":1,"name":"Alder","added":"1767225600","category_id":"21"},{"stream_id":2,"name":"Birch","added":"1767225600","category_id":"21"},
+		{"stream_id":1,"name":"Alder","added":"1767225600","category_id":"21"},{"stream_id":3,"name":"Cedar","added":"1767225600","category_id":"22"},{"stream_id":4,"name":"Dogwood","added":"1767225600","category_id":"99"}]`)
+	l, st, id, logs := newLibrary(t, srv)
+	l.maxTitles = 1
+	ctx := context.Background()
+	films := func(want ...string) {
+		t.Helper()
+		if err := l.ReadList(ctx, id, store.KindMovie); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := st.RecentTitles(ctx, store.KindMovie, 10, store.Sources{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range rows {
+			got = append(got, r.Name)
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("films %q, want %q", got, want)
+		}
+	}
+	films("Alder")
+	if !strings.Contains(logs.String(), "more films than Overscan keeps") || !strings.Contains(logs.String(), "kept=1 over=3") {
+		t.Errorf("the log says nothing of it:\n%s", logs.String())
+	}
+	cats, _, err := st.SourceCategories(ctx, id, store.KindMovie, "")
+	if err != nil || len(cats) != 3 || cats[0].Items != 2 || cats[1].Items != 1 || cats[2].Key != "" || cats[2].Items != 1 {
+		t.Errorf("categories %+v, %v", cats, err)
+	}
+	if _, err := st.SetCategoryChoice(ctx, id, store.KindMovie, true, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.TickCategories(ctx, id, store.KindMovie, map[string]bool{"21": false}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	films("Cedar")
+}

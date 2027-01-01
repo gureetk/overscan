@@ -312,6 +312,9 @@ type apiBrings struct {
 	OnlyTicked bool `json:"only_ticked"`
 	Listed     int  `json:"listed"` // the categories that its reads listed
 	Ticked     int  `json:"ticked"` // of those, the ticked ones
+	// Over is how many channels or titles of the categories that it brings
+	// are left out because Overscan keeps no more of one source (D205).
+	Over int `json:"over"`
 }
 
 // apiLibraryRead is what the reads of a source's films, or series, did.
@@ -413,7 +416,11 @@ func sourceBody(s store.Source, reads libraryReads, brings map[int64][]bringSumm
 	}
 	out.Categories = map[string]apiBrings{}
 	for _, b := range brings[s.ID] {
-		out.Categories[b.Kind.Path] = apiBrings{OnlyTicked: b.OnlyTicked, Listed: b.Listed, Ticked: b.Ticked}
+		n := s.Channels
+		if b.Kind.Kind != store.KindLive {
+			n = reads[s.ID][b.Kind.Kind].Titles
+		}
+		out.Categories[b.Kind.Path] = apiBrings{OnlyTicked: b.OnlyTicked, Listed: b.Listed, Ticked: b.Ticked, Over: b.Over(n)}
 	}
 	return out
 }

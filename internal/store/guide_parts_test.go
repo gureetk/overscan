@@ -4,9 +4,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -111,6 +113,35 @@ func TestEachLineupProgrammeInParts(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("in reads of at most %d bytes: got %v\nwant %v", limit, got, want)
+		}
+	}
+}
+
+// The programmes of a few entries are found by the entries' IDs, and not by
+// going through the whole lineup, which a player's guide would do once for
+// every few of its channels (D205).
+func TestProgrammesOfSomeLookEntriesUp(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)
+	query, args := lineupProgrammesOf(DefaultLineupID, at, at.Add(time.Hour), []int64{1, 2, 3})
+	queries, err := s.programmeQueries(ctx, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range queries {
+		plan := ""
+		if err := eachRow(ctx, s.db, "EXPLAIN QUERY PLAN "+q, args, func(rows *sql.Rows) error {
+			var id, parent, unused int
+			var step string
+			err := rows.Scan(&id, &parent, &unused, &step)
+			plan += step + "\n"
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(plan, "SEARCH e USING INTEGER PRIMARY KEY") {
+			t.Errorf("the plan goes through the lineup:\n%s", plan)
 		}
 	}
 }

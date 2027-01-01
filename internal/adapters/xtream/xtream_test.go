@@ -175,7 +175,7 @@ func TestServerErrors(t *testing.T) {
 			t.Errorf("%s: account %v", name, err)
 		}
 		noSecrets(t, srv, err)
-		_, _, err = client(srv, pass).LiveStreams(context.Background())
+		_, _, err = liveStreams(client(srv, pass))
 		if err == nil {
 			t.Errorf("%s: streams taken", name)
 		}
@@ -200,7 +200,7 @@ func TestLiveLists(t *testing.T) {
 	if len(cats) != 2 || cats[0] != (Category{ID: "1", Name: "News"}) || cats[1] != (Category{ID: "2", Name: "Sport"}) {
 		t.Errorf("categories %+v", cats)
 	}
-	got, skipped, err := c.LiveStreams(context.Background())
+	got, skipped, err := liveStreams(c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,16 +221,27 @@ func TestLiveLists(t *testing.T) {
 	}
 }
 
+// liveStreams returns the live channels that c reads, and how many entries it
+// left out.
+func liveStreams(c *Client) ([]Stream, int, error) {
+	var out []Stream
+	skipped, err := c.LiveStreams(context.Background(), func(s Stream) error {
+		out = append(out, s)
+		return nil
+	})
+	return out, skipped, err
+}
+
 func TestEmptyLists(t *testing.T) {
 	for _, reply := range []string{`null`, `false`, `{}`, `[]`} {
 		srv, _ := panel(t, map[string]string{"get_live_streams": reply})
-		got, _, err := client(srv, pass).LiveStreams(context.Background())
+		got, _, err := liveStreams(client(srv, pass))
 		if err != nil || len(got) != 0 {
 			t.Errorf("%s: %v, %v", reply, got, err)
 		}
 	}
 	srv, _ := panel(t, map[string]string{"get_live_streams": `{"1":{"stream_id":1}}`})
-	if _, _, err := client(srv, pass).LiveStreams(context.Background()); err == nil {
+	if _, _, err := liveStreams(client(srv, pass)); err == nil {
 		t.Error("an object of streams taken")
 	}
 }
@@ -239,8 +250,8 @@ func TestLimitAndUserAgent(t *testing.T) {
 	srv, seen := panel(t, map[string]string{"get_live_streams": streams})
 	c := New(source.Settings{Type: source.TypeXtream, URL: srv.URL, Username: user, Password: pass, UserAgent: "Player/2"},
 		srv.Client(), "Overscan/test")
-	c.MaxBytes = 100
-	_, _, err := c.LiveStreams(context.Background())
+	c.MaxListBytes = 100
+	_, _, err := liveStreams(c)
 	if err == nil || !strings.Contains(err.Error(), "larger") {
 		t.Errorf("limit: %v", err)
 	}

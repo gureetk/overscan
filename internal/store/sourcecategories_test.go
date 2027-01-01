@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -239,8 +240,8 @@ func TestNewCategoriesFollowTheChoice(t *testing.T) {
 	}
 
 	counts, err := s.CategoryCounts(ctx)
-	if err != nil || counts[ids["two"]][KindLive] != (CategoryCount{Listed: 6, Ticked: 1, Now: 6, NowTicked: 1, Items: 7, LastRead: at.Add(time.Hour)}) ||
-		counts[ids["one"]][KindLive] != (CategoryCount{Listed: 1, Ticked: 1, Now: 1, NowTicked: 1, Items: 1, LastRead: later}) {
+	if err != nil || counts[ids["two"]][KindLive] != (CategoryCount{Listed: 6, Ticked: 1, Now: 6, NowTicked: 1, Items: 7, ItemsTicked: 2, LastRead: at.Add(time.Hour)}) ||
+		counts[ids["one"]][KindLive] != (CategoryCount{Listed: 1, Ticked: 1, Now: 1, NowTicked: 1, Items: 1, ItemsTicked: 1, LastRead: later}) {
 		t.Errorf("counts %+v, %v", counts, err)
 	}
 	choices, err := s.CategoryChoices(ctx)
@@ -377,5 +378,55 @@ func TestSourceBringsTickedFilmsAndSeries(t *testing.T) {
 	}
 	if !reflect.DeepEqual(listed, []string{"Kids"}) {
 		t.Errorf("the portal's shelves %v", listed)
+	}
+}
+
+// Brings says before a read is stored which categories it will keep: every
+// one, or the ticked ones and, as the choice says, those not seen yet
+// (D205).
+func TestBrings(t *testing.T) {
+	s := openTest(t, newPath(t))
+	ctx := context.Background()
+	id := addSources(t, s, xtreamSource("one"))["one"]
+	at := time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)
+	apply(t, s, id, at, []CatalogChannel{{IdentityKey: "a", Name: "Alpha", Category: "News", StreamURL: "x"},
+		{IdentityKey: "b", Name: "Bravo", Category: "Sport", StreamURL: "x"}})
+	check := func(when string, news, sport, other bool) {
+		t.Helper()
+		brings, err := s.Brings(ctx, id, KindLive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if brings("News") != news || brings("Sport") != sport || brings("Other") != other {
+			t.Errorf("%s: News %v, Sport %v, another %v", when, brings("News"), brings("Sport"), brings("Other"))
+		}
+	}
+	check("at first", true, true, true)
+	if _, err := s.TickCategories(ctx, id, KindLive, map[string]bool{"Sport": false}, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, tickNew := range []bool{false, true} {
+		if _, err := s.SetCategoryChoice(ctx, id, KindLive, true, tickNew, at); err != nil {
+			t.Fatal(err)
+		}
+		check(fmt.Sprintf("with new ones ticked %v", tickNew), true, false, tickNew)
+	}
+	if _, err := s.Brings(ctx, id, "episode"); err == nil {
+		t.Error("a kind of category that is none")
+	}
+
+	// A read that kept less than it listed.
+	var listed Tally
+	for range 5 {
+		listed.Count("News")
+	}
+	listed.Count("Sport")
+	ch, err := s.ApplyRead(ctx, id, []CatalogChannel{{IdentityKey: "a", Name: "Alpha", Category: "News", StreamURL: "x"}}, &listed, at.Add(time.Hour))
+	if err != nil || ch != (CatalogChanges{Updated: 1, Missing: 1, LeftOut: 1, Over: 4}) {
+		t.Errorf("a read that kept one of six: %+v, %v", ch, err)
+	}
+	counts, err := s.CategoryCounts(ctx)
+	if n := counts[id][KindLive]; err != nil || n.Items != 6 || n.ItemsTicked != 5 {
+		t.Errorf("counts %+v, %v", n, err)
 	}
 }

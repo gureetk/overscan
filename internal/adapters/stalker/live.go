@@ -19,8 +19,10 @@ import (
 // Live TV (section 4) and the guide (section 5).
 
 const (
-	// MaxChannels caps the channels read from a portal.
-	MaxChannels = 50_000
+	// DefaultMaxListBytes is the most that a portal's whole list of channels
+	// may hold, unless a client sets another limit: it is read as it comes
+	// (D205).
+	DefaultMaxListBytes = 512 << 20
 	// MaxGuideBytes caps a guide read as it comes.
 	MaxGuideBytes = 1 << 30
 	// maxGuideValue caps a value of a guide, such as a programme, as it is
@@ -126,41 +128,134 @@ func (c *Client) channel(ch channelJSON) (Channel, bool) {
 	return out, true
 }
 
-// Channels returns the portal's channels, and how many it listed that
-// cannot be read: itv/get_all_channels, or where the portal lacks it,
-// itv/get_ordered_list a page at a time (section 4).
-func (c *Client) Channels(ctx context.Context) ([]Channel, int, error) {
-	var all struct {
-		Data list[channelJSON] `json:"data"`
-	}
-	err := c.call(ctx, "itv", "get_all_channels", nil, &all)
-	if errors.Is(err, ErrNoAction) {
-		return c.orderedChannels(ctx)
-	}
-	if err != nil {
-		return nil, 0, err
-	}
-	return c.keep(all.Data)
-}
-
-// keep returns the channels that can be read, each ID once.
-func (c *Client) keep(items []channelJSON) ([]Channel, int, error) {
-	out := []Channel{}
+// Channels calls each with every channel of the portal that can be read, each
+// ID once, in the portal's order, as the answer comes, so that a long list is
+// never held whole: itv/get_all_channels, or where the portal lacks it,
+// itv/get_ordered_list a page at a time (section 4). It returns how many
+// entries it left out. An error from each stops the read and is returned.
+func (c *Client) Channels(ctx context.Context, each func(Channel) error) (int, error) {
 	seen := map[string]bool{}
 	skipped := 0
-	for _, it := range items {
+	keep := func(it channelJSON) error {
 		ch, ok := c.channel(it)
 		if !ok || seen[ch.ID] {
 			skipped++
-			continue
-		}
-		if len(out) == MaxChannels {
-			return nil, 0, fmt.Errorf("the portal lists more than %d channels", MaxChannels)
+			return nil
 		}
 		seen[ch.ID] = true
-		out = append(out, ch)
+		return each(ch)
 	}
-	return out, skipped, nil
+	var body io.ReadCloser
+	err := c.withSession(ctx, func(s session) (err error) {
+		body, err = c.open(ctx, s, "itv", "get_all_channels", nil, c.MaxListBytes)
+		return err
+	})
+	if errors.Is(err, ErrNoAction) {
+		err = c.orderedChannels(ctx, keep)
+		return skipped, err
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer body.Close()
+	err = readAllChannels(body, keep)
+	return skipped, err
+}
+
+// readAllChannels reads {"js":{"data":[channel, ...]}} a channel at a time.
+// A portal without channels may send false, null or an empty list for the
+// data, or for js. An item that is not a channel is left out.
+func readAllChannels(r io.Reader, each func(channelJSON) error) error {
+	dec := newGuideDecoder(r)
+	broken := func(err error) error { return streamError("itv/get_all_channels", err) }
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return broken(err)
+	}
+	// member reads the members of the object that dec has entered to its
+	// end, and calls found at the value of the one called name.
+	member := func(name string, found func() error) (bool, error) {
+		there := false
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				return there, broken(err)
+			}
+			if key == name && !there {
+				there = true
+				if err := found(); err != nil {
+					return there, err
+				}
+				continue
+			}
+			var other json.RawMessage
+			if err := dec.Decode(&other); err != nil {
+				return there, broken(err)
+			}
+		}
+		if _, err := dec.Token(); err != nil { // the closing }
+			return there, broken(err)
+		}
+		return there, nil
+	}
+	channels := func() error {
+		tok, err := dec.Token()
+		if err != nil {
+			return broken(err)
+		}
+		switch tok {
+		case json.Delim('{'):
+			if err := skipTokens(dec); err != nil {
+				return broken(err)
+			}
+			return nil
+		case json.Delim('['):
+		default:
+			return nil // false, null or a text: none
+		}
+		for dec.More() {
+			var raw json.RawMessage
+			if err := dec.Decode(&raw); err != nil {
+				return broken(err)
+			}
+			var ch channelJSON
+			if json.Unmarshal(raw, &ch) != nil {
+				continue
+			}
+			if err := each(ch); err != nil {
+				return err
+			}
+		}
+		if _, err := dec.Token(); err != nil { // the closing ]
+			return broken(err)
+		}
+		return nil
+	}
+	js, err := member("js", func() error {
+		tok, err := dec.Token()
+		if err != nil {
+			return broken(err)
+		}
+		switch tok {
+		case json.Delim('{'):
+			_, err := member("data", channels)
+			return err
+		case json.Delim('['):
+			if dec.More() {
+				return broken(nil) // a list of something else
+			}
+			if err := skipTokens(dec); err != nil {
+				return broken(err)
+			}
+			return nil
+		case nil, false, "":
+			return nil
+		}
+		return broken(nil)
+	})
+	if err == nil && !js {
+		err = broken(nil)
+	}
+	return err
 }
 
 // pageJSON is a page of a list (section 1). TotalItems is 0 where the
@@ -173,35 +268,40 @@ type pageJSON[T any] struct {
 
 // orderedChannels reads the channels a page at a time, by number, with a
 // pause between pages, until it has as many as the portal says there are, or
-// a page brings none that the pages before did not.
-func (c *Client) orderedChannels(ctx context.Context) ([]Channel, int, error) {
-	var items []channelJSON
+// a page brings none that the pages before did not, and calls each with
+// every one.
+func (c *Client) orderedChannels(ctx context.Context, each func(channelJSON) error) error {
 	seen := map[text]bool{}
+	read := 0
 	for p := 1; ; p++ {
 		var page pageJSON[channelJSON]
 		err := c.call(ctx, "itv", "get_ordered_list", url.Values{"genre": {"*"}, "p": {strconv.Itoa(p)},
 			"sortby": {"number"}, "fav": {"0"}, "hd": {"0"}}, &page)
 		if err != nil {
-			return nil, 0, err
+			return err
 		}
 		before := len(seen)
 		for _, it := range page.Data {
 			seen[it.ID] = true
 		}
 		if len(seen) == before {
-			break
+			return nil
 		}
-		items = append(items, page.Data...)
-		if page.TotalItems > 0 && int64(len(items)) >= int64(page.TotalItems) || len(items) > MaxChannels {
-			break
+		for _, it := range page.Data {
+			if err := each(it); err != nil {
+				return err
+			}
+		}
+		read += len(page.Data)
+		if page.TotalItems > 0 && int64(read) >= int64(page.TotalItems) {
+			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return nil, 0, ctx.Err()
+			return ctx.Err()
 		case <-time.After(pagePause):
 		}
 	}
-	return c.keep(items)
 }
 
 // linkJSON is create_link's answer (section 4).
@@ -303,7 +403,7 @@ func (c *Client) Guide(ctx context.Context, hours int, each func(channelID strin
 	var body io.ReadCloser
 	err := c.withSession(ctx, func(s session) error {
 		var err error
-		body, err = c.openGuide(ctx, s, hours)
+		body, err = c.open(ctx, s, "itv", "get_epg_info", url.Values{"period": {strconv.Itoa(hours)}}, MaxGuideBytes)
 		return err
 	})
 	if err != nil {
@@ -317,14 +417,14 @@ func (c *Client) Guide(ctx context.Context, hours int, each func(channelID strin
 	return skipped, err
 }
 
-// openGuide asks for the guide, and returns its answer to be read as it
-// comes, or errAuth if the portal refused the token.
-func (c *Client) openGuide(ctx context.Context, s session, hours int) (io.ReadCloser, error) {
-	body, err := c.fetch(ctx, s.api, "itv", "get_epg_info", url.Values{"period": {strconv.Itoa(hours)}}, s.token)
+// open makes a call whose answer is long, and returns the answer to be read
+// as it comes, up to limit bytes, or errAuth if the portal refused the token.
+func (c *Client) open(ctx context.Context, s session, module, action string, params url.Values, limit int64) (io.ReadCloser, error) {
+	body, err := c.fetch(ctx, s.api, module, action, params, s.token)
 	if err != nil {
 		return nil, err
 	}
-	r := bufio.NewReader(&capReader{r: body, left: MaxGuideBytes})
+	r := bufio.NewReader(&capReader{r: body, left: limit})
 	start, _ := r.Peek(32)
 	if bytes.HasPrefix(bytes.TrimSpace(start), []byte("Authorization failed")) {
 		body.Close()
@@ -336,11 +436,11 @@ func (c *Client) openGuide(ctx context.Context, s session, hours int) (io.ReadCl
 	}{r, body}, nil
 }
 
-// errGuideValue is the error for a guide with a value longer than
-// maxGuideValue.
-var errGuideValue = fmt.Errorf("a value of the portal's guide, or the space between two, is longer than %d MiB", maxGuideValue>>20)
+// errGuideValue is the error for a guide, or a list of channels, with a
+// value longer than maxGuideValue.
+var errGuideValue = fmt.Errorf("a value of the portal's answer, or the space between two, is longer than %d MiB", maxGuideValue>>20)
 
-// guideDecoder reads a guide's JSON, with no value longer than
+// guideDecoder reads the JSON of a guide or of a list of channels, with no value longer than
 // maxGuideValue.
 type guideDecoder struct {
 	*json.Decoder
@@ -388,11 +488,17 @@ func (v *valueReader) Read(p []byte) (int, error) {
 
 // guideError is the error for a guide that cannot be read on: one past a
 // cap says so, and any other is no JSON.
-func guideError(err error) error {
-	if errors.Is(err, errGuideValue) || errors.Is(err, ErrTooLarge) {
-		return fmt.Errorf("itv/get_epg_info: %w", err)
+func guideError(err error) error { return streamError("itv/get_epg_info", err) }
+
+// streamError is the same for the answer to any call that is read as it
+// comes. One that the time ran out for says so too.
+func streamError(what string, err error) error {
+	for _, as := range []error{errGuideValue, ErrTooLarge, context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, as) {
+			return &requestError{what: what, err: err}
+		}
 	}
-	return fmt.Errorf("itv/get_epg_info: %w", ErrNotJSON)
+	return &requestError{what: what, err: ErrNotJSON}
 }
 
 // readGuide reads {"js":{"data":{"<channel>":[programme, ...], ...}}} a
@@ -490,10 +596,18 @@ var errEmptyGuide = errors.New("the portal's guide is empty")
 
 // skipRest reads the rest of the array or object that dec has entered.
 func skipRest(dec guideDecoder) error {
+	if err := skipTokens(dec); err != nil {
+		return guideError(err)
+	}
+	return nil
+}
+
+// skipTokens is skipRest, with the reader's own errors.
+func skipTokens(dec guideDecoder) error {
 	for depth := 1; depth > 0; {
 		tok, err := dec.Token()
 		if err != nil {
-			return guideError(err)
+			return err
 		}
 		if d, ok := tok.(json.Delim); ok {
 			if d == '[' || d == '{' {

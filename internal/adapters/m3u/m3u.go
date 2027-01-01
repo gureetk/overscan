@@ -42,6 +42,9 @@ type Entry struct {
 	URL string
 	// Line is the line number of the #EXTINF line, for messages.
 	Line int
+	// Header are the #EXTM3U line's attributes, the same map for every
+	// entry, for a caller that makes what it keeps as the entries come.
+	Header map[string]string
 }
 
 // Parse reads a playlist from r and calls fn for each entry, in order. A
@@ -95,7 +98,7 @@ func Parse(r io.Reader, fn func(Entry) error) (Header, error) {
 		switch {
 		case hasTag(line, "#EXTINF:"):
 			title, attrs := parseAttrs(line[len("#EXTINF:"):])
-			pending = &Entry{Title: title, Attrs: attrs, Group: attrs["group-title"], Line: n}
+			pending = &Entry{Title: title, Attrs: attrs, Group: attrs["group-title"], Line: n, Header: header.Attrs}
 		case hasTag(line, "#EXTGRP:"):
 			if pending != nil && pending.Group == "" {
 				pending.Group = strings.TrimSpace(line[len("#EXTGRP:"):])

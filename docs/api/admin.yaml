@@ -7619,7 +7619,7 @@ components:
             `series` for one with films and series; empty for a folder.
           additionalProperties:
             type: object
-            required: [only_ticked, listed, ticked]
+            required: [only_ticked, listed, ticked, over]
             properties:
               only_ticked:
                 type: boolean
@@ -7630,6 +7630,12 @@ components:
               ticked:
                 type: integer
                 description: Of those, the ticked ones.
+              over:
+                type: integer
+                description: >-
+                  How many channels, films or series of the categories that it
+                  brings are left out because Overscan keeps at most 200,000
+                  of each of one source (D205); 0 as a rule.
     SourceCategories:
       type: object
       required: [kind, only_ticked, tick_new, changed_at, read_at, pending, total, ticked, categories]
@@ -8695,7 +8701,7 @@ components:
             properties:
               channels:
                 type: integer
-                description: The channels it lists.
+                description: The channels it lists, of which Overscan keeps at most 200,000 (D205).
               skipped:
                 type: integer
                 description: Entries that would be left out, such as movies, series and unusable addresses or IDs.

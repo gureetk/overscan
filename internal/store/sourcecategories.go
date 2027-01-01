@@ -66,6 +66,103 @@ type listedCategory struct {
 	items     int // -1 if not known
 }
 
+// Tally counts what a read of a source lists in each category, in the order
+// in which the read comes to them: every channel or title, those that the
+// source does not bring and those past the most that it may bring included,
+// so that the categories can be chosen by what they hold (D205). Its zero
+// value is empty.
+type Tally struct {
+	at     map[string]int
+	listed []listedCategory
+	total  int
+}
+
+// Category adds a category that holds nothing yet, unless it is there.
+func (t *Tally) Category(key, name string) {
+	if _, ok := t.at[key]; ok {
+		return
+	}
+	if t.at == nil {
+		t.at = map[string]int{}
+	}
+	t.at[key] = len(t.listed)
+	t.listed = append(t.listed, listedCategory{key: key, name: name})
+}
+
+// Has reports whether the tally has a category.
+func (t *Tally) Has(key string) bool {
+	_, ok := t.at[key]
+	return ok
+}
+
+// Count counts a channel or a title in a category, which it adds with its
+// key for a name if it is not there.
+func (t *Tally) Count(key string) {
+	t.Category(key, key)
+	t.listed[t.at[key]].items++
+	t.total++
+}
+
+// Total is how many channels or titles it has counted.
+func (t *Tally) Total() int { return t.total }
+
+// brought returns how many of them are in the categories that brings names.
+func (t *Tally) brought(brings func(key string) bool) int {
+	n := 0
+	for _, c := range t.listed {
+		if brings(c.key) {
+			n += c.items
+		}
+	}
+	return n
+}
+
+// everyCategory is what a source that brings every category brings.
+func everyCategory(string) bool { return true }
+
+// Brings returns whether a source brings a category of kind, by its key, as
+// the next read that is stored will find it: a read asks it before it keeps
+// a channel or a title, so that what the household leaves out takes no
+// memory, and no place among the most that a source may bring (D205).
+func (s *Store) Brings(ctx context.Context, sourceID int64, kind string) (func(key string) bool, error) {
+	fail := func(err error) (func(string) bool, error) {
+		return nil, fmt.Errorf("store: categories of source %d: %w", sourceID, err)
+	}
+	if err := checkCategoryKind(kind); err != nil {
+		return fail(err)
+	}
+	choice, err := categoryChoice(ctx, s.db, sourceID, kind)
+	if err != nil {
+		return fail(err)
+	}
+	if !choice.OnlyTicked {
+		return everyCategory, nil
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT source_key, ticked FROM source_categories WHERE source_id = ? AND kind = ?", sourceID, kind)
+	if err != nil {
+		return fail(err)
+	}
+	defer rows.Close()
+	ticked := map[string]bool{}
+	for rows.Next() {
+		var key string
+		var on bool
+		if err := rows.Scan(&key, &on); err != nil {
+			return fail(err)
+		}
+		ticked[key] = on
+	}
+	if err := rows.Err(); err != nil {
+		return fail(err)
+	}
+	return func(key string) bool {
+		if on, ok := ticked[key]; ok {
+			return on
+		}
+		return choice.TickNew
+	}, nil
+}
+
 // bringCategories records the categories of kind that a read of a source
 // listed, in order, at the given time, and returns whether the source
 // brings a category, by its key. A category that the source adds starts
@@ -107,7 +204,7 @@ func bringCategories(ctx context.Context, tx *sql.Tx, sourceID int64, kind strin
 		return nil, err
 	}
 	if !choice.OnlyTicked {
-		return func(string) bool { return true }, nil
+		return everyCategory, nil
 	}
 	ticked := map[string]bool{}
 	rows, err := tx.QueryContext(ctx, `
@@ -401,6 +498,8 @@ type CategoryCount struct {
 	// out those that it is no longer in, and Items the channels or titles in
 	// them then; -1 if the read did not say, as a Stalker portal's.
 	Now, NowTicked, Items int
+	// ItemsTicked is Items for the ticked ones alone.
+	ItemsTicked int
 	// LastRead is when a read last listed any of them: the last read of
 	// that kind that worked.
 	LastRead time.Time
@@ -413,7 +512,8 @@ func (s *Store) CategoryCounts(ctx context.Context) (map[int64]map[string]Catego
 		SELECT c.source_id, c.kind, count(*), COALESCE(sum(c.ticked), 0), last.at, sum(c.listed_at = last.at),
 			COALESCE(sum(c.ticked = 1 AND c.listed_at = last.at), 0),
 			CASE WHEN sum(c.listed_at = last.at AND c.items IS NULL) > 0 THEN -1
-				ELSE sum(CASE WHEN c.listed_at = last.at THEN c.items ELSE 0 END) END
+				ELSE sum(CASE WHEN c.listed_at = last.at THEN c.items ELSE 0 END) END,
+			COALESCE(sum(CASE WHEN c.ticked = 1 AND c.listed_at = last.at THEN c.items END), 0)
 		FROM source_categories c
 			JOIN (SELECT source_id, kind, max(listed_at) AS at FROM source_categories GROUP BY source_id, kind) last
 				ON last.source_id = c.source_id AND last.kind = c.kind
@@ -428,7 +528,7 @@ func (s *Store) CategoryCounts(ctx context.Context) (map[int64]map[string]Catego
 		var kind string
 		var c CategoryCount
 		var last string
-		if err := rows.Scan(&id, &kind, &c.Listed, &c.Ticked, &last, &c.Now, &c.NowTicked, &c.Items); err != nil {
+		if err := rows.Scan(&id, &kind, &c.Listed, &c.Ticked, &last, &c.Now, &c.NowTicked, &c.Items, &c.ItemsTicked); err != nil {
 			return nil, fmt.Errorf("store: category counts: %w", err)
 		}
 		if c.LastRead, err = parseTime(last); err != nil {

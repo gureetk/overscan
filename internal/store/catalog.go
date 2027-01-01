@@ -74,6 +74,10 @@ type CatalogChanges struct {
 	// LeftOut counts the channels that the source listed in categories
 	// that it does not bring (D135).
 	LeftOut int
+	// Over counts the channels of categories that it brings which the read
+	// listed and did not keep: those past the most that one source may
+	// bring (D205).
+	Over int
 }
 
 // ApplyCatalog makes the catalog of a source match a refresh that listed
@@ -86,9 +90,15 @@ type CatalogChanges struct {
 // every lineup, under the number they want when that is free and after the
 // highest number otherwise (D40), and every lineup's rules run (D107).
 func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []CatalogChannel, at time.Time) (CatalogChanges, error) {
+	return s.ApplyRead(ctx, sourceID, channels, liveTally(channels), at)
+}
+
+// ApplyRead is ApplyCatalog for a refresh that kept only some of the
+// channels that it listed: listed counts them all, by their categories.
+func (s *Store) ApplyRead(ctx context.Context, sourceID int64, channels []CatalogChannel, listed *Tally, at time.Time) (CatalogChanges, error) {
 	var ch CatalogChanges
 	err := s.inTx(ctx, func(tx *sql.Tx) (err error) {
-		ch, err = s.applyCatalog(ctx, tx, sourceID, channels, at)
+		ch, err = s.applyCatalog(ctx, tx, sourceID, channels, listed, at)
 		return err
 	})
 	if err != nil {
@@ -97,25 +107,24 @@ func (s *Store) ApplyCatalog(ctx context.Context, sourceID int64, channels []Cat
 	return ch, nil
 }
 
-// applyCatalog is ApplyCatalog as part of a transaction, which the caller
+// applyCatalog is ApplyRead as part of a transaction, which the caller
 // rolls back on an error.
-func (s *Store) applyCatalog(ctx context.Context, tx *sql.Tx, sourceID int64, channels []CatalogChannel, at time.Time) (CatalogChanges, error) {
+func (s *Store) applyCatalog(ctx context.Context, tx *sql.Tx, sourceID int64, channels []CatalogChannel, listed *Tally, at time.Time) (CatalogChanges, error) {
 	var ch CatalogChanges
 	fail := func(err error) (CatalogChanges, error) { return CatalogChanges{}, err }
 	when := formatTime(at)
 
-	brings, err := bringCategories(ctx, tx, sourceID, KindLive, liveCategories(channels), at)
+	brings, err := bringCategories(ctx, tx, sourceID, KindLive, listed.listed, at)
 	if err != nil {
 		return fail(err)
 	}
-	kept := make([]CatalogChannel, 0, len(channels))
-	for _, c := range channels {
-		if brings(c.Category) {
-			kept = append(kept, c)
-		}
+	leaves := func(c CatalogChannel) bool { return !brings(c.Category) }
+	if slices.ContainsFunc(channels, leaves) {
+		channels = slices.DeleteFunc(slices.Clone(channels), leaves)
 	}
-	ch.LeftOut = len(channels) - len(kept)
-	channels = kept
+	brought := listed.brought(brings)
+	ch.LeftOut = listed.Total() - brought
+	ch.Over = max(0, brought-len(channels))
 
 	// Categories, in order of first appearance.
 	categories := map[string]int64{}
@@ -456,22 +465,14 @@ func foldSpace(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
-// liveCategories returns the categories of channels, in the order of their
-// first channels, with how many channels each holds; channels without a
-// category are in the one whose key is "".
-func liveCategories(channels []CatalogChannel) []listedCategory {
-	at := map[string]int{}
-	var out []listedCategory
+// liveTally counts channels by their categories; those without one are in
+// the one whose key is "".
+func liveTally(channels []CatalogChannel) *Tally {
+	t := &Tally{}
 	for _, c := range channels {
-		i, ok := at[c.Category]
-		if !ok {
-			i = len(out)
-			at[c.Category] = i
-			out = append(out, listedCategory{key: c.Category, name: c.Category})
-		}
-		out[i].items++
+		t.Count(c.Category)
 	}
-	return out
+	return t
 }
 
 // Numbering (D40, D47). A channel that its source lists wants a number: its

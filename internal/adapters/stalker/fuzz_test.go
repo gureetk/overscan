@@ -5,6 +5,7 @@ package stalker
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"overscan.gureet.ca/internal/adapters/stalker/stalkertest"
@@ -22,21 +23,15 @@ func FuzzChannels(f *testing.F) {
 	f.Add(`{"js":{"cmd":"","error":"nothing_to_play"}}`)
 	c, _ := New(Config{Portal: "http://portal.example/c/", MAC: stalkertest.MAC}, http.DefaultClient)
 	f.Fuzz(func(t *testing.T, body string) {
+		_ = readAllChannels(strings.NewReader(body), func(it channelJSON) error {
+			if ch, ok := c.channel(it); ok && (ch.ID == "" || ch.Cmd == "" || ch.Number < 0 || ch.ArchiveHours < 0 || !webAddress(ch.Logo)) {
+				t.Errorf("kept %+v", ch)
+			}
+			return nil
+		})
 		js, err := jsMember([]byte(body))
 		if err != nil {
 			return
-		}
-		var all struct {
-			Data list[channelJSON] `json:"data"`
-		}
-		if decode(js, &all) == nil {
-			if chans, _, err := c.keep(all.Data); err == nil {
-				for _, ch := range chans {
-					if ch.ID == "" || ch.Cmd == "" || ch.Number < 0 || ch.ArchiveHours < 0 || !webAddress(ch.Logo) {
-						t.Errorf("kept %+v", ch)
-					}
-				}
-			}
 		}
 		var gs list[genreJSON]
 		if decode(js, &gs) == nil {

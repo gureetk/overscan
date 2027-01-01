@@ -595,7 +595,15 @@ func lineupProgrammesOf(lineupID int64, from, to time.Time, entryIDs []int64) (s
 			args = append(args, id)
 		}
 	}
-	return strings.Replace(lineupProgrammeQuery, onlyMarker, only, 1), args
+	query := strings.Replace(lineupProgrammeQuery, onlyMarker, only, 1)
+	if len(entryIDs) > 0 {
+		// The plus keeps the database from going through every entry of the
+		// lineup to find the few asked for: it looks them up by their IDs. A
+		// player's guide asks for a few at a time until it has them all,
+		// which would take the square of the lineup's length (D205).
+		query = strings.Replace(query, "WHERE e.lineup_id = ?", "WHERE +e.lineup_id = ?", 1)
+	}
+	return query, args
 }
 
 // How much of a lineup's guide EachLineupProgramme reads at a time: the
