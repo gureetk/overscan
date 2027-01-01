@@ -292,8 +292,8 @@ func TestTenBitFilmWithFFmpeg(t *testing.T) {
 	run(t, ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
 		"-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=24:duration=1",
 		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
-		"-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020",
-		"-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params", "log-level=error", "-c:a", "aac", src)
+		"-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+		"-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", "-c:a", "aac", src)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, src)
 	}))
@@ -302,6 +302,9 @@ func TestTenBitFilmWithFFmpeg(t *testing.T) {
 	info, err := ParseProbe(run(t, ffprobe, ProbeArgs(input)...))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if v := info.First(Video); v == nil || v.HDR != HDRPQ || v.BitDepth != 10 {
+		t.Fatalf("the film is %s", info.Summary())
 	}
 	for _, c := range []struct {
 		profile string

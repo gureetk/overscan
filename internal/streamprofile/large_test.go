@@ -185,8 +185,10 @@ func TestLargeAndTenBitWithFFmpeg(t *testing.T) {
 		}
 		return out
 	}
+	// The pictures themselves say that they are HDR: ffmpeg 8 goes by them,
+	// and not by the encoder's options.
 	hdr := func(curve string) []string {
-		return []string{"-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", curve, "-colorspace", "bt2020nc", "-x265-params", "log-level=error"}
+		return []string{"-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=" + curve + ":colorspace=bt2020nc:range=tv", "-x265-params", "log-level=error"}
 	}
 	sdr25, sdr50 := source("25", "-pix_fmt", "yuv420p", "-x265-params", "log-level=error"), source("50", "-pix_fmt", "yuv420p", "-x265-params", "log-level=error")
 	pq, hlg := source("25", hdr("smpte2084")...), source("25", hdr("arib-std-b67")...)

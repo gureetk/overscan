@@ -36,7 +36,7 @@ HEVC above 1080p, and at 10 bits, is marked for the Main tier, and for level 5.1
 
 HDR is made for 10 bits a colour sample. Three ways to treat it:
 
-- **Keep it:** *hevc-4k-10bit*, or a profile with *10 bits* ticked and *Make an HDR picture SDR* not. The picture keeps its curve (HDR10's or HLG's) and its colours. The mastering display's levels go along where ffmpeg passes them on, which version 6.1 does not; Dolby Vision's and HDR10+'s own data may be lost, and such a picture then plays as plain HDR10 where it holds one.
+- **Keep it:** *hevc-4k-10bit*, or a profile with *10 bits* ticked and *Make an HDR picture SDR* not. The picture keeps its curve (HDR10's or HLG's) and its colours. The mastering display's levels go along where ffmpeg passes them on, which version 8.0 does and 6.1 does not; Dolby Vision's and HDR10+'s own data may be lost, and such a picture then plays as plain HDR10 where it holds one.
 - **Make it SDR:** *Make an HDR picture SDR* ticked, for a screen without HDR. Films' transcodes do it, and live channels' only on graphics that can.
 - **At 8 bits, without making it SDR:** it stays HDR, but skies and shadows show bands. Live channels in software come out so with any 8-bit profile.
 

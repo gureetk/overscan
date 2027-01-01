@@ -336,8 +336,9 @@ func TestTenBitFormWithFFmpeg(t *testing.T) {
 	canMap := strings.Contains(string(filters), " zscale ") && strings.Contains(string(filters), " tonemap ")
 	dir := t.TempDir()
 	plain := clip(t, ffmpeg, dir, "plain.mkv", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p")
-	high := clip(t, ffmpeg, dir, "high.mkv", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=1", "-c:v", "libx265", "-preset", "ultrafast",
-		"-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params", "log-level=error")
+	high := clip(t, ffmpeg, dir, "high.mkv", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=1", "-vf",
+		"format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+		"-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error")
 	srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
 	defer srv.Close()
 	p, err := streamprofile.Check(streamprofile.Profile{Name: "ten", Codec: streamprofile.HEVC, MaxLines: 576, TenBit: true})
@@ -355,7 +356,11 @@ func TestTenBitFormWithFFmpeg(t *testing.T) {
 			continue
 		}
 		in := srv.URL + "/" + filepath.Base(path)
-		runs[filepath.Base(path)] = form.Args(Programme{Input: in, Length: 1, Info: probe(t, ffprobe, in), ToneMap: canMap})
+		info := probe(t, ffprobe, in)
+		if v := info.First(media.Video); path == high && (v == nil || v.HDR != media.HDRPQ) {
+			t.Fatalf("the clip in HDR is %s", info.Summary())
+		}
+		runs[filepath.Base(path)] = form.Args(Programme{Input: in, Length: 1, Info: info, ToneMap: canMap})
 	}
 	for name, args := range runs {
 		out, err := exec.Command(ffmpeg, args...).Output()
