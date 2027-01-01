@@ -62,6 +62,14 @@ type Portal struct {
 	RelativeLinks bool
 	// LinkError makes create_link answer with this error, such as limit.
 	LinkError string
+	// DirectFilms gives the films their own addresses as their cmds, and says
+	// that they need no link: create_link gives none for such a cmd, unless
+	// LinksForDirect is set.
+	DirectFilms bool
+	// LinksForDirect makes create_link answer for a film's own address too.
+	LinksForDirect bool
+	// DirectRefused makes the films' own addresses answer 403.
+	DirectRefused bool
 	// Blocked makes the profile say that the box is blocked.
 	Blocked bool
 	// WatchdogTimeout is the profile's watchdog_timeout in seconds.
@@ -171,6 +179,8 @@ func (p *Portal) serve(w http.ResponseWriter, r *http.Request) {
 		p.api(w, r)
 	case strings.HasPrefix(r.URL.Path, "/play/"):
 		p.play(w, r)
+	case strings.HasPrefix(r.URL.Path, "/files/"):
+		p.file(w, r)
 	case strings.HasSuffix(r.URL.Path, "/c/") || strings.HasSuffix(r.URL.Path, "/c"):
 		w.Header().Set("Content-Type", "text/html")
 		io.WriteString(w, "<html><body>A portal's page</body></html>")
@@ -504,6 +514,10 @@ func (p *Portal) filmItem(f Film, i int) map[string]any {
 		"actors": "A. Actor", "director": "D. Director", "genres_str": "Drama", "year": strconv.Itoa(2000 + i),
 		"time": "95", "rating_imdb": "7.4", "age": "12+", "censored": p.censored(f.ID),
 		"added": time.Date(2026, 12, 20-i, 0, 0, 0, 0, time.UTC).Format("2006-01-02 15:04:05")}
+	if p.DirectFilms {
+		item["cmd"] = "ffmpeg " + p.URL + "/files/Example Film " + f.ID + ".mkv"
+		item["use_http_tmp_link"], item["use_load_balancing"] = "0", 0
+	}
 	if f.ID == "1003" {
 		item["has_files"] = 1
 		item["time"] = "01:41:20"
@@ -619,6 +633,9 @@ func (p *Portal) orderedList(w http.ResponseWriter, r *http.Request, module stri
 func (p *Portal) vodLink(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	cmd := lastWord(q.Get("cmd"))
+	if p.LinksForDirect && strings.Contains(q.Get("cmd"), "/files/Example Film ") {
+		cmd = "/media/" + strings.TrimSuffix(cmd, ".mkv") + ".mpg"
+	}
 	name, ok := strings.CutPrefix(cmd, "/media/")
 	name, ok2 := strings.CutSuffix(name, ".mpg")
 	if !ok || !ok2 {
@@ -694,6 +711,21 @@ func (p *Portal) countPlaying() {
 		}
 		p.mu.Unlock()
 		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// file serves a film at its own address (DirectFilms).
+func (p *Portal) file(w http.ResponseWriter, r *http.Request) {
+	name, ok := strings.CutPrefix(r.URL.Path, "/files/Example Film ")
+	name, ok2 := strings.CutSuffix(name, ".mkv")
+	switch {
+	case !p.DirectFilms || !ok || !ok2:
+		http.NotFound(w, r)
+	case p.DirectRefused:
+		http.Error(w, "refused", http.StatusForbidden)
+	default:
+		w.Header().Set("Content-Type", "video/x-matroska")
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(Content(name)))
 	}
 }
 

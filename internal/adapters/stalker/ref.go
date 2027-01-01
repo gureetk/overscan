@@ -18,6 +18,7 @@ import (
 // whose first file's cmd plays it (MovieFile).
 type Play struct {
 	Cmd     string
+	Direct  bool   // the film plays from the address in Cmd (DirectAddress)
 	Episode int    // 0 for none
 	Film    string // the ID of a film with has_files; Cmd is then ""
 }
@@ -29,6 +30,9 @@ func (p Play) Ref() string {
 		v.Set("film", p.Film)
 	} else {
 		v.Set("cmd", p.Cmd)
+	}
+	if p.Direct {
+		v.Set("direct", "1")
 	}
 	if p.Episode > 0 {
 		v.Set("series", strconv.Itoa(p.Episode))
@@ -42,7 +46,7 @@ func ParsePlay(ref string) (Play, bool) {
 	if err != nil {
 		return Play{}, false
 	}
-	p := Play{Cmd: v.Get("cmd"), Film: v.Get("film")}
+	p := Play{Cmd: v.Get("cmd"), Film: v.Get("film"), Direct: v.Get("direct") == "1"}
 	if s := v.Get("series"); s != "" {
 		n, err := strconv.Atoi(s)
 		if err != nil || n < 1 || n >= 100_000 {
@@ -52,6 +56,9 @@ func ParsePlay(ref string) (Play, bool) {
 	}
 	if (p.Cmd == "") == (p.Film == "") || len(p.Cmd) > 4096 || len(p.Film) > 64 {
 		return Play{}, false // one or the other
+	}
+	if p.Direct && (p.Cmd == "" || p.Episode > 0) {
+		return Play{}, false // only a film's cmd
 	}
 	return p, true
 }

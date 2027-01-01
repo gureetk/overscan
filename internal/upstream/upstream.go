@@ -36,7 +36,8 @@ func New(st *store.Store, pool *stalker.Pool, log *slog.Logger) *Links {
 // Resolve asks a source's portal for the address that plays ref: for a
 // channel, its cmd, with itv/create_link; for a film or an episode, what
 // its page said plays it (stalker.Play, D77), with vod/create_link, after
-// the film's first file's cmd for a film whose file is asked for apart;
+// the film's first file's cmd for a film whose file is asked for apart, or
+// the film's own address where the portal says that it needs no link (D203);
 // for a past programme, the channel's ID and the programme's start
 // (hub.ArchiveRef, D84), with tv_archive/create_link, after the channel's
 // guide of the day finds the programme in the portal's archive.
@@ -56,7 +57,7 @@ func (l *Links) Resolve(ctx context.Context, sourceID int64, kind, ref string) (
 	if err != nil {
 		return hub.Resolved{}, err
 	}
-	var address string
+	var address, again string
 	switch kind {
 	case hub.PlaysChannel:
 		address, err = client.ChannelLink(ctx, ref)
@@ -64,6 +65,14 @@ func (l *Links) Resolve(ctx context.Context, sourceID int64, kind, ref string) (
 		p, ok := stalker.ParsePlay(ref)
 		if !ok {
 			return hub.Resolved{}, errors.New("the portal gave nothing to play it with")
+		}
+		if p.Direct {
+			if address, ok = client.DirectAddress(p.Cmd); !ok {
+				return hub.Resolved{}, errors.New("the film's address cannot be read")
+			}
+			// Should it not play, the portal is asked for a link.
+			again = stalker.Play{Cmd: p.Cmd}.Ref()
+			break
 		}
 		cmd := p.Cmd
 		if p.Film != "" {
@@ -89,7 +98,7 @@ func (l *Links) Resolve(ctx context.Context, sourceID int64, kind, ref string) (
 		return hub.Resolved{}, err
 	}
 	name := settings.Name
-	return hub.Resolved{Address: address, Hold: func() func() {
+	return hub.Resolved{Address: address, Again: again, Hold: func() func() {
 		return client.Hold(func(err error) {
 			l.log.Warn("a Stalker portal's keep-alive failed; the stream may stop", "source", name, "error", err)
 		})

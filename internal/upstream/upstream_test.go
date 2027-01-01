@@ -324,6 +324,76 @@ func TestFilmsThroughTheHub(t *testing.T) {
 	}
 }
 
+// A film that the portal says needs no link plays from the address in its
+// cmd, and the portal is asked for a link only if that address is refused
+// (D203).
+func TestDirectFilmsThroughTheHub(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		t.Run("refused="+strconv.FormatBool(refused), func(t *testing.T) {
+			p := stalkertest.New(t)
+			p.DirectFilms, p.DirectRefused, p.LinksForDirect = true, refused, refused
+			st, pool, id, logs := setup(t, p, 1)
+			ctx := context.Background()
+			log := slog.New(slog.NewTextHandler(logs, nil))
+			lib := library.New(st, log, "test")
+			lib.UseStalker(pool)
+			libCtx, stop := context.WithCancel(ctx)
+			libDone := make(chan struct{})
+			go func() {
+				lib.Run(libCtx)
+				close(libDone)
+			}()
+			t.Cleanup(func() {
+				stop()
+				<-libDone
+			})
+			h := hub.New(st, log, "test", map[int64]hub.Source{id: {Name: "main", MaxConnections: 1, Resolves: true}})
+			h.UseResolver(New(st, pool, log))
+			front := httptest.NewServer(h)
+			t.Cleanup(front.Close)
+
+			if _, err := lib.Want(ctx, store.KindMovie, 5*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			shelves, err := st.Shelves(ctx, store.KindMovie, store.EverySource)
+			if err != nil || len(shelves) == 0 {
+				t.Fatalf("shelves %+v, %v", shelves, err)
+			}
+			cat, err := st.PortalCategory(ctx, store.KindMovie, shelves[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, err := lib.PortalPart(ctx, cat, 0, 14)
+			if err != nil || len(page.Titles) == 0 {
+				t.Fatalf("films %+v, %v", page, err)
+			}
+			item, err := st.PlayableMovie(ctx, page.Titles[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			number := strings.TrimPrefix(page.Titles[0].Name, "Example Film ")
+			req, _ := http.NewRequest(http.MethodGet, front.URL+h.ItemLink(7, item), nil)
+			req.Header.Set("Range", "bytes=100-199")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			got, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusPartialContent || !bytes.Equal(got, stalkertest.Content("10" + number)[100:200]) {
+				t.Errorf("film %s: %s, %q", number, resp.Status, got)
+			}
+			want := 0
+			if refused {
+				want = 1
+			}
+			if n := p.Calls("vod/create_link"); n != want {
+				t.Errorf("%d links, want %d", n, want)
+			}
+		})
+	}
+}
+
 // A portal's past programme plays through the hub: the hub asks the portal
 // for its link as it starts, after the channel's guide of the day finds it
 // in the archive, and again when the link lapses (D84).
