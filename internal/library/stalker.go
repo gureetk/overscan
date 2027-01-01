@@ -5,6 +5,7 @@ package library
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -19,9 +20,11 @@ import (
 // So its categories are read as other sources' lists are, when a device
 // first asks for films or series and again when they are a day old, and a
 // category's pages are read when devices browse its shelf, each kept a day
-// too. A film's details are what its page said; a series' seasons and
-// episodes are read when a device opens it, in whichever of the three
-// shapes the portal gives them (section 6 of the protocol notes).
+// too. The categories picked for players are also read in the background,
+// before a device asks (ahead.go, D204). A film's details are
+// what its page said; a series' seasons and episodes are read when a device
+// opens it, in whichever of the three shapes the portal gives them (section
+// 6 of the protocol notes).
 
 // PortalPagesPerPart caps the pages of a portal's category that one part of
 // its shelf reads.
@@ -100,11 +103,12 @@ func (l *Library) PortalPart(ctx context.Context, cat store.PortalCategory, from
 		if part.Total >= 0 && (p-1)*size >= part.Total {
 			break
 		}
-		at, err := l.store.PortalPageReadAt(ctx, cat.ID, p)
+		at, whole, err := l.store.PortalPageReadAt(ctx, cat.ID, p)
 		if err != nil {
 			return Part{}, err
 		}
-		if at.IsZero() || l.now().Sub(at) >= ListTTL {
+		if !whole || l.now().Sub(at) >= ListTTL {
+			l.opening(cat.SourceID)
 			err := l.portalPage(ctx, cat, p)
 			if err == nil {
 				if cat, err = l.store.PortalCategory(ctx, cat.Kind, cat.ID); err != nil {
@@ -166,7 +170,7 @@ func (l *Library) portalPage(ctx context.Context, cat store.PortalCategory, p in
 			l.running.Add(1)
 			go func() {
 				defer l.running.Done()
-				pr.err = l.readPortalPage(cat, p)
+				_, pr.err = l.readPortalPage(cat, p, false)
 				l.mu.Lock()
 				delete(l.pages, key)
 				l.mu.Unlock()
@@ -183,11 +187,23 @@ func (l *Library) portalPage(ctx context.Context, cat store.PortalCategory, p in
 	}
 }
 
-// readPortalPage reads page p of a portal's category and keeps it.
-func (l *Library) readPortalPage(cat store.PortalCategory, p int) error {
+// portalRead is what a read of a page of a portal's category found.
+type portalRead struct {
+	stalker.Page
+	// fresh counts its titles that the category did not have, of a page that
+	// was read ahead, and again says that it is the first page
+	// once more, whatever page was asked for.
+	fresh int
+	again bool
+}
+
+// readPortalPage reads page p of a portal's category and keeps it. ahead
+// says that no device asked for it (D204).
+func (l *Library) readPortalPage(cat store.PortalCategory, p int, ahead bool) (portalRead, error) {
+	var read portalRead
 	release, err := l.gate(l.base, cat.SourceID)
 	if err != nil {
-		return err
+		return read, err
 	}
 	defer release()
 	ctx, cancel := context.WithTimeout(l.base, pageTimeout)
@@ -197,31 +213,38 @@ func (l *Library) readPortalPage(cat store.PortalCategory, p int) error {
 	if err == nil && settings.Type != source.TypeStalker {
 		err = errNoLibrary
 	}
-	var page stalker.Page
 	if err == nil {
 		var c *stalker.Client
 		if c, err = l.portalClient(cat.SourceID, settings); err == nil {
 			module, id, _ := strings.Cut(cat.Key, ":")
-			if page, err = c.Titles(ctx, module, id, p); err == nil {
-				items := make([]store.PortalItem, 0, len(page.Items))
-				for _, it := range page.Items {
+			if read.Page, err = c.Titles(ctx, module, id, p); err == nil {
+				items := make([]store.PortalItem, 0, len(read.Items))
+				for _, it := range read.Items {
 					items = append(items, portalItem(module, it))
 				}
-				err = l.store.ApplyPortalPage(ctx, cat.ID, p, items, portalTotal(page, p), l.now())
+				if ahead {
+					read.fresh, read.again, err = l.store.ApplyPortalPageAhead(ctx, cat.ID, p, items, portalTotal(read.Page, p), l.now())
+				} else {
+					err = l.store.ApplyPortalPage(ctx, cat.ID, p, items, portalTotal(read.Page, p), l.now())
+				}
 			}
 		}
 	}
 	if err != nil {
 		if l.base.Err() == nil {
 			l.log.Warn("cannot read a page of a portal's shelf", "source", settings.Name, "shelf", cat.Name, "page", p,
-				"error", err)
+				"ahead", ahead, "error", err)
 		}
-		return err
+		return read, err
 	}
-	l.log.Info("read a page of a portal's shelf", "source", settings.Name, "shelf", cat.Name, "page", p,
-		"titles", len(page.Items), "total", page.Total, "skipped", page.Skipped,
+	level := slog.LevelInfo
+	if ahead {
+		level = slog.LevelDebug // there are thousands; each category that was read whole has a line
+	}
+	l.log.Log(ctx, level, "read a page of a portal's shelf", "source", settings.Name, "shelf", cat.Name, "page", p,
+		"titles", len(read.Items), "total", read.Total, "skipped", read.Skipped,
 		"took", l.now().Sub(start).Round(time.Millisecond))
-	return nil
+	return read, nil
 }
 
 // portalTotal returns how many items a portal's list has, by its page p. A

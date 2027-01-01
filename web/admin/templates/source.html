@@ -113,6 +113,9 @@
     <p class="note" id="new-category-text">What becomes of a category of channels that it adds later.</p></div>
   </form>
   {{- end}}
+  {{- if $d.IsStalker}}
+  <div class="line"><span class="line-name">TV apps</span><span class="line-text">{{with $d.AheadLine}}{{.}}{{else}}Apps with an Xtream login get none of its films and series until you pick categories for them.{{end}}</span><a class="change" href="{{$at}}/categories?kind=movies">Pick</a></div>
+  {{- end}}
   <div class="line"><span class="line-name">{{$d.AddressName}}</span><span class="line-text">{{if or $d.AddressLocked $d.AddressMissing}}<span class="muted">Not known</span>{{else}}{{$d.HostText}}{{end}}</span><a class="change" href="{{$at}}/login">Change</a></div>
   <details class="more-about" id="more-about" data-keep-open{{if $d.MoreOpen}} open{{end}}>
     <summary>More about this source</summary>

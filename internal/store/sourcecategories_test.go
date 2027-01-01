@@ -69,11 +69,11 @@ func TestSourceBringsEveryCategoryAtFirst(t *testing.T) {
 		t.Fatalf("categories %+v, %d, %v", cats, total, err)
 	}
 	want := []SourceCategory{
-		{Key: "News", Name: "News", Items: 2, Ticked: true, ListedAt: at},
-		{Key: "Sport", Name: "Sport", Items: 1, Ticked: true, ListedAt: at},
-		{Key: "Kids", Name: "Kids", Items: 1, Ticked: true, ListedAt: at},
-		{Key: "", Name: "", Items: 1, Ticked: true, ListedAt: at},
-		{Key: "Music", Name: "Music", Items: 1, Ticked: true, ListedAt: at},
+		{Key: "News", Name: "News", Items: 2, Ticked: true, ListedAt: at, Titles: -1},
+		{Key: "Sport", Name: "Sport", Items: 1, Ticked: true, ListedAt: at, Titles: -1},
+		{Key: "Kids", Name: "Kids", Items: 1, Ticked: true, ListedAt: at, Titles: -1},
+		{Key: "", Name: "", Items: 1, Ticked: true, ListedAt: at, Titles: -1},
+		{Key: "Music", Name: "Music", Items: 1, Ticked: true, ListedAt: at, Titles: -1},
 	}
 	if !reflect.DeepEqual(cats, want) {
 		t.Errorf("categories\n got %+v\nwant %+v", cats, want)

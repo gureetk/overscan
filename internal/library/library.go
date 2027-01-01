@@ -10,8 +10,11 @@
 // players of such servers do when they sign in. A device that asks again
 // once the list is a day old gets the old list at once while a new one is
 // read. A title's details, and a series' episodes, are read when a device
-// opens the title, and kept for a while. Overscan never reads a source title
-// by title on its own: that would look like a crawl to a provider (D22).
+// opens the title, and kept for a while. Overscan does not read a source
+// title by title on its own, which would look like a crawl to a provider
+// (D22), but for two jobs in the background that the administrator asks for:
+// looking a source's posters up (D183), and reading the categories of a
+// portal that are picked for players ahead (D204).
 //
 // A Jellyfin server or a folder is the administrator's own, and what it
 // holds changes when they add files, so what it lists is read again sooner.
@@ -113,14 +116,17 @@ type Library struct {
 	pictureRuns map[listKey]bool
 
 	// lookups are the lookups of posters in the background, by source, and
-	// openedAt is when a device last opened a title of a source that had to
-	// be read (D183).
+	// openedAt is when a device last opened a title of a source, or a part
+	// of a portal's shelf, that had to be read (D183, D204).
 	lookups  map[int64]*lookup
 	openedAt map[int64]time.Time
 	pictures Pictures // nil if there are no lookups
 	watched  func(sourceID int64) bool
+	// aheads are the reads of portals' picked categories ahead, by source
+	// (D204).
+	aheads map[int64]*ahead
 	// Overridden by tests.
-	lookupPause, lookupQuiet, lookupsEvery time.Duration
+	lookupPause, lookupQuiet, lookupsEvery, aheadPause time.Duration
 
 	// Overridden by tests.
 	maxListBytes int64
@@ -163,15 +169,18 @@ func New(st *store.Store, log *slog.Logger, version string) *Library {
 
 		lookups:      map[int64]*lookup{},
 		openedAt:     map[int64]time.Time{},
+		aheads:       map[int64]*ahead{},
+		aheadPause:   aheadPause,
 		lookupPause:  lookupPause,
 		lookupQuiet:  lookupQuiet,
 		lookupsEvery: lookupsEvery,
 	}
 }
 
-// Run looks at providers' pictures every PicturesEvery (D143), and looks
-// posters up where that is turned on (D183), until ctx is done, then stops
-// the reads under way and waits for them, so that none outlives the store.
+// Run looks at providers' pictures every PicturesEvery (D143), looks
+// posters up (D183) and reads portals ahead (D204) where the administrator
+// asks for that, until ctx is done, then stops the reads under way and waits
+// for them, so that none outlives the store.
 func (l *Library) Run(ctx context.Context) {
 	tick := time.NewTicker(PicturesEvery)
 	defer tick.Stop()
@@ -181,6 +190,7 @@ func (l *Library) Run(ctx context.Context) {
 		select {
 		case <-lookups.C:
 			l.startLookups()
+			l.startAheads()
 		case <-ctx.Done():
 			l.stop()
 			l.running.Wait()
@@ -232,7 +242,36 @@ func (l *Library) WantNew(ctx context.Context, kind string, wait time.Duration, 
 	if err != nil {
 		return st, err
 	}
+	if kind == store.KindSeries {
+		// A portal without a series module has its series on its shelves of
+		// films (D77).
+		films, err := l.wantPortals(ctx, store.KindMovie, uses)
+		if err != nil {
+			return st, err
+		}
+		waits = append(waits, films...)
+	}
 	return l.await(ctx, kind, st, waits, wait)
+}
+
+// wantPortals starts the reads that are due of the categories of the
+// Stalker portals that uses picks, and returns those under way.
+func (l *Library) wantPortals(ctx context.Context, kind string, uses func(store.Source) bool) ([]*pending, error) {
+	seen := l.endedReads()
+	sources, reads, err := l.load(ctx, kind)
+	if err != nil {
+		return nil, err
+	}
+	var waits []*pending
+	for _, src := range sources {
+		if src.Type != source.TypeStalker || !uses(src) {
+			continue
+		}
+		if p := l.startListSince(src, kind, l.listDue(src, reads[src.ID]), seen[listKey{src.ID, kind}]); p != nil {
+			waits = append(waits, p)
+		}
+	}
+	return waits, nil
 }
 
 // everySource picks every source, for want.
@@ -812,9 +851,7 @@ func (l *Library) Open(ctx context.Context, id int64) (Opened, error) {
 	}
 	o := Opened{Title: t}
 	if t.Details == nil || l.now().Sub(t.DetailsAt) >= ttl {
-		l.mu.Lock()
-		l.openedAt[t.SourceID] = l.now()
-		l.mu.Unlock()
+		l.opening(t.SourceID)
 		p := l.startDetails(t)
 		select {
 		case <-p.done:

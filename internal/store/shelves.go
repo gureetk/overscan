@@ -44,6 +44,7 @@ type LibraryShelf struct {
 	HiddenTitles int
 	Total        int // for a portal's, how many items the portal says it holds; -1 if not known or not a portal's
 	Portal       bool
+	Ahead        bool // a portal's that is picked for players, and read in the background (D204)
 	Hidden       bool // the administrator hid it
 	Locked       bool // the administrator locked it, and every title on it (D85)
 	Placed       bool // the administrator put it in a place of its own
@@ -66,9 +67,9 @@ func (s *Store) LibraryShelves(ctx context.Context, kind string) ([]LibraryShelf
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, own, COALESCE(given, own), srcs, n, hid, total, portal, off, lock, place, tc FROM (
+		SELECT id, own, COALESCE(given, own), srcs, n, hid, total, portal, ahead, off, lock, place, tc FROM (
 			SELECT min(c.id) AS id, c.name AS own, max(ss.name) AS given, group_concat(DISTINCT c.source_id) AS srcs,
-				count(t.id) AS n, count(CASE WHEN t.hidden = 1 THEN 1 END) AS hid, -1 AS total, 0 AS portal,
+				count(t.id) AS n, count(CASE WHEN t.hidden = 1 THEN 1 END) AS hid, -1 AS total, 0 AS portal, 0 AS ahead,
 				COALESCE(max(ss.hidden), 0) AS off, COALESCE(max(ss.locked), 0) AS lock, max(ss.position) AS place,
 				max(ss.transcode) AS tc, min(c.source_id) AS src, min(c.position) AS pos
 			FROM library_categories c
@@ -81,7 +82,7 @@ func (s *Store) LibraryShelves(ctx context.Context, kind string) ([]LibraryShelf
 			SELECT c.id, c.name, ss.name, CAST(c.source_id AS TEXT),
 				(SELECT count(*) FROM titles t WHERE t.category_id = c.id AND t.missing_since IS NULL AND t.position > 0),
 				(SELECT count(*) FROM titles t WHERE t.category_id = c.id AND t.missing_since IS NULL AND t.position > 0 AND t.hidden = 1),
-				COALESCE(c.total, -1), 1, COALESCE(ss.hidden, 0), COALESCE(ss.locked, 0), ss.position, ss.transcode, c.source_id, c.position
+				COALESCE(c.total, -1), 1, `+aheadPicked+`, COALESCE(ss.hidden, 0), COALESCE(ss.locked, 0), ss.position, ss.transcode, c.source_id, c.position
 			FROM library_categories c JOIN sources s ON s.id = c.source_id
 				LEFT JOIN shelf_settings ss ON ss.kind = c.kind AND ss.shelf = 'category:' || c.id
 			WHERE c.kind = ? AND `+portalCategoryListed+` AND COALESCE(c.total, -1) <> 0)
@@ -96,7 +97,7 @@ func (s *Store) LibraryShelves(ctx context.Context, kind string) ([]LibraryShelf
 		var srcs string
 		var place sql.NullInt64
 		var tc sql.NullString
-		if err := rows.Scan(&sh.ID, &sh.Own, &sh.Name, &srcs, &sh.Titles, &sh.HiddenTitles, &sh.Total, &sh.Portal,
+		if err := rows.Scan(&sh.ID, &sh.Own, &sh.Name, &srcs, &sh.Titles, &sh.HiddenTitles, &sh.Total, &sh.Portal, &sh.Ahead,
 			&sh.Hidden, &sh.Locked, &place, &tc); err != nil {
 			return nil, fmt.Errorf("store: %s shelves for the admin: %w", kind, err)
 		}

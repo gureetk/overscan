@@ -402,7 +402,11 @@ func (d libraryData) Lead() string {
 	case d.Selected.Hidden:
 		return "This shelf is hidden from TVs, with everything on it."
 	case d.Selected.Portal && d.Selected.Total > d.Selected.Titles:
-		return fmt.Sprintf("Its portal says that it holds %s. Overscan reads them a page at a time, as TVs open the shelf.", titlesText(d.View.Kind, d.Selected.Total))
+		text := fmt.Sprintf("Its portal says that it holds %s. Overscan reads them a page at a time, ", titlesText(d.View.Kind, d.Selected.Total))
+		if d.Selected.Ahead {
+			return text + "in the background."
+		}
+		return text + "as TVs open the shelf."
 	}
 	return ""
 }
@@ -423,6 +427,8 @@ func (d libraryData) Empty() string {
 		return "Nothing is hidden."
 	case d.View.List == store.TitlesRecent:
 		return "Nothing came in the last two weeks."
+	case d.Selected != nil && d.Selected.Ahead:
+		return "Nothing yet. Overscan reads a portal's titles a page at a time, in the background."
 	case d.Selected != nil && d.Selected.Portal:
 		return "Nothing yet. Overscan reads a portal's titles a page at a time, as TVs open the shelf."
 	case d.Selected != nil:

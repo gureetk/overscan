@@ -232,6 +232,17 @@ func (a *Admin) bundleSources(ctx context.Context, now time.Time) (string, error
 			}
 			fmt.Fprintf(tw, "  Posters looked up (D183)\t%s\n", line)
 		}
+		if row.IsStalker() {
+			ahead, err := a.libraryAheadOf(ctx, src)
+			if err != nil {
+				return "", err
+			}
+			line := "nothing picked"
+			if row.Ahead = ahead; ahead != nil {
+				line = row.AheadLine()
+			}
+			fmt.Fprintf(tw, "  Films and series for TV apps (D204)\t%s\n", line)
+		}
 		if src.CatchupZone != "" {
 			fmt.Fprintf(tw, "  Catch-up time zone\t%s\n", src.CatchupZone)
 		}
