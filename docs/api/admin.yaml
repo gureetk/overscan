@@ -5339,7 +5339,8 @@ paths:
       description: >-
           Whether the source brings every category of its live channels, its
           films or its series, or only those ticked, and the categories that
-          its reads listed, ticked or not (D135), in the order of the last read
+          its reads listed, ticked or not (D135), and of a Stalker portal's
+          films and series, which are picked for players (D204); in the order of the last read
           that listed each, at most 1,000. A source without live channels has
           none of `live`, one without films and series none of `movies` and
           `series`, and a folder none at all: those answer 404.
@@ -5371,6 +5372,13 @@ paths:
           titles that it stops bringing are kept for 7 days, with their
           edits, favourites and progress, as those that it stops listing
           are, so that ticking their categories again brings them back.
+
+
+          `ahead` picks categories of a Stalker portal's films or series for
+          players with an Xtream login, which get no other category of it
+          (D204): Overscan reads those in the background from within a
+          minute, a page of 14 titles every 5 seconds, and nothing else of
+          the portal unless a box browses it.
       security:
         - session: []
           csrf: []
@@ -7500,7 +7508,7 @@ components:
       type: object
       required: [id, name, type, host, address, enabled, max_connections, refresh_seconds, user_agent, numbers,
         new_categories_hidden, guide_logos, poster_lookup, public_only, short_name, channels, refreshed_at, refresh_error, last_change, stream_limit, account, guide,
-        films, series, posters, categories]
+        films, series, posters, ahead, categories]
       properties:
         id:
           type: integer
@@ -7610,8 +7618,8 @@ components:
             What the reads of an Xtream, a Jellyfin or a Plex source's, a
             folder's or a Stalker portal's films did (D63); null for an M3U
             source. For a portal, `titles` counts the films read so far, a
-            page at a time as devices browse them, and the read is of its
-            categories (D77).
+            page at a time as devices browse them, or in the background for
+            players, and the read is of its categories (D77, D204).
         series:
           oneOf:
             - $ref: "#/components/schemas/LibraryRead"
@@ -7625,6 +7633,11 @@ components:
             - $ref: "#/components/schemas/PosterLookup"
             - type: "null"
           description: How far the lookup of its posters is; null while `poster_lookup` is off.
+        ahead:
+          oneOf:
+            - $ref: "#/components/schemas/LibraryAhead"
+            - type: "null"
+          description: How far reading its categories that are picked for players is (D204); null if none is.
         categories:
           type: object
           description: >-
@@ -7690,7 +7703,7 @@ components:
             $ref: "#/components/schemas/SourceCategory"
     SourceCategory:
       type: object
-      required: [key, name, items, ticked, listed_at]
+      required: [key, name, items, ticked, listed_at, ahead, titles, read]
       properties:
         key:
           type: string
@@ -7714,6 +7727,19 @@ components:
           description: >-
             When a read last listed it. A category that no read lists for 7
             days is forgotten.
+        ahead:
+          type: boolean
+          description: >-
+            Picked for players, so that Overscan reads it in the background
+            (D204); always false but for a Stalker portal's films and series.
+        titles:
+          type: [integer, "null"]
+          description: >-
+            How many titles the portal says that it holds, 14 to a request;
+            null before its first page was read, and for other sources.
+        read:
+          type: integer
+          description: How many of those Overscan has; 0 for other sources.
     SourceCategoriesChange:
       type: object
       additionalProperties: false
@@ -7728,6 +7754,14 @@ components:
           description: >-
             Ticks by the categories' keys: true to tick, false to untick. The
             body must stay under 1 MiB; send more ticks in parts.
+          additionalProperties:
+            type: boolean
+        ahead:
+          type: object
+          description: >-
+            Picks categories of a Stalker portal's films or series for
+            players by their keys: true to pick, false to leave out again
+            (D204); `bad_ahead` for another source's, or for `live`.
           additionalProperties:
             type: boolean
     CategoriesRead:
@@ -7750,6 +7784,40 @@ components:
         left_out:
           type: integer
           description: For live channels, those that it listed in categories that it does not bring.
+    LibraryAhead:
+      type: object
+      required: [categories, whole, titles, pages_left, paused, next_at, error]
+      description: >-
+        How far reading the categories of a Stalker portal's films and series
+        that are picked for players is (D204).
+      properties:
+        categories:
+          type: integer
+          description: The categories picked, without those that are hidden or that the source no longer brings; 0 while the source is off.
+        whole:
+          type: integer
+          description: Of those, the ones that were read whole.
+        titles:
+          type: integer
+          description: The films and series in them read so far.
+        pages_left:
+          type: integer
+          description: >-
+            The pages of 14 titles that are still to be read, of the
+            categories whose first page was; those of the others are not
+            known yet.
+        paused:
+          type: boolean
+          description: Whether it waits because a stream of the source plays, or a device just opened something of it.
+        next_at:
+          type: [string, "null"]
+          format: date-time
+          description: >-
+            When it goes on, ten minutes or an hour after a failure, or an
+            hour after there was nothing left to read; null while it runs.
+        error:
+          type: string
+          description: Why it stopped; empty if nothing failed.
     PosterLookup:
       type: object
       required: [asked, found, left, paused, next_at, error]
@@ -8763,7 +8831,7 @@ components:
         A setting breaks a rule: `bad_name`, `bad_type`, `bad_url`,
         `bad_username`, `bad_password`, `bad_mac`, `bad_device`,
         `bad_user_agent`, `bad_max_connections`, `bad_refresh`,
-        `bad_numbers`, `bad_poster_lookup`, `bad_short_name` or `bad_bring`; or the body is not the JSON the path takes
+        `bad_numbers`, `bad_poster_lookup`, `bad_short_name`, `bad_bring` or `bad_ahead`; or the body is not the JSON the path takes
         (`bad_json`). The message never quotes the address, the login or
         the box's details.
       content:

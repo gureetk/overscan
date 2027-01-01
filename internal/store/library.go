@@ -701,6 +701,11 @@ type TitleListing struct {
 	Summary    TitleSummary
 	Details    *TitleDetails // nil until a device opened it
 	Container  string        // a film's file extension, "" if not known
+	// Portal says that EachTitle or TitlePage lists it from a Stalker
+	// portal, and PortalCategories are then the IDs of the portal's
+	// categories that list it, which can be several (D204).
+	Portal           bool
+	PortalCategories []int64
 }
 
 // titleQuery is what a list of films or of series selects.
@@ -733,15 +738,24 @@ func (s *Store) titlesOf(ctx context.Context, kind string, shelfID int64, text, 
 	}
 	if shelfID != 0 {
 		var name string
-		err := s.db.QueryRowContext(ctx, "SELECT name FROM library_categories WHERE id = ? AND kind = ?", shelfID, kind).Scan(&name)
+		var portal bool
+		err := s.db.QueryRowContext(ctx, `
+			SELECT c.name, NOT (`+mergedShelf+`) AS portal FROM library_categories c JOIN sources s ON s.id = c.source_id
+			WHERE c.id = ? AND (c.kind = ? OR portal)`, shelfID, kind).Scan(&name, &portal)
 		if errors.Is(err, sql.ErrNoRows) {
 			return titleQuery{}, ErrNotFound
 		}
 		if err != nil {
 			return titleQuery{}, fmt.Errorf("store: shelf %d of %s: %w", shelfID, kind, err)
 		}
-		q.from += " AND t.category_id IN (SELECT id FROM library_categories WHERE kind = ? AND name = ?) AND " + mergedShelf
-		q.args = append(q.args, kind, name)
+		if portal {
+			// A shelf of its own, which can hold films and series (D77).
+			q.from += " AND t.id IN (SELECT title_id FROM portal_titles WHERE category_id = ?)"
+			q.args = append(q.args, shelfID)
+		} else {
+			q.from += " AND t.category_id IN (SELECT id FROM library_categories WHERE kind = ? AND name = ?) AND " + mergedShelf
+			q.args = append(q.args, kind, name)
+		}
 	}
 	if text = strings.TrimSpace(text); text != "" {
 		q.from += ` AND ` + titleFolded + ` LIKE ? ESCAPE '\'`
@@ -761,7 +775,8 @@ func (q titleQuery) byID(n int) string {
 
 // listingColumns are what listings reads, of titlesOf's tables.
 const listingColumns = titleRowColumns + `, COALESCE(c.name, ''), COALESCE(t.category_id, 0),
-		t.summary, t.details, t.container, t.backdrop_fill`
+		t.summary, t.details, t.container, t.backdrop_fill, CASE WHEN s.type = '` + source.TypeStalker + `' THEN
+			COALESCE((SELECT group_concat(p.category_id) FROM portal_titles p WHERE p.title_id = t.id), '') END`
 
 // TitlePage returns a page of the titles that titlesOf describes, from
 // offset, at most limit of them; and how many there are in all.

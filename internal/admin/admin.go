@@ -57,6 +57,7 @@ type Admin struct {
 	folders  Folders      // reads the folder sources again, and looks pictures up on TMDB; nil for none (D88, D143)
 	lists    Lists        // reads a source's films or series again; nil for none (D135)
 	lookups  Lookups      // looks sources' posters up in the background; nil for none (D183)
+	aheads   Aheads       // reads the portals' categories picked for players; nil for none (D204)
 	own      OwnChannels  // keeps the household's own channels laid out; nil for none (D158)
 	packs    LogoPacks    // matches channels with the logo packs; nil if this server cannot (D184)
 	pictures LogoPictures // the packs' logos, to choose from (D185); nil with packs
@@ -160,6 +161,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.Handle("GET /admin/sources/{id}/categories", a.page(a.categoriesPage))
 	// A source's categories can run to a thousand, each sent with the form.
 	mux.Handle("POST /admin/sources/{id}/categories", a.pageWithin(maxCategoriesFormBytes, a.categoriesForm))
+	mux.Handle("POST /admin/sources/{id}/categories/ahead", a.pageWithin(maxCategoriesFormBytes, a.aheadForm))
 	mux.Handle("POST /admin/sources/{id}/categories/read", a.page(a.categoriesRead))
 	mux.Handle("GET /admin/sources/{id}/move", a.page(a.movePage))
 	mux.Handle("POST /admin/sources/{id}/move", a.pageWithin(maxMoveFormBytes, a.moveForm))

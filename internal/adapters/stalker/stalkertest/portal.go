@@ -86,6 +86,12 @@ type Portal struct {
 	// MoreFilms adds that many films to Drama after the twenty, for a list
 	// of more than one page; their IDs are from 3001.
 	MoreFilms int
+	// Catalogue, if set, gives the films of a category of vod, in order, in
+	// place of the portal's own; it may give others each time.
+	Catalogue func(category string) []Film
+	// FailPage, if set, says whether the portal fails on a page of a list,
+	// named as Pages names it.
+	FailPage func(page string) bool
 	// PageItems is how many items a page of a list holds: 14 unless set.
 	PageItems int
 	// NoTotals leaves the number of its items out of a list's pages.
@@ -114,6 +120,7 @@ type Portal struct {
 	most    int               // the most that played at once
 	playing map[*http.Request]struct{}
 	agents  map[string]bool // the user agents seen
+	pages   []string        // the pages of films and series asked for, in order
 }
 
 // New starts a fake portal, which the test stops when it ends.
@@ -130,6 +137,14 @@ func (p *Portal) Calls(what string) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.calls[what]
+}
+
+// Pages returns the pages of lists of films and series that were asked for,
+// in order, each as module:category/page, such as vod:1/2.
+func (p *Portal) Pages() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.pages)
 }
 
 // Streams returns the streams playing now, and the most that played at
@@ -602,7 +617,22 @@ func (p *Portal) orderedList(w http.ResponseWriter, r *http.Request, module stri
 		return
 	}
 	category := q.Get("category")
+	name := fmt.Sprintf("%s:%s/%d", module, category, page)
+	p.mu.Lock()
+	p.pages = append(p.pages, name)
+	p.mu.Unlock()
+	if p.FailPage != nil && p.FailPage(name) {
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+		return
+	}
 	var items []map[string]any
+	if p.Catalogue != nil && module == "vod" {
+		for i, f := range p.Catalogue(category) {
+			items = append(items, p.filmItem(f, i))
+		}
+		js(w, p.pageOf(items, page))
+		return
+	}
 	if module == "series" {
 		for _, s := range [][2]string{{"2001", "Example Coast"}, {"2002", "Example Harbour"}} {
 			if category == "*" || category == "5" {

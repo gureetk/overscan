@@ -44,6 +44,13 @@ type SourceCategory struct {
 	Items    int
 	Ticked   bool
 	ListedAt time.Time
+	// Ahead says that a Stalker portal's category is picked for players,
+	// Titles is how many the portal says it holds, -1 if no page of it was
+	// read, Read how many of them Overscan has, and Whole whether that is
+	// all (D204).
+	Ahead        bool
+	Titles, Read int
+	Whole        bool
 }
 
 // CategoryChoice is what a source brings of a kind of category.
@@ -354,6 +361,11 @@ func sourceExists(ctx context.Context, tx *sql.Tx, sourceID int64) error {
 // more than a page can show at once, which search narrows.
 const MaxCategoriesListed = 1000
 
+// ofCategory is the FROM and WHERE of the category c of films or of series
+// that a row of source_categories is, if the source brings it.
+const ofCategory = ` FROM library_categories c WHERE c.source_id = source_categories.source_id
+	AND c.kind = source_categories.kind AND c.source_key = source_categories.source_key`
+
 // SourceCategories returns the categories of a kind that the reads of a
 // source listed, in the order of the last read that listed each, those
 // whose name holds text (whatever its case and accents) if text is not "",
@@ -371,7 +383,11 @@ func (s *Store) SourceCategories(ctx context.Context, sourceID int64, kind, text
 		return fail(err)
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT source_key, name, COALESCE(items, -1), ticked, listed_at FROM source_categories
+		SELECT source_key, name, COALESCE(items, -1), ticked, listed_at, ahead,
+			COALESCE((SELECT c.total`+ofCategory+`), -1),
+			(SELECT count(*) FROM portal_titles p WHERE p.category_id = (SELECT c.id`+ofCategory+`)),
+			EXISTS (SELECT 1`+ofCategory+` AND c.ahead_at IS NOT NULL)
+		FROM source_categories
 		WHERE `+where+` ORDER BY listed_at DESC, position, name LIMIT ?`,
 		append(args, MaxCategoriesListed)...)
 	if err != nil {
@@ -382,7 +398,7 @@ func (s *Store) SourceCategories(ctx context.Context, sourceID int64, kind, text
 	for rows.Next() {
 		var c SourceCategory
 		var listed string
-		if err := rows.Scan(&c.Key, &c.Name, &c.Items, &c.Ticked, &listed); err != nil {
+		if err := rows.Scan(&c.Key, &c.Name, &c.Items, &c.Ticked, &listed, &c.Ahead, &c.Titles, &c.Read, &c.Whole); err != nil {
 			return fail(err)
 		}
 		if c.ListedAt, err = parseTime(listed); err != nil {

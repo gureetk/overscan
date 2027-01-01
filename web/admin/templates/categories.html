@@ -16,6 +16,45 @@
 </nav>
 {{- end}}
 
+{{- if $d.Picks}}
+<section class="card" aria-labelledby="ahead-title">
+  <h2 id="ahead-title">{{$d.Kind.Tab}} for TV apps</h2>
+  <p class="hint">TV apps that sign in with an Xtream login want whole lists, and a portal gives them 14 titles at a time. Pick the categories that the apps get: Overscan reads those in the background, one page every 5 seconds, and waits while someone watches {{$d.Source.Name}}. The rest don't show in the apps. MAG boxes browse every category, whatever you pick here.</p>
+  <p class="hint">Nothing is read until you pick something. Some providers may not like that many requests, so pick what you watch.</p>
+  {{- if $d.Pickable}}
+  <form method="post" action="{{$d.Action}}/ahead" hx-post="{{$d.Action}}/ahead" class="bring-form">
+    <input type="hidden" name="csrf" value="{{.Session.CSRFToken}}">
+    <input type="hidden" name="kind" value="{{$d.Kind.Path}}">
+    <div class="bring-tools">
+      <input type="search" placeholder="Filter the categories" aria-label="Filter the categories for TV apps" data-filter="#ahead-list" data-js-only hidden>
+      <button type="button" class="small" data-tick-shown="#ahead-list" data-js-only hidden>Tick those shown</button>
+      <button type="button" class="small" data-untick-shown="#ahead-list" data-js-only hidden>Untick those shown</button>
+      <span class="tally">{{$d.PickedText}}</span>
+    </div>
+    <ul id="ahead-list" class="category-list">
+      {{- range $d.Pickable}}
+      <li data-name="{{.Label}}">
+        <input type="hidden" name="listed" value="{{.Key}}">
+        <label class="check"><input type="checkbox" name="tick" value="{{.Key}}"{{if .Ahead}} checked{{end}}> <span class="c-name">{{.Label}}</span></label>
+        <span class="items">{{.PickText}}</span>
+      </li>
+      {{- end}}
+    </ul>
+    {{- if $d.More}}<p class="hint">Only some of its {{count $d.Total}} categories show here; the API lists and picks the rest.</p>{{end}}
+    <p class="hint">A portal says how many titles a category has with its first page, so one is counted once you pick it, or a box opens it.</p>
+    <div class="form-buttons">
+      <button type="submit" class="primary">Save</button>
+      <span class="hint">{{with $d.Source.AheadLine}}For films and series together: {{.}}{{end}}</span>
+    </div>
+  </form>
+  {{- else if $d.LastRead.IsZero}}
+  <p class="empty">No categories yet.{{if $d.Source.Enabled}} They show here once Overscan has read their names: load this page again in a moment.{{else}} They show here once {{$d.Source.Name}} is on.{{end}}</p>
+  {{- else}}
+  <p class="empty">{{$d.Source.Name}} brings no category of {{$d.Kind.Nouns}}{{if $d.Choice.OnlyTicked}}: tick some below first{{end}}.</p>
+  {{- end}}
+</section>
+{{- end}}
+
 <section class="card" aria-labelledby="bring-title">
   <h2 id="bring-title" class="sr">{{$d.Kind.Tab}}</h2>
   <form method="post" action="{{$d.Action}}" hx-post="{{$d.Action}}" class="bring-form">

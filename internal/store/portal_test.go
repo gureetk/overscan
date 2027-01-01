@@ -90,7 +90,7 @@ func TestPortalShelves(t *testing.T) {
 
 	// Pages keep their places in the portal's order, films and series
 	// alike, and the shelf counts what the portal says it holds.
-	if at, err := s.PortalPageReadAt(ctx, drama.ID, 1); err != nil || !at.IsZero() {
+	if at, _, err := s.PortalPageReadAt(ctx, drama.ID, 1); err != nil || !at.IsZero() {
 		t.Errorf("an unread page read at %v, %v", at, err)
 	}
 	if err := s.ApplyPortalPage(ctx, drama.ID, 1, portalItems(1001, 14, 3), 20, at); err != nil {
@@ -106,7 +106,7 @@ func TestPortalShelves(t *testing.T) {
 	if got := shelfNames(t, s, KindMovie); !reflect.DeepEqual(got, want) {
 		t.Errorf("shelves %q, want %q", got, want)
 	}
-	if read, err := s.PortalPageReadAt(ctx, drama.ID, 2); err != nil || !read.Equal(at) {
+	if read, whole, err := s.PortalPageReadAt(ctx, drama.ID, 2); err != nil || !whole || !read.Equal(at) {
 		t.Errorf("page 2 read at %v, %v", read, err)
 	}
 	part, err := s.PortalTitles(ctx, drama.ID, 3, 3)

@@ -5,6 +5,7 @@ package library
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"overscan.gureet.ca/internal/store"
@@ -48,9 +49,10 @@ type Pictures interface {
 	Load(ctx context.Context, address, userAgent string, publicOnly bool) (loads, settled bool)
 }
 
-// UseLookups lets the library look posters up in the background: it fetches
-// those that it finds with pictures, and leaves a source alone while watched
-// says that someone watches it. It is called before Run.
+// UseLookups lets the library work in the background: it looks posters up,
+// and fetches those that it finds with pictures; it reads portals ahead
+// (D204); and it leaves a source alone while watched says that someone
+// watches it. It is called before Run.
 func (l *Library) UseLookups(pictures Pictures, watched func(sourceID int64) bool) {
 	l.pictures, l.watched = pictures, watched
 }
@@ -225,27 +227,40 @@ func (l *Library) sleep(d time.Duration) bool {
 // awaitQuiet waits while someone watches a source or opens its titles. It
 // returns false once the lookup is turned off or the library stops.
 func (l *Library) awaitQuiet(sourceID int64, k *lookup) bool {
-	for {
+	return l.awaitQuietWhile(sourceID, &k.paused, func() (bool, error) {
 		sources, err := l.store.LookupSources(l.base)
+		return slices.ContainsFunc(sources, func(src store.ArtSource) bool { return src.ID == sourceID }), err
+	})
+}
+
+// awaitQuietWhile is awaitQuiet for work that goes on while on says so, and
+// that waits while paused, under l.mu, says so.
+func (l *Library) awaitQuietWhile(sourceID int64, paused *bool, on func() (bool, error)) bool {
+	for {
+		goOn, err := on()
 		if err != nil {
 			return false
-		}
-		on := false
-		for _, src := range sources {
-			on = on || src.ID == sourceID
 		}
 		busy := l.watched(sourceID)
 		l.mu.Lock()
 		busy = busy || l.now().Sub(l.openedAt[sourceID]) < lookupQuiet
-		k.paused = on && busy
+		*paused = goOn && busy
 		l.mu.Unlock()
-		if !on || !busy {
-			return on
+		if !goOn || !busy {
+			return goOn
 		}
 		if !l.sleep(l.lookupQuiet) {
 			return false
 		}
 	}
+}
+
+// opening records that a device opens something of a source that has to be
+// read.
+func (l *Library) opening(sourceID int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.openedAt[sourceID] = l.now()
 }
 
 // lookUpTitle asks a source for a title's details, and fetches the poster
